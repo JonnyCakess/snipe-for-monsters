@@ -126,6 +126,8 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - A flat blade seen from its edge (snout, scythe) vanishes from the front: turn it 40 degrees or use spines. A raised, mirrored slab needs rx AND rz mirrored.
 - Lights on the underside of a stalk are never seen: use a whole bead, not a `lamp`.
 - For a membrane between limbs define `arm(angle,t)` first and let the web ask it: move an arm and the skin follows (inkling_squib.py).
+- Leaning, faceted plates get almost no studs from the grid: set them by hand on the facet centres as closed tubes, 28 triangles each (deepdweller.py).
+- Eye decals must end before the side of the head turns away, or the outer corner tears into a ragged fringe: keep outline x under .95 of the half width.
 
 ## Zone 8 (Bubble Lagoon), as a set: `research/renders/blender/zone08.png`
 - Reef and shore, each with something it took from the sea floor: armoured seahorse on a curled tail (Bubblefin) / upright crab with coral antlers and one
@@ -156,3 +158,18 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - Glass must be opaque: a darker blue than the white creature, a dark inside and white glint strips, else the broken globe reads as an egg.
 - One wide eye in a pale head read as sunglasses, then as a moustache: put it in a black ragged mask, keep the top edge nearly straight and let the slit run full height.
 - A raised paw with short claws waves hello: claws long, hooked towards the front, paw above the ear.
+
+## Zone 10 (Crystal Caverns), as a set: `research/renders/blender/zone10.png`
+- Seven minerals, seven cuts, seven places for the crystal: flat-topped beryl columns, star-nosed mole (Gemling, star of fingers) / quartz points as
+  feathers, terror bird (Quartzy) / flat selenite swords, low snapper (Shardback) / druse on the wing edges, hanging four-winged moth (Amethyst Moth) /
+  crystal only INSIDE broken rock, rearing grub (Geode Grub) / whole body three-sided glass, perched wyvern with spectrum wings (Prism Drake) /
+  smooth opals in cream flowstone, four-armed blindfolded seer (Opal Oracle). Boss: white diamond.
+- Mouths used: six-sided maw in a star of gem fingers; saw-edged bill; slanting guillotine blade behind a hooked lip; two curtains of needles;
+  open geode with agate bands and inward points; Y-shaped triple jaw with side shears; bars where stalactites met stalagmites.
+  Brows: slate mask with blind white eyes; two crossed points; stepped slate lids; none (ore mask); crust slabs; one bent ore bar; slate blindfold.
+- `helpers_z10.py`: `gem` (one crystal; cut = quartz, beryl, druse, tri; a list of colours runs from root to tip), `lath` (flat blade), `druse`, `geode` (hollow
+  ball, one colour per ring), `prism` (three-sided body that still takes studs), `paint`, `crackline`.
+- Dark root, body colour, pale tip on every crystal: they read as gems without any glow. Give each stone a non-gem rock colour (slate, ore, umber) as a base.
+- Pale-tipped crystals that point at the camera look like loose white cubes: lean them sideways or drop the pale tip.
+- A star or beak in front of the face hides the eyes: leave the top of the star empty, put a beak at least .5 below the eye.
+- Opal: colours in patches over uneven triangles. Random colours on a regular ball look like a disco ball.

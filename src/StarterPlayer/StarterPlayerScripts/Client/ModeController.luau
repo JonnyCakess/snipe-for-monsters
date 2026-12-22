@@ -341,6 +341,21 @@ local function travelEnds(): (number, number)
 	return z0, z1
 end
 
+-- v17: travel fraction that puts the camera just before the furthest biome the player's Range reaches
+local function autoTravel(): number
+	local st = (Config :: any).ScopeTravel
+	if type(st) == "table" and st.auto == false then
+		return 0
+	end
+	local ok, near = pcall(Config.BiomeZ, maxBiome())
+	if not ok or type(near) ~= "number" then
+		return 0
+	end
+	local z0, z1 = travelEnds()
+	local back = (type(st) == "table" and tonumber(st.autoBack)) or 14
+	return math.clamp((near + back - z0) / (z1 - z0), 0, 1)
+end
+
 -- camera target (z, y) for a travel fraction 0..1
 local function travelTarget(frac: number): (number, number)
 	local z0, z1 = travelEnds()
@@ -1411,7 +1426,7 @@ local function enterSnipe(): boolean
 	bindRender()
 	notifyMode("snipe")
 	Effects.Sound("scope_in")
-	setTravel(0, true)
+	setTravel(autoTravel(), true) -- v17: glides out from the lane head by itself; wheel / W S / slider take over any time
 	refreshScope()
 	uiCall("SetAim", nil)
 	return true

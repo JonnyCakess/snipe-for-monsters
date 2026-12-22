@@ -21,11 +21,11 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
   do not build them unless the user says so. Open decisions are listed in research/PLAYTEST_REVIEW.md.
 
 ## State
-- Shipped: v16 (Dec 22): 60 monsters (zones 1-6 complete, all 18 bosses) with light far versions, 21 guns, 23 dummies, new dice, new gun drop,
-  slower economy, guide steps, odds windows, performance work with an admin readout, 3D shop, placeable eggs.
-- Building for v17: zones 7 to 10.
+- Shipped: v17 (Dec 22): 88 monsters (zones 1-10 complete, all 18 bosses), scope flies to the furthest zone in range, music, new dice, new gun drop,
+  slower economy, guide steps, odds windows, performance work, 3D shop, placeable eggs. Monster packs are split by zone (RANGE, SUFFIX, SKIP in pack_models.py).
+- Building for v18: zones 11 to 14; then 15 to 18. ChatGPT made rough concepts for 17 and 18 (Jetpost notes "SFM script S1xx"), to be rebuilt here.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
-  Zones done: 1 to 6. In progress: 7 to 10. Then 11 to 18.
+  Zones done: 1 to 10. In progress: 11 to 14.
 - Not checked in real Roblox yet: the three pack files, guns in the hand, dummies, frame rate with many 3D models.
 - Later: save the packs to the user's Roblox account and set Config.MeshPackAssetIds etc., so new versions need no import; music; publishing.
 

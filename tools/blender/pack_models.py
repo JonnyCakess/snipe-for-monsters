@@ -27,6 +27,9 @@ def tri(name,at,mat):
     o=bpy.data.objects.new(name,me); o.location=at; bpy.context.collection.objects.link(o); return o
 for kind in (sys.argv[1:] or K):
     files=sorted(glob.glob(f'{R}/models/{kind}/*.glb'))
+    if os.environ.get('RANGE') and kind=='monsters':   # RANGE=1-48 SUFFIX=_1 SKIP=81,89 : part of the monsters
+        a_,b_=map(int,os.environ['RANGE'].split('-')); sk_={int(x) for x in os.environ.get('SKIP','').split(',') if x}
+        files=[f for f in files if a_<=int(os.path.basename(f)[1:4])<=b_ and int(os.path.basename(f)[1:4]) not in sk_]
     if ONLY: files=[f for f in files if os.path.basename(f).startswith(ONLY)]
     if not files: continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -48,6 +51,6 @@ for kind in (sys.argv[1:] or K):
         tri(full+'_MO',at,mk); tri(full+'_MF',at+Vector((0,-1,0)),mk); tri(full+'_MU',at+Vector((0,0,1)),mk)
         for q in obs:
             if q.type!='MESH': bpy.data.objects.remove(q)
-    out=f'{OUT}/SFM_{kind}.glb'
+    out=f'{OUT}/SFM_{kind}{os.environ.get('SUFFIX','')}.glb'
     bpy.ops.export_scene.gltf(filepath=out,export_format='GLB',export_image_format='JPEG',export_image_quality=88)
     print(f'PACK {kind}: {len(files)} models, {total} tris, {os.path.getsize(out)/1e6:.1f} MB')

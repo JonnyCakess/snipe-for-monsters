@@ -1114,7 +1114,10 @@ function Audio.SetBiome(biome: number?)
 		scopeBiome = b
 		lastTargets = nil
 		refreshBeds()
-		musicWant.music_lobby = 1
+		-- two separate songs: swap them. Config.MusicLayers = true plays them together (stems of ONE song).
+		local ids = type(Config) == "table" and Config.SoundIds
+		local swap = b ~= nil and type(ids) == "table" and ids.music_hunt ~= nil and Config.MusicLayers ~= true
+		musicWant.music_lobby = if swap then 0 else 1
 		musicWant.music_hunt = if b then 1 else 0
 		updateMusic()
 		if wasScope ~= (b ~= nil) then

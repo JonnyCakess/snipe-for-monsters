@@ -1,6 +1,6 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z9 import *
-k=zsetup('S071_Deepdweller',pitch=.92)
+k=zsetup('S071_Deepdweller',pitch=.9)
 B,D,DD,L,INK,GL,BONE,LT='#ff4f6b','#b3203f','#4a1030','#ffc4c4','#1c0614','#e4ff3a','#ffd79a','#ff9a2e'
 # king of the sea lice: an armoured wave that rears up, belly open like a lantern, scythes ready
 p,r=curve([(0,8.0,1.5,.75),(0,6.2,1.5,1.35),(0,4.2,2.4,1.9),(0,2.7,4.4,2.3),(0,1.9,6.8,2.45),(0,.9,9.0,2.1),(0,-.5,10.6,1.5)],20)
@@ -9,7 +9,10 @@ def fr(i): t=(p[min(i+1,20)]-p[max(i-1,0)]).normalized(); return t,t.cross(X).no
 for i in range(1,20,2):                                          # ten overlapping back plates, side points swept back
     t,u=fr(i); u=u if u.dot(Vector((0,1,.6)))>0 else -u; R0=r[i]; l=1.55+.12*R0
     def fn(a,v): th=rad(-24+228*a); c,s=cos(th),sin(th); q=R0*(.98+.2*v); return p[i]+X*c*q*(1.0+.12*v)+u*s*q*.92-t*((v-.42)*l+.75*v*abs(c)**4)
-    hb.sheet(k,fn,7,1,.34,(B,D)[i//2%2],edge=.7,smooth=False)
+    hb.sheet(k,fn,7,1,.34,(B,D)[i//2%2],edge=.7,smooth=False,studs=False)
+    for j in ((1,2,4,5) if i in (7,11,15) else (2,4)):               # the grid finds no level spot on plates that lean: set these studs by hand
+        q=[fn((j+a)/7,v) for a,v in ((0,.4),(1,.4),(1,.9),(0,.9))]; m=(q[1]-q[0]).cross(q[3]-q[0]).normalized(); c=sum(q,Vector())/4; m=m if m.dot(c-p[i])>0 else -m
+        if 1<i: k.tube([c,c+m*.32],[.28,.265],(L if (i+j)%5==0 else (B,D)[i//2%2]),seg=8,studs=False,smooth=False)
     if 3<=i<=17: e=p[i]+u*R0*1.02-t*.55; k.crystal(e-u*.3,e+u*(1.0+.35*R0)-t*(.9),.42,DD,seg=4,neck=.42)
 for i,q in ((5,.75),(7,.92),(9,1.02),(11,1.05),(13,1.02),(15,.9),(17,.72)):     # glass belly: ribs, and the light behind them
     t,u=fr(i); u=u if u.dot(Vector((0,1,.6)))>0 else -u; R0=r[i]

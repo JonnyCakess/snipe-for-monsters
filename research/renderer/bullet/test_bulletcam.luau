@@ -28,7 +28,8 @@ STUB(SHARED, "Net", Net)
 
 -- Store ------------------------------------------------------------------------------
 local Store = { Changed = NEW_SIGNAL() }
-function Store.Get() return { range = 1e12, gun = 1, guns = { true }, objective = nil } end
+local STORE_RANGE = 1e12
+function Store.Get() return { range = STORE_RANGE, gun = 1, guns = { true }, objective = nil } end
 function Store.AddRange() end
 STUB(Client, "Store", Store)
 
@@ -135,6 +136,7 @@ MODULE(Client, "Cinematic", "Cinematic")
 
 WildPath = require(SHARED.WildPath)
 local Config = require(SHARED.Config)
+Config.ScopeTravel.auto = false -- A..O shoot in biome 1 from the lane head; the v17 automatic flight is tested in P
 local BulletCam = require(Client.BulletCam)
 local MC = require(Client.ModeController)
 local Cin = require(Client.Cinematic)
@@ -636,6 +638,55 @@ do
 	check(tl.impactAt and math.abs(tl.impactAt - BulletCam.FlightTime(tl.dist)) < 0.1, "O: flight time matches the table")
 	scopeOK("O")
 end
+
+-- P: v17 aiming flies the scope to the furthest biome in range ------------------------------------------------------------
+MC.SetMode("base")
+RUN(0.5)
+Config.ScopeTravel.auto = true
+for _, b in ipairs({ 1, 2, 5, 12, 18 }) do
+	STORE_RANGE = Config.RangeNeeded(b) -- exactly enough for biome b, not for b + 1
+	local near, far = Config.BiomeZ(b)
+	HRP.CFrame = CFrame.new(0, 15, 4)
+	MC.SetMode("snipe")
+	RUN(1.6)
+	local last, worst, back = cam.CFrame.Position.Z, 0, 0
+	for _ = 1, 150 do
+		FRAME(1 / 60)
+		local z = cam.CFrame.Position.Z
+		worst = math.max(worst, math.abs(z - last))
+		back = math.max(back, z - last)
+		last = z
+	end
+	local want = math.min(near + 14, -3)
+	check(math.abs(last - want) < 2, "P" .. b .. ": scope stops just before the furthest biome in range (z " .. math.floor(last) .. ", want " .. want .. ")")
+	check(last > far, "P" .. b .. ": never past the range")
+	check(back < 0.5, "P" .. b .. ": the flight does not swing back (" .. back .. ")")
+	print(string.format("   P biome %d: camera z %.0f, fastest %.1f studs/frame", b, last, worst))
+	if b == 5 then
+		SERVER = { kind = "MAX_RANGE", delay = 0.1 }
+		local tl = shoot({ maxT = 6, biome = 5 })
+		check(tl.active and tl.impactAt ~= nil, "P5: a shot in the far biome plays the bullet cam")
+		scopeOK("P5")
+		binds.ZoomSet(0) -- the player can still go back by hand
+		RUN(2.5)
+		check(math.abs(cam.CFrame.Position.Z + 3) < 2, "P5: zooming out by hand works and is not overruled (z " .. cam.CFrame.Position.Z .. ")")
+	end
+	MC.SetMode("base")
+	RUN(0.5)
+end
+do -- shot while the scope is still flying out
+	STORE_RANGE = Config.RangeNeeded(12)
+	SERVER = { kind = "MAX_RANGE", delay = 0.1 }
+	HRP.CFrame = CFrame.new(0, 15, 4)
+	MC.SetMode("snipe")
+	for _ = 1, 400 do FRAME(1 / 60) if cam.CFrame.Position.Z < -250 and MC.GetMode() == "snipe" then break end end
+	check(cam.CFrame.Position.Z < -250 and cam.CFrame.Position.Z > -1100, "P: caught the scope in flight")
+	local tl = shoot({ maxT = 6, biome = 12 })
+	RUN(3)
+	check(MC.GetMode() == "snipe" and not MC.IsCinematic() and not BulletCam.Active(), "P: in-flight shot ends back in the scope")
+	check(math.abs(cam.CFrame.Position.Z - (Config.BiomeZ(12) + 14)) < 3, "P: the flight finishes after an in-flight shot (z " .. cam.CFrame.Position.Z .. ")")
+end
+STORE_RANGE = 1e12
 
 -- leaks -------------------------------------------------------------------------------------------------------------
 MC.SetMode("base")

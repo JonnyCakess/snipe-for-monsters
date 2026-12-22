@@ -26,6 +26,8 @@ Config.ScopeTravel = {
 	fov = 62,           -- constant scope FOV (guns may tighten it slightly, see gunFovMin)
 	gunFovMin = 48,     -- best gun's FOV at full travel
 	speed = 0.55,       -- slider fraction per second while W/S held (camera glides, ~smooth lerp)
+	auto = true,        -- v17: aiming flies the scope out to the furthest biome your Range reaches (false = start at the lane head)
+	autoBack = 14,      -- ... and stops this many studs before that biome's first row, so the whole biome is in view
 }
 Config.WildRespawn = 2.5
 Config.ChestBoostSeconds = 600
@@ -781,7 +783,12 @@ Config.SpawnAnnounce = { minRarity = 6, topTiers = 2, gap = 20 }
 --   Weather + music: weather_lucky* (loop while server luck is on), music_lobby* (lobby theme), music_hunt*
 --     (layer added while scoped; same tempo/length as music_lobby), stinger_rare* (falls back to "announce")
 -- Loops (amb_*, spot_*, weather_*, music_*) must be uploaded as seamless loops; use volume to balance them.
-Config.SoundIds = {}
+Config.SoundIds = {
+	-- v17: free Creator Store audio (APM / Pro Sound Effects). Not heard in Studio yet: if one is refused it stays silent.
+	music_lobby = "rbxassetid://1837467330",   -- On Tip Toes (1:54). Others: 1837467285 Dark Magic, 1837467198 Night of the Ghouls
+	music_hunt = "rbxassetid://9044721653",    -- Suspicion (c) (2:55). Others: 1841154333 Suspense, 1843956046 Tension
+	stinger_rare = "rbxassetid://9126071508",  -- Synth Sparkle (1.5 s). Others: 9119802009, 9045807976
+}
 
 ----------------------------------------------------------------------------
 -- v10 Admin menu (crown ADMIN button / F2). Admins are decided on the SERVER (AdminService):

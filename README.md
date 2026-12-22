@@ -151,7 +151,7 @@ tag you have handed out (saved tags use the id). In Studio, tags given from the 
 
 ## Controls
 - Follow the orange path to the sniping ledge at the head of the canyon and stand on your own pad (it shows your name), or use its Snipe prompt. Step into the white dashed ring on your plot to train. You can't walk while sniping or training.
-- PC: move the mouse to aim (the cursor is locked to the crosshair), left click or Space to shoot. W/S, the wheel or the left slider zoom: the scope glides down the lane through the zones up to your MAX RANGE. Hold Left Alt or the right mouse button to free the cursor for the UI. Q or LEAVE exits. Keys 1-0 use the hotbar.
+- PC: move the mouse to aim (the cursor is locked to the crosshair), left click or Space to shoot. W/S, the wheel or the left slider zoom: the scope glides down the lane through the zones up to your MAX RANGE. When you start aiming, the scope flies by itself to the furthest zone your Range reaches (`Config.ScopeTravel.auto`). Hold Left Alt or the right mouse button to free the cursor for the UI. Q or LEAVE exits. Keys 1-0 use the hotbar.
 - Phone: drag to aim, the slider (or pinch) to zoom, tap or SHOOT to fire.
 - Training: a 2X TRAIN bubble pops up every 10-15 seconds and stays for 4-5 seconds. Tap it for 15 seconds of double rewards.
 - Wooden signs buy dummy and pen upgrades. The Monster Hunter on the sniping ledge gives daily quests. The Gun Shop sells blasters.
@@ -411,7 +411,7 @@ Mesh tests for monsters, guns and dummies (mock Roblox, no Studio): `tests/mesh/
 ## Importing the 3D models (v15)
 
 1. Open the place in Studio, then **File > Import 3D**.
-2. Import `models/packs/SFM_monsters.glb`, then `SFM_guns.glb`, then `SFM_dummies.glb`. Leave "Merge Meshes" off.
+2. Import `models/packs/SFM_monsters_zones1to6.glb`, `SFM_monsters_zones7to18.glb`, then `SFM_guns.glb`, then `SFM_dummies.glb`. Leave "Merge Meshes" off.
 3. Leave the imported models wherever they land and save the place. When the game starts, `Shared/ModelImport` files each model,
    stands it upright and turns it the right way (every model carries three tiny marker parts for this). No renaming or dragging.
 
