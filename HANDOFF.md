@@ -37,3 +37,7 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - Studio import: File > Import 3D, Merge Meshes off, leave the models where they land; Shared/ModelImport.luau files and turns them.
 - Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d, tests/gundrop, tests/balance, tests/perf (each has run.sh). Layout check and previews: research/renderer (check_v8.py --refresh, render.py, gui/gui_render.py, bullet/). They need the Luau command line tools.
 - The rest of the game is documented in README.md and SPEC*.md.
+
+## Other helpers
+- Dec 22: ChatGPT was invited through a Jetpost note ("Snipe for Monsters: jobs for ChatGPT") to build zones 18 and 17 backwards on branch `chatgpt-zones`,
+  or to make icon, music and page text. Check the note's chat before starting zones 17 and 18. Review its work like any outside code; never merge unread.
