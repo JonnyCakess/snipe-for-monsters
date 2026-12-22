@@ -31,5 +31,5 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
   `pack_models.py monsters guns dummies` writes models/packs/SFM_*.glb (TEX=1024 for monsters).
 - Each zone: 7 monsters, at most 6000 triangles each, all different, contact sheet zoneNN.png sent to the user.
 - Studio import: File > Import 3D, Merge Meshes off, leave the models where they land; Shared/ModelImport.luau files and turns them.
-- Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d/run.sh. Some older test tools live only in the original chat's workspace.
+- Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d/run.sh. Layout check and previews: research/renderer (check_v8.py --refresh, render.py, gui/gui_render.py, bullet/). They need the Luau command line tools.
 - The rest of the game is documented in README.md and SPEC*.md.
