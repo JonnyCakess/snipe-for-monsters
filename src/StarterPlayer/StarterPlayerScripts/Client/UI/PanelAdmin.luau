@@ -1395,6 +1395,27 @@ local function buildServer(body: Frame, cw: number)
 	button(scroll, { Name = "Refresh", Text = "REFRESH", Size = UDim2.fromOffset(180, 40), Colors = COL.blue, TextSize = 19, Order = nextO(), OnClick = function()
 		fetchInfo(true)
 	end })
+	-- v16: small on-screen readout (this screen only)
+	local perfMod = script.Parent.Parent:FindFirstChild("PerfHud")
+	if perfMod then
+		local perf: any
+		local function perfText(): string
+			return "PERFORMANCE READOUT: " .. (if perf and perf.IsOn() then "ON" else "OFF")
+		end
+		local okP, res = pcall(require, perfMod)
+		perf = if okP then res else nil
+		local pb
+		pb = button(scroll, { Name = "Perf", Text = perfText(), Size = UDim2.fromOffset(320, 40), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
+			if perf then
+				perf.Set(not perf.IsOn() and M.IsAdmin())
+				for _, d in ipairs(pb.Holder:GetDescendants()) do
+					if d:IsA("TextLabel") and string.find(d.Text, "PERFORMANCE", 1, true) then
+						d.Text = perfText()
+					end
+				end
+			end
+		end })
+	end
 
 	section(scroll, "Weather Event", PAL.gold, nil, nextO())
 	weatherHolder = New("Frame", { Name = "Weather", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 60), LayoutOrder = nextO(), ZIndex = Z, Parent = scroll })

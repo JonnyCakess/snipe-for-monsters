@@ -50,6 +50,10 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Config = require(script.Parent:WaitForChild("Config"))
+local VoxelSizes: { [number]: any } = {} -- [species] = { height, width, depth, ShapeKey }, see VoxelDims
+pcall(function()
+	VoxelSizes = require(script.Parent:FindFirstChild("VoxelSizes") :: ModuleScript)
+end)
 
 local MonsterBuilder = {}
 
@@ -1355,10 +1359,29 @@ MonsterBuilder.BuildVoxel = buildVoxel
 -- the species is scaled to the same height (and at most 1.25 x the footprint). Cached per species.
 local dimsCache: { [number]: { h: number, w: number, d: number } } = {}
 local DIMS_SKIP = { Root = true, Aura = true, CrownBand = true, CrownProng = true, CrownGem = true, Halo = true }
+-- everything the block shape of a species depends on
+function MonsterBuilder.ShapeKey(s: number): string
+	local sp = Config.Species[s]
+	local f = type(sp) == "table" and type(sp.feat) == "table" and sp.feat or {}
+	local t = { tostring(sp and sp.name), tostring(sp and sp.rarity) }
+	for _, k in ipairs({ "body", "eyes", "top", "extra", "legs", "pattern" }) do
+		table.insert(t, tostring(f[k]))
+	end
+	return table.concat(t, ",")
+end
+
 function MonsterBuilder.VoxelDims(s: number): { h: number, w: number, d: number }
 	local si = int(s, 1)
 	local c = dimsCache[si]
 	if c then
+		return c
+	end
+	-- the sizes are stored (building a block model only to measure it costs milliseconds); a species whose shape
+	-- changed since then is measured as before. Refresh the table: tests/perf/run.sh --dims
+	local known = VoxelSizes[si]
+	if known and known[4] == MonsterBuilder.ShapeKey(si) then
+		c = { h = known[1], w = known[2], d = known[3] }
+		dimsCache[si] = c
 		return c
 	end
 	local model = buildVoxel(si, 1)
@@ -1416,11 +1439,12 @@ function MonsterBuilder.HasMesh(s: number): boolean
 	return mm ~= nil and Config.UseMeshes ~= false and mm.Has(int(s, 1))
 end
 
-function MonsterBuilder.Build(s: number, m: number?): Model
+-- far = true: keep the hidden low-triangle version of a 3D mesh, if the pack has one (MonsterMeshes.FarRig / ShowFar)
+function MonsterBuilder.Build(s: number, m: number?, far: boolean?): Model
 	if Config.UseMeshes ~= false then
 		local mm = getMeshes()
 		if mm then
-			local ok, model = pcall(mm.Build, int(s, 1), m, MESH_HELPERS)
+			local ok, model = pcall(mm.Build, int(s, 1), m, MESH_HELPERS, far)
 			if ok and typeof(model) == "Instance" then
 				return model
 			elseif not ok and not meshWarned then

@@ -17,19 +17,23 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - Tags stay until the user removes them; OG is given by hand. Admin menu on F2.
 - Robux product and pass ids are all 0 placeholders until the user creates them. Music needs Creator Store ids in Config.SoundIds.
 
+- Dec 22: user approved a slower game (last zone about 27 h of play instead of 3). The user said NO REBIRTHS (final, do not offer again). Automatic pen swapping was offered and not approved:
+  do not build them unless the user says so. Open decisions are listed in research/PLAYTEST_REVIEW.md.
+
 ## State
-- Shipped: v15 (Dec 22): 25 monsters, 21 guns, 23 dummies as Blender LEGO models, auto import, 3D shop, placeable eggs.
-- Building for v16: new dice (look, throw, result), new gun drop animation at the yellow strip, zones 2 and 3.
+- Shipped: v16 (Dec 22): 60 monsters (zones 1-6 complete, all 18 bosses) with light far versions, 21 guns, 23 dummies, new dice, new gun drop,
+  slower economy, guide steps, odds windows, performance work with an admin readout, 3D shop, placeable eggs.
+- Building for v17: zones 7 to 10.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
-  Zones done: 1 Mossy Meadow, 2 Mushroom Woods. In progress: 3 Jelly Jungle. Then 4 to 18 in order.
+  Zones done: 1 to 6. In progress: 7 to 10. Then 11 to 18.
 - Not checked in real Roblox yet: the three pack files, guns in the hand, dummies, frame rate with many 3D models.
 - Later: save the packs to the user's Roblox account and set Config.MeshPackAssetIds etc., so new versions need no import; music; publishing.
 
 ## How to build
 - Luau source in src/, `python3 pack.py` writes SnipeForMonsters.rbxlx (not in git).
 - Models: `pip install bpy`, scripts in tools/blender, style rules in research/BLENDER_STYLE.md.
-  `pack_models.py monsters guns dummies` writes models/packs/SFM_*.glb (TEX=1024 for monsters).
+  `pack_models.py monsters guns dummies` writes models/packs/SFM_*.glb (monsters: TEX=512 BOSSTEX=1024 MAXT=6000 FAR=2000).
 - Each zone: 7 monsters, at most 6000 triangles each, all different, contact sheet zoneNN.png sent to the user.
 - Studio import: File > Import 3D, Merge Meshes off, leave the models where they land; Shared/ModelImport.luau files and turns them.
-- Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d/run.sh. Layout check and previews: research/renderer (check_v8.py --refresh, render.py, gui/gui_render.py, bullet/). They need the Luau command line tools.
+- Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d, tests/gundrop, tests/balance, tests/perf (each has run.sh). Layout check and previews: research/renderer (check_v8.py --refresh, render.py, gui/gui_render.py, bullet/). They need the Luau command line tools.
 - The rest of the game is documented in README.md and SPEC*.md.

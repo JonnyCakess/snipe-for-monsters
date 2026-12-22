@@ -17,8 +17,8 @@ Keep every existing Config function and field name working. Changes:
 - `Config.Rarities` → 12 tiers in this order: Common, Uncommon, Rare, Epic, Legendary, Mythic, Secret,
   Ancient, Divine, Ethereal, Cosmic, Eternal. Fields {name, color: Color3, weight, mult, glow: boolean}.
   Use the research's suggested colors (menus.md §11a). `color2` optional for gradient tiers (Cosmic/Eternal).
-- `Config.SpeciesPerBiome = 8`. `Config.Biomes` → 18 biomes, ranges: 0, 25, 750, 3K, 15K, 50K, 200K, 750K,
-  2.5M, 10M, 40M, 200M, 750M, 3B, 15B, 75B, 300B, 2T. Our OWN monster-themed biome names/colors/
+- `Config.SpeciesPerBiome = 8`. `Config.Biomes` → 18 biomes, ranges (v16 ladder): 0, 25, 750, 4K, 12K, 30K, 80K,
+  250K, 700K, 4M, 25M, 150M, 1.4B, 6.5B, 22B, 180B, 800B, 7.5T. Our OWN monster-themed biome names/colors/
   materials/prop types (reuse the 12 existing prop types; add new prop keys only if you also list them in
   Config.PropTypes so the WORLD agent knows: WORLD will implement any new key). Each biome: 8 species
   names (original cute monster names), `rarities = {8 rarity indices}` (rising like the real game: farm
@@ -31,13 +31,13 @@ Keep every existing Config function and field name working. Changes:
 - Sizes unchanged (Normal..Titanic). Mutations → Normal, Silver 1.5, Gold 3, Ruby 5, Rainbow 10, Frost 15
   (Frost replaces Galaxy; Frost is boosted during the Blizzard event). Income formula (research: additive):
   `PetIncome = species.income * (size.mult + mutation.mult - 1)`. Odds unchanged in spirit.
-- `Config.Guns` → 21 blasters with our own names, same progression as the research table (prices, dice
+- `Config.Guns` → 21 blasters with our own names, same progression as the research table (prices: own ladder since v16; dice
   sets, scope from #6 on, rarity name). Fields: {name, cost, dice = {diceTypeIndex,...} (e.g. {2,2,1}),
   zoom (no-scope guns zoom 3, scoped 8..40), scope: boolean, rarity: rarityIndex, color}.
   Remove `diceType`; keep a helper `Config.GunDice(g) -> {types}`.
 - `Config.Dummies` → ~22 tiers (Wood free +1 … like research §8 dummy list, own names fine), fields
   {name, gain, cost, color, material}.
-- `Config.StartCap = 8`; `Config.Caps = {{10,20e3},{12,40e6},{14,50e9},{16,30e12},{18,10e15}}`.
+- `Config.StartCap = 8`; `Config.Caps = {{10,20e3},{12,2.2e9},{14,18e12},{16,140e15},{18,100e18}}` (v16 ladder, gun and dummy prices too: see Config.luau).
 - `Config.LuckTags = { {odds=100,text="NICE LUCK!",color}, {odds=1000,text="AMAZING LUCK!",color},
   {odds=10000,text="INSANE LUCK!",color} }` (tag = highest whose odds <= Config.Odds(pet)).
 - `Config.Announce = { minOdds = 5000 }` (server-wide "X caught a ..." banner above this).
@@ -72,7 +72,7 @@ Keep every existing Config function and field name working. Changes:
 
 ## 3. Client UI (two UI agents). Target look (from research):
 - ALL CAPS labels, FredokaOne, white text with thick black stroke, chunky rounded buttons with gradients.
-- TOP CENTRE: range progress bar "NEXT: <BIOME> 44.4K / 50K" ("MAX RANGE!" at end); RIGHT next to it a
+- TOP CENTRE: range progress bar "NEXT: <BIOME> 20.1K / 30K" ("MAX RANGE!" at end); RIGHT next to it a
   purple square 2X TRAIN button (hand glyph + "x2"); when active shows countdown under it; when free shows
   "FREE". Above/under the bar: LUCKY SNIPE banner (gold) "LUCKY SNIPE 7/20" + small "DETAILS" button
   (opens "Lucky" panel). Event banner "WEATHER EVENT: GOLDEN SUN 4:32" / "BLIZZARD IN 24:32" small under it.

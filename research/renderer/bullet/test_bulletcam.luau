@@ -129,6 +129,7 @@ STUB(Client, "UI", UI)
 STUB(Client, "EggShow", { Current = nil })
 
 MODULE(Client, "BulletCam", "BulletCam")
+MODULE(Client, "GunDrop", "GunDrop") -- v16 (the test character has no joints: straight to the scope)
 MODULE(Client, "ModeController", "ModeController")
 MODULE(Client, "Cinematic", "Cinematic")
 

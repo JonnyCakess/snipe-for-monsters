@@ -113,6 +113,15 @@ local SOUNDS: { [string]: any } = {
 	teleport     = { id = FILE.hop, pitch = 0.6, volume = 0.5, also = { "poof" }, gap = 0.3 },
 	drop_whoosh  = { id = FILE.hop, pitch = 0.75, volume = 0.5 },
 	drop_catch   = { id = FILE.thud, pitch = 2.0, volume = 0.6, also = { "tick_lo" } },
+	-- v16 gun drop (GunDrop): falling whistle, feet hitting the strip, flip, spin, monster gun bucking, second hand, ready
+	drop_whistle = { id = FILE.wind, pitch = 2.1, volume = 0.45, loop = true },
+	drop_stomp   = { id = FILE.thud, pitch = 0.75, volume = 0.75, gap = 0.1 },
+	drop_toss    = { id = FILE.hop, pitch = 1.9, volume = 0.3, gap = 0.1 },
+	drop_spin    = { id = FILE.tick, pitch = 1.1, volume = 0.22, seq = { 1, 1.1, 1.2, 1.35 }, step = 0.055, jitter = 0, gap = 0.2 },
+	drop_roar    = { id = FILE.boom, pitch = 0.85, volume = 0.3, also = { "rustle_hi" }, gap = 0.2 },
+	drop_slap    = { id = FILE.thud, pitch = 2.7, volume = 0.6, gap = 0.1 },
+	drop_ready   = { id = FILE.rustle, pitch = 1.9, volume = 0.4, also = { "tick_lo" }, gap = 0.2 },
+	drop_throw   = { id = FILE.hop, pitch = 1.25, volume = 0.45, gap = 0.2 },
 	train        = { id = FILE.thud, pitch = 1.7, volume = 0.38, jitter = 0.07, also = { "boom_tiny" }, gap = 0.06 },
 	pop          = { id = FILE.tick, pitch = 2.2, volume = 0.18, jitter = 0.08, gap = 0.06 },
 

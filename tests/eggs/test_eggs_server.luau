@@ -12,6 +12,7 @@ Enum.ProductPurchaseDecision = nil
 local Shared = Instance.new("Folder"); Shared.Name = "Shared"; Shared.Parent = RS
 MODULE(Shared, "Config", "ReplicatedStorage/Shared/Config.luau")
 MODULE(Shared, "Net", "ReplicatedStorage/Shared/Net.luau")
+MODULE(Shared, "Odds", "ReplicatedStorage/Shared/Odds.luau")
 STUB(Shared, "ModelKit", { BuildBlaster = function() return nil end })
 local Server = Instance.new("Folder"); Server.Name = "Server"; Server.Parent = SSS
 PLOT = { owner = {}, eggs = {}, how = {} }
@@ -22,6 +23,7 @@ STUB(Server, "PlotService", setmetatable({
 	RenderEggs = function(i, slots, changed, how) PLOT.eggs[i] = slots PLOT.how[i] = how end,
 	SpawnCFrame = function() return nil end,
 }, { __index = function() return function() end end }))
+MODULE(Server, "Guide", "ServerScriptService/Server/Guide.luau")
 MODULE(Server, "DataService", "ServerScriptService/Server/DataService.luau")
 local gsMod = MODULE(Server, "GameService", "ServerScriptService/Server/GameService.luau")
 MODULE(Server, "TagService", "ServerScriptService/Server/TagService.luau")

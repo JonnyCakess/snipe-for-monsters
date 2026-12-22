@@ -66,6 +66,7 @@ local snap: any = {
 if SCENE.snap == "hud_new" then
 	snap.cash, snap.range, snap.unlocked, snap.pen, snap.bag, snap.luckyCharges = 0, 10, 1, { false, false, false }, {}, 3
 end
+if SCENE.snap == "hud_guide" then SCENE.snap = "hud" snap.objective = { text = "PEN FULL! OPEN PETS, PRESS EQUIP BEST!", target = "pets", n = 5 } end
 if SCENE.snap == "hud_train" then snap.train2xEnd = now + 272 end
 if SCENE.snap == "Guns" then snap.gun, snap.ownedGuns, snap.guns, snap.cash = 2, 2, { true, true }, 5000 end
 if SCENE.snap == "Guns2" then

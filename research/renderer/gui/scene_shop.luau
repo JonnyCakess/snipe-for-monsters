@@ -40,13 +40,13 @@ h = math.max(300, h)
 local snap: any
 local function pet(s0, z, m, x) return { id = s0 * 100 + z, s = s0, z = z, m = m, x = x } end
 if SCENE.snap == "empty" then
-	snap = { range = 0, unlocked = 1, cash = 0, income = 0, productAmounts = {}, diceUp = {}, passes = {}, luckyCharges = 0,
+	snap = { paidRandom = true, diceSet = { 1 }, range = 0, unlocked = 1, cash = 0, income = 0, productAmounts = {}, diceUp = {}, passes = {}, luckyCharges = 0,
 		eggs = {}, codes = {}, pen = { false, false, false }, bag = {} }
 else
 	-- mid-game player (biome 6 unlocked), the amounts from the user's screenshot
 	local b = 6
 	local function sp(slot) return (b - 1) * Config.SpeciesPerBiome + slot end
-	snap = {
+	snap = { paidRandom = true, diceSet = { 5, 5, 5, 5, 5, 5, 5, 5 },
 		range = Config.Biomes[b].range + 1, unlocked = b, cash = 1e18, income = 1e15,
 		productAmounts = { Money1 = 453e18, Money2 = 1.13e21, Money3 = 4.53e21, Money4 = 13e21, Range1 = 244e9, Range2 = 489e9, Range3 = 977e9,
 			Lucky1 = 1, Lucky3 = 3, Lucky10 = 10 },

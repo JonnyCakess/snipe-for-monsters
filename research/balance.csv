@@ -1,0 +1,159 @@
+config,kind,index,name,speedrun_s,speedrun_runs,sensible_s,sensible_runs,casual_s,casual_runs,passes_s,passes_runs
+today,dummy,2,Straw,121,5,76,3,188,2,74,2
+today,dummy,3,Stone,221,3,94,5,228,2,74,3
+today,dummy,4,Cactus,337,3,130,5,,0,92,4
+today,dummy,5,Knight,287,1,178,5,538,2,132,4
+today,dummy,6,Pirate,362,1,214,5,895,4,192,4
+today,dummy,7,Gold,428,1,268,5,1034,3,219,5
+today,dummy,8,Candy,603,2,329,5,1945,2,273,5
+today,dummy,9,Ice,599,4,387,5,2250,3,338,5
+today,dummy,10,Coral,809,3,457,5,2735,1,422,5
+today,dummy,11,Zappy,871,5,551,5,3141,4,458,5
+today,dummy,12,Tiki,969,4,605,5,4020,5,513,5
+today,dummy,13,Obsidian,1394,3,821,5,4368,5,611,4
+today,dummy,14,Pumpkin,1210,3,905,5,5540,3,623,4
+today,dummy,15,Fire,1411,4,970,5,5877,3,715,5
+today,dummy,16,Samurai,1468,3,1077,5,6139,4,795,5
+today,dummy,17,Robot,1741,2,1232,4,7034,3,851,4
+today,dummy,18,Crystal,1737,5,1315,5,6966,3,891,5
+today,dummy,19,Toxic,1829,4,1407,5,7863,4,994,5
+today,dummy,20,Space,2015,5,1507,5,8292,1,1106,5
+today,dummy,21,Dragon,2033,5,1561,5,8010,3,1156,5
+today,dummy,22,Galaxy,2038,3,1632,5,9686,2,1264,5
+today,dummy,23,Void,2277,5,1757,5,13050,5,1343,5
+today,gun,2,Goo Slinger,58,5,58,5,78,2,56,3
+today,gun,3,Boomblob,121,5,94,5,173,4,74,5
+today,gun,4,Hayloader,348,2,142,5,398,3,110,5
+today,gun,5,Clawshot,,0,214,5,960,5,176,5
+today,gun,6,Thornscope,517,5,268,5,1831,3,234,5
+today,gun,7,Spinecracker,643,4,365,5,2070,3,338,5
+today,gun,8,Tuskhorn,927,5,498,5,3425,5,464,5
+today,gun,9,Tidal Bubbler,1249,5,737,5,4525,4,570,5
+today,gun,10,Frostbite Fang,1411,4,941,5,5817,1,715,5
+today,gun,11,Thunderpuff,1666,5,1179,5,6476,5,808,5
+today,gun,12,Toxic Stinger,1737,5,1371,5,7658,4,929,5
+today,gun,13,Hexwisp,2034,4,1528,5,8227,4,1120,5
+today,gun,14,Turbo Zapper,2099,5,1629,5,9207,2,1246,5
+today,gun,15,Magma Muncher,2343,5,1721,5,9685,3,1330,5
+today,gun,16,Solar Lance,2576,5,1969,5,11117,4,1388,5
+today,gun,17,Blazewing,2898,5,2114,5,12210,5,1483,5
+today,gun,18,Wyrmspitter,6029,5,2390,5,14877,4,1625,5
+today,gun,19,Void Gobbler,6286,5,2670,5,16162,4,1810,5
+today,gun,20,Moonmaw,6340,5,3080,5,17992,5,1979,5
+today,gun,21,Saucer Snatcher,6790,5,4428,5,23033,5,2798,5
+today,pen,10,10 slots,499,5,142,5,418,5,128,5
+today,pen,12,12 slots,748,5,462,5,2403,5,371,5
+today,pen,14,14 slots,1480,5,999,5,5636,5,731,5
+today,pen,16,16 slots,1883,5,1517,5,7862,5,1039,5
+today,pen,18,18 slots,2409,5,1859,5,10165,5,1352,5
+today,rarity,1,Common,,0,,0,55,4,,0
+today,rarity,2,Uncommon,43,2,43,2,183,4,43,2
+today,rarity,3,Rare,43,4,43,4,383,4,43,3
+today,rarity,4,Epic,287,1,160,5,788,4,155,5
+today,rarity,5,Legendary,598,5,342,5,2648,5,320,5
+today,rarity,6,Mythic,1279,3,809,5,3906,4,469,4
+today,rarity,7,Secret,1509,2,923,5,5821,4,704,4
+today,rarity,8,Ancient,1719,5,1326,5,7862,5,902,5
+today,rarity,9,Divine,2259,4,1736,5,9751,4,1343,5
+today,rarity,10,Ethereal,6232,5,2066,4,12383,4,1614,2
+today,rarity,11,Cosmic,6376,3,3064,5,16972,5,1841,5
+today,rarity,12,Eternal,6844,5,11768,5,91151,5,7615,5
+today,roll,3,Gold or better,743,5,130,5,338,5,92,5
+today,roll,4,Huge or bigger,844,5,245,5,995,5,208,5
+today,start,0,spawn,0,5,0,5,0,5,0,5
+today,zone,2,Mushroom Woods,54,5,54,5,78,5,52,5
+today,zone,3,Jelly Jungle,121,5,142,5,584,5,137,5
+today,zone,4,Slime Swamp,221,5,232,5,1125,5,219,5
+today,zone,5,Candy Canyon,377,5,329,5,2030,5,302,5
+today,zone,6,Dusty Dunes,538,5,426,5,2965,5,389,5
+today,zone,7,Frostbite Peaks,655,5,551,5,3758,5,477,5
+today,zone,8,Bubble Lagoon,968,5,663,5,4671,5,570,5
+today,zone,9,Abyssal Trench,1257,5,905,5,5136,5,679,5
+today,zone,10,Crystal Caverns,1362,5,1030,5,6614,5,767,5
+today,zone,11,Toybox Carnival,1536,5,1257,5,7422,5,875,5
+today,zone,12,Haunted Hollow,1701,5,1371,5,8292,5,985,5
+today,zone,13,Lava Lands,1817,5,1492,5,8741,5,1106,5
+today,zone,14,Blossom Bluffs,1979,5,1596,5,9495,5,1210,5
+today,zone,15,Neon City,2223,5,1721,5,11512,5,1316,5
+today,zone,16,Cloud Kingdom,2452,5,1976,5,15403,5,1433,5
+today,zone,17,Rune Ruins,2815,5,2909,5,23610,5,1814,5
+today,zone,18,Cosmic Void,6210,5,10054,5,89790,5,5411,5
+proposal,dummy,2,Straw,121,5,85,4,188,2,74,2
+proposal,dummy,3,Stone,220,4,112,5,333,4,92,5
+proposal,dummy,4,Cactus,328,1,139,4,538,3,110,5
+proposal,dummy,5,Knight,255,1,184,5,905,3,173,5
+proposal,dummy,6,Pirate,394,5,279,5,1516,4,224,5
+proposal,dummy,7,Gold,642,5,381,5,1960,3,273,5
+proposal,dummy,8,Candy,794,5,499,5,3177,3,368,5
+proposal,dummy,9,Ice,974,5,655,5,4295,5,461,5
+proposal,dummy,10,Coral,1172,5,817,5,4929,5,563,5
+proposal,dummy,11,Zappy,1513,5,1301,5,6114,3,836,5
+proposal,dummy,12,Tiki,1849,5,1666,5,7539,5,1094,5
+proposal,dummy,13,Obsidian,2738,5,2087,5,10825,3,1471,5
+proposal,dummy,14,Pumpkin,2828,5,2571,5,12640,4,1609,5
+proposal,dummy,15,Fire,3260,5,3407,5,15154,3,2054,5
+proposal,dummy,16,Samurai,3887,5,4032,5,17232,5,2376,5
+proposal,dummy,17,Robot,4555,5,5187,5,20787,3,2861,5
+proposal,dummy,18,Crystal,5027,5,5568,5,23407,5,3130,5
+proposal,dummy,19,Toxic,5859,5,6757,5,29515,5,3975,5
+proposal,dummy,20,Space,7427,5,9081,5,34314,5,5153,5
+proposal,dummy,21,Dragon,8147,5,9895,5,37964,5,5513,5
+proposal,dummy,22,Galaxy,10110,5,11950,5,46543,5,7013,5
+proposal,dummy,23,Void,12607,5,16111,5,57171,5,9138,5
+proposal,gun,2,Goo Slinger,58,5,58,5,78,2,56,3
+proposal,gun,3,Boomblob,121,5,94,5,173,4,74,5
+proposal,gun,4,Hayloader,291,2,160,5,601,4,110,5
+proposal,gun,5,Clawshot,321,3,243,5,1294,2,191,5
+proposal,gun,6,Thornscope,710,5,435,5,2337,3,332,5
+proposal,gun,7,Spinecracker,902,5,655,5,3459,4,461,5
+proposal,gun,8,Tuskhorn,1459,5,1141,5,6139,5,709,5
+proposal,gun,9,Tidal Bubbler,2421,5,1925,5,10638,5,1345,5
+proposal,gun,10,Frostbite Fang,3074,5,3076,5,14895,5,1818,5
+proposal,gun,11,Thunderpuff,4151,5,4272,5,19077,5,2584,5
+proposal,gun,12,Toxic Stinger,5225,5,6048,5,28134,5,3490,5
+proposal,gun,13,Hexwisp,7099,5,8580,5,33464,5,4869,5
+proposal,gun,14,Turbo Zapper,9188,5,10651,5,42093,5,6236,5
+proposal,gun,15,Magma Muncher,12265,5,13789,5,52000,5,8205,5
+proposal,gun,16,Solar Lance,15387,5,18993,5,66299,5,10468,5
+proposal,gun,17,Blazewing,34512,5,26616,5,84838,5,15039,5
+proposal,gun,18,Wyrmspitter,52120,5,36558,5,134578,5,21121,5
+proposal,gun,19,Void Gobbler,55012,5,67237,5,193394,5,36707,5
+proposal,gun,20,Moonmaw,60241,5,93228,5,340684,5,51968,5
+proposal,gun,21,Saucer Snatcher,123546,5,153993,5,,0,88842,5
+proposal,pen,10,10 slots,328,5,148,5,328,5,128,5
+proposal,pen,12,12 slots,1028,5,723,5,3625,5,479,5
+proposal,pen,14,14 slots,2918,5,2820,5,13198,5,1699,5
+proposal,pen,16,16 slots,6391,5,7379,5,27494,5,4113,5
+proposal,pen,18,18 slots,12937,5,15101,5,55111,5,9039,5
+proposal,rarity,1,Common,,0,,0,55,4,,0
+proposal,rarity,2,Uncommon,43,2,43,2,183,4,43,2
+proposal,rarity,3,Rare,43,4,43,4,368,3,43,3
+proposal,rarity,4,Epic,282,2,166,5,1549,5,155,5
+proposal,rarity,5,Legendary,692,5,435,5,3504,5,337,5
+proposal,rarity,6,Mythic,1423,5,1386,5,5814,4,800,5
+proposal,rarity,7,Secret,2648,5,1929,5,12814,5,1662,5
+proposal,rarity,8,Ancient,4285,5,4969,5,20507,5,2834,5
+proposal,rarity,9,Divine,6043,5,8937,5,33674,5,4361,5
+proposal,rarity,10,Ethereal,12117,5,13239,5,52540,5,8588,5
+proposal,rarity,11,Cosmic,51035,4,26281,5,148177,5,15616,5
+proposal,rarity,12,Eternal,53197,5,100103,5,,0,51298,5
+proposal,roll,3,Gold or better,728,5,130,5,368,5,92,5
+proposal,roll,4,Huge or bigger,938,5,220,5,1182,5,173,5
+proposal,start,0,spawn,0,5,0,5,0,5,0,5
+proposal,zone,2,Mushroom Woods,54,5,54,5,78,5,52,5
+proposal,zone,3,Jelly Jungle,121,5,148,5,744,5,137,5
+proposal,zone,4,Slime Swamp,261,5,243,5,1390,5,224,5
+proposal,zone,5,Candy Canyon,444,5,463,5,2855,5,319,5
+proposal,zone,6,Dusty Dunes,733,5,687,5,4724,5,430,5
+proposal,zone,7,Frostbite Peaks,1405,5,1390,5,7941,5,782,5
+proposal,zone,8,Bubble Lagoon,1761,5,1889,5,10508,5,1282,5
+proposal,zone,9,Abyssal Trench,2630,5,2662,5,15032,5,1644,5
+proposal,zone,10,Crystal Caverns,3613,5,3857,5,18347,5,2190,5
+proposal,zone,11,Toybox Carnival,4267,5,5169,5,23844,5,2816,5
+proposal,zone,12,Haunted Hollow,5414,5,6595,5,31526,5,3803,5
+proposal,zone,13,Lava Lands,6739,5,8883,5,39686,5,4991,5
+proposal,zone,14,Blossom Bluffs,8868,5,11326,5,49103,5,6384,5
+proposal,zone,15,Neon City,11757,5,16087,5,65139,5,8859,5
+proposal,zone,16,Cloud Kingdom,16349,5,23960,5,140015,5,13201,5
+proposal,zone,17,Rune Ruins,35010,5,63775,5,474348,5,33079,5
+proposal,zone,18,Cosmic Void,50986,5,97969,5,,0,50041,5

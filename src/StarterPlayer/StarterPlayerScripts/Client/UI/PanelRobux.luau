@@ -24,6 +24,7 @@ do
 end
 
 local Config: any = Kit.Config
+local Odds: any = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Odds"))
 local New = Theme.New
 local hex = Kit.Hex
 local PAL = Art.Pal
@@ -40,8 +41,8 @@ local DEFAULT_PRODUCTS = {
 	{ key = "Money3", section = "Money", robux = 64, id = 0, amount = 10e3, tag = "Good Value" },
 	{ key = "Money4", section = "Money", robux = 160, id = 0, amount = 30e3, tag = "Most Value" },
 	{ key = "Range1", section = "Range", robux = 32, id = 0, amount = 100 },
-	{ key = "Range2", section = "Range", robux = 80, id = 0, amount = 1e3, tag = "Good Value" },
-	{ key = "Range3", section = "Range", robux = 144, id = 0, amount = 10e3, tag = "Most Value" },
+	{ key = "Range2", section = "Range", robux = 80, id = 0, amount = 500, tag = "Good Value" },
+	{ key = "Range3", section = "Range", robux = 144, id = 0, amount = 2e3, tag = "Most Value" },
 	{ key = "DiceGold", section = "Dice", name = "Gold Dice", robux = 22, id = 0, amount = 1, dice = 2 },
 	{ key = "DiceRainbow", section = "Dice", name = "Rainbow Dice", robux = 56, id = 0, amount = 1, dice = 3 },
 	{ key = "DiceVoid", section = "Dice", name = "Void Dice", robux = 240, id = 0, amount = 1, dice = 4 },
@@ -61,7 +62,13 @@ local DEFAULT_PASSES = {
 }
 local DEFAULT_BEAT = { 10, 25, 50, 100, 250, 500 }
 
+-- Roblox policy: paid random items and paid luck (dice, Lucky Snipes, eggs, x2 Luck) are only offered when the server
+-- says this player may buy them (snapshot.paidRandom, PolicyService.ArePaidRandomItemsRestricted)
+local RANDOM_SECTION = { Dice = true, Lucky = true, Egg = true }
+local randomOk = false
+
 local function section(name: string, egg: string?): { any }
+	if RANDOM_SECTION[name] and not randomOk then return {} end
 	local src = if type(Config.Products) == "table" and #Config.Products > 0 then Config.Products else DEFAULT_PRODUCTS
 	local out = {}
 	for _, p in ipairs(src) do
@@ -76,8 +83,13 @@ local function section(name: string, egg: string?): { any }
 end
 
 local function passes(): { any }
-	if type(Config.Gamepasses) == "table" and #Config.Gamepasses > 0 then return Config.Gamepasses end
-	return DEFAULT_PASSES
+	local src = if type(Config.Gamepasses) == "table" and #Config.Gamepasses > 0 then Config.Gamepasses else DEFAULT_PASSES
+	if randomOk then return src end
+	local out = {}
+	for _, gp in ipairs(src) do
+		if gp.key ~= "x2Luck" then table.insert(out, gp) end
+	end
+	return out
 end
 
 local function amountOf(snap: any, p: any): number
@@ -153,7 +165,7 @@ local function buyProduct(api: any, p: any)
 	local id = tonumber(p.id) or 0
 	if id == 0 then
 		if not devGrant(api, tostring(p.key)) then
-			api.Toast("Set this product ID in Config.Products", Theme.FailRed)
+			api.Toast("Coming soon!", Theme.GoldText) -- (no id in Config.Products yet)
 		end
 		return
 	end
@@ -171,7 +183,7 @@ local function buyPass(api: any, gp: any)
 	local id = tonumber(gp.id) or 0
 	if id == 0 then
 		if not devGrant(api, tostring(gp.key)) then
-			api.Toast("Set this game pass ID in Config.Gamepasses", Theme.FailRed)
+			api.Toast("Coming soon!", Theme.GoldText) -- (no id in Config.Gamepasses yet)
 		end
 		return
 	end
@@ -328,7 +340,8 @@ end
 -- sig + build
 ----------------------------------------------------------------------------
 function M.ShopSig(snap: any): string
-	local parts = {}
+	randomOk = snap.paidRandom == true
+	local parts = { tostring(randomOk), if type(snap.diceSet) == "table" then table.concat(snap.diceSet, "") else "" }
 	local pa = snap.productAmounts
 	if type(pa) == "table" then
 		local keys = {}
@@ -355,6 +368,7 @@ function M.ShopSig(snap: any): string
 end
 
 function M.Shop(content: Frame, snap: any, c: any, api: any)
+	randomOk = snap.paidRandom == true
 	local cw = c.cw
 	local SB = 8 -- scrollbar
 	local PAD = 6
@@ -457,7 +471,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 	end
 
 	------------------------------------------------------------------ highlight banner
-	do
+	if randomOk then
 		local lucky = section("Lucky")
 		local best = lucky[#lucky]
 		local holder = New("Frame", { Name = "Highlight", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62), ZIndex = Z, Parent = scroll })
@@ -584,11 +598,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			elseif DICE_TITLE[t] then
 				New("UIGradient", { Rotation = 90, Color = ColorSequence.new(DICE_TITLE[t][1], DICE_TITLE[t][2]), Parent = title })
 			end
-			local def2 = def
-			oddsChip(body, UDim2.fromOffset(8, 36), zc + 50, function()
-				local mn = tonumber(def2.min) or 1
-				api.Toast(tostring(def2.name or "Dice") .. " dice roll x" .. mn .. " to x6. Adds +1 die to every catch!", Theme.GoldText)
-			end)
+			oddsChip(body, UDim2.fromOffset(8, 36), zc + 50, function() api.Open("Odds", "Die" .. t) end)
 			local top, bottom = 62, h - 102
 			local ds = math.floor(math.min(w * 0.46, bottom - top))
 			local cy = top + (bottom - top) / 2
@@ -632,6 +642,11 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 				Art.PriceButton({ Parent = body, Name = "Max", Text = "MAX", Colors = { hex("d4d9e2"), hex("7c8792") }, Size = UDim2.new(1, -20, 0, 36),
 					AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), ZIndex = zc + 40, TextSize = 21,
 					OnClick = function() api.Toast("Maxed out!", Theme.GoldText) end })
+			elseif not Odds.DieHelps(snap.diceSet, t) then
+				-- 8 dice at most: one more of this type would never be rolled, so it is not sold
+				Art.PriceButton({ Parent = body, Name = "NoUse", Text = "NOT NEEDED", Colors = { hex("d4d9e2"), hex("7c8792") }, Size = UDim2.new(1, -20, 0, 36),
+					AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), ZIndex = zc + 40, TextSize = 19,
+					OnClick = function() api.Toast("Your " .. Config.MaxDice .. " dice are already this good or better!", Theme.GoldText) end })
 			else
 				Art.PriceButton({ Parent = body, Robux = p.robux, Size = UDim2.new(1, -20, 0, 36), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14),
 					ZIndex = zc + 40, TextSize = 21, OnClick = function() buyProduct(api, p) end })
@@ -646,7 +661,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		productGrid(lucky, 150, function(slot, p, i)
 			local amt = math.floor(amountOf(snap, p))
 			productCard(slot, p, PAL.lucky, "Lucky", math.clamp(i, 1, 3), "+" .. amt .. " Lucky Snipe" .. (if amt == 1 then "" else "s"), "clover", function()
-				api.Toast("Lucky Snipe: x3 Luck on your next catch!", Theme.GoldText)
+				api.Open("Odds", "Lucky")
 			end)
 		end)
 		local charges = tonumber(snap.luckyCharges) or 0
@@ -690,6 +705,9 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			local w, h = cellW, cellH
 			Theme.Text({ Name = "Title", Text = tostring(gp.name or key), Size = UDim2.new(1, -24, 0, 30), Position = UDim2.new(0.5, 0, 0, 8), AnchorPoint = Vector2.new(0.5, 0),
 				Max = 25 + TS, Stroke = 3, ZIndex = zc + 2, Parent = body })
+			if key == "x2Luck" then
+				oddsChip(body, UDim2.new(1, -58, 0, 42), zc + 50, function() api.Open("Odds", "x2Luck") end)
+			end
 			-- icon on a light disc
 			local dsz = math.min(w - 60, 96)
 			local disc = New("Frame", { Name = "Disc", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.78, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
@@ -802,7 +820,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local tw = math.min(math.min(230, tRight - left - 150), textW(string.upper(eggName), 28 + TS) + 6)
 		Art.Ribbon(body, "New!", UDim2.fromOffset(left + tw + 34, 26), 60, 24, zc + 6, anim)
 		oddsChip(body, UDim2.new(1, -62, 0, 14), zc + 6, function()
-			api.Toast("Every Monster Egg monster earns MORE than your best monster!", Theme.GoldText)
+			api.Open("Odds", "Scaled")
 		end)
 		Theme.Text({ Name = "Subtitle", Text = "Every monster beats your best!", Size = UDim2.fromOffset(tRight - left, 20), Position = UDim2.fromOffset(left, 42),
 			XAlign = "Left", Max = 17 + TS, Stroke = 2.5, Color = hex("d8ffe0"), ZIndex = zc + 4, Parent = body })
@@ -902,7 +920,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local zc = Z + 6
 		Art.Chip(body, "LIMITED", UDim2.fromOffset(84, 24), UDim2.fromOffset(12, 10), zc + 10, { Max = 14, Top = hex("ff5f6d"), Bottom = hex("c41f3a") })
 		oddsChip(body, UDim2.new(1, -62, 0, 12), zc + 10, function()
-			api.Toast(tostring(eggDef.desc or "Hatches a random Rainbow MASSIVE monster!"), Theme.GoldText)
+			api.Open("Odds", "Rainbow")
 		end)
 		local placeable = Kit.EggsToPlace(snap, "Rainbow") > 0 -- (the PLACE button sits under the egg)
 		item3D({ Parent = body, Key = "Rainbow", Size = UDim2.fromOffset(188, H - (if placeable then 58 else 26)), Position = UDim2.new(0, 104, 0.5, if placeable then -8 else 9),

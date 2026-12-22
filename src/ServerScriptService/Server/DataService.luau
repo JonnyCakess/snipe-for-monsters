@@ -16,6 +16,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
+local Guide = require(script.Parent:WaitForChild("Guide"))
+
 local DataService = {}
 
 local STORE_NAME = "SnipeForMonsters_v1"
@@ -25,6 +27,12 @@ local SAVE_TRIES = 3
 local AUTOSAVE_SECONDS = 60
 local CLOSE_TIMEOUT = 25
 local MAX_NUMBER = 1e300
+-- Fast server hop: every save is stamped with the server that still holds the profile (session / sessionAt), the final
+-- save clears it. A new server that finds a fresh stamp of another server waits for that final save, so it never loads
+-- (and later writes back) an old profile. After SESSION_TRIES the profile is used anyway: nobody gets locked out.
+local SESSION_FRESH = 150
+local SESSION_TRIES = 5
+local SESSION_GAP = 3
 local SCHEMA = 2 -- our own save-format number (independent of Config.Version)
 
 local IS_STUDIO = RunService:IsStudio()
@@ -32,6 +40,7 @@ local IS_STUDIO = RunService:IsStudio()
 local store: DataStore? = nil
 local disabled = false -- true => DataStores unavailable, play in memory only
 local initialized = false
+local closing = false -- the server shuts down: every save is a final one
 
 -- entries[userId] = { player, data, saving, releasing, noSave }
 local entries = {}
@@ -133,6 +142,7 @@ function DataService.Default()
 		lastOnline = 0,
 		version = Config.Version,
 		schema = SCHEMA,
+		ladder = Config.Ladder, -- v16: saves without it get their range lifted to the new zone ranges once (liftRange)
 		train2xEnd = 0,
 		train2xReadyAt = 0,
 		bestIncome = 0,
@@ -144,6 +154,7 @@ function DataService.Default()
 		diceUp = table.create(#Config.Dice, 0),
 		receipts = {},
 		tutorial = 1,
+		guide = Guide.Sanitize(nil), -- v16: the steps after the tutorial (see Guide.luau)
 		eggs = { Scaled = 0, Rainbow = 0 },
 		eggsPlaced = {},
 		bestOdds = 0,
@@ -160,6 +171,9 @@ end
 ----------------------------------------------------------------------------
 -- v1 -> v2 migration helpers
 ----------------------------------------------------------------------------
+-- prices of the new tiers before v16: a v1 save is matched against these, so the slower ladder never costs it a gun
+local V2_GUN_COST = { 0, 30, 2e3, 25e3, 300e3, 1.5e6, 20e6, 300e6, 3e9, 40e9, 500e9, 6e12, 75e12, 750e12, 6e15, 40e15, 300e15, 1.5e18, 6e18, 20e18, 300e18 }
+local V2_DUM_COST = { 0, 1.5e3, 5e3, 15e3, 60e3, 250e3, 1e6, 4e6, 15e6, 60e6, 250e6, 1e9, 4e9, 15e9, 60e9, 250e9, 1e12, 3e12, 10e12, 50e12, 200e12, 1e15, 5e15 }
 local V1_PER_BIOME = 6
 local V1_GUN_COST = { 0, 750, 60e3, 8e6, 1.5e9, 4e11, 1.5e14 }
 local V1_DUM_COST = { 0, 250, 6e3, 15e4, 5e6, 2e8, 1e10, 6e11, 4e13, 3e15 }
@@ -198,12 +212,12 @@ local function migrateSpecies(old: number): number?
 end
 
 -- largest new tier whose cost <= what the old tier cost
-local function migrateTier(old: any, oldCosts: { number }, list: { any }): number
+local function migrateTier(old: any, oldCosts: { number }, costs: { number }): number
 	local o = if type(old) == "number" and old == old then math.clamp(math.floor(old), 1, #oldCosts) else 1
 	local paid = oldCosts[o]
 	local best = 1
-	for i, t in ipairs(list) do
-		if type(t.cost) == "number" and t.cost <= paid then
+	for i, cost in ipairs(costs) do
+		if cost <= paid then
 			best = i
 		end
 	end
@@ -222,8 +236,8 @@ end
 -- converts a v1 raw save into v2 shape (only species indices / guns / dummies / idx change)
 local function migrateV1(raw)
 	local out = table.clone(raw)
-	out.gun = migrateTier(raw.gun, V1_GUN_COST, Config.Guns)
-	out.dum = migrateTier(raw.dum, V1_DUM_COST, Config.Dummies)
+	out.gun = migrateTier(raw.gun, V1_GUN_COST, V2_GUN_COST)
+	out.dum = migrateTier(raw.dum, V1_DUM_COST, V2_DUM_COST)
 	if type(raw.pen) == "table" then
 		local pen = {}
 		for k, v in pairs(raw.pen) do
@@ -255,6 +269,16 @@ local function migrateV1(raw)
 	return out
 end
 
+-- v16: the zones need other ranges now. An older save keeps every zone it had: its range goes up (never down) to what the
+-- highest one needs today.
+local function liftRange(range: number): number
+	local b = 1
+	for i, need in ipairs(Config.OldRanges) do
+		if range >= need then b = i end
+	end
+	return math.max(range, Config.Biomes[b].range)
+end
+
 -- Builds a brand-new, JSON-safe profile table from any input (nil -> defaults). Never errors.
 function DataService.Sanitize(raw: any)
 	local d = DataService.Default()
@@ -273,6 +297,7 @@ function DataService.Sanitize(raw: any)
 
 	d.cash = num(raw.cash, 0, 0, MAX_NUMBER)
 	d.range = num(raw.range, 0, 0, MAX_NUMBER)
+	if raw.ladder == nil then d.range = liftRange(d.range) end
 	d.gun = int(raw.gun, 1, 1, #Config.Guns)
 	-- bestGun: highest blaster bought (migration: = gun). Equipped gun can never exceed it.
 	d.bestGun = math.max(d.gun, int(raw.bestGun, d.gun, 1, #Config.Guns))
@@ -324,6 +349,7 @@ function DataService.Sanitize(raw: any)
 	else
 		d.tutorial = int(raw.tutorial, 1, 1, tutorialDone())
 	end
+	d.guide = Guide.Sanitize(raw.guide, d.bestGun >= 5)
 	local eggs = { Scaled = 0, Rainbow = 0 }
 	if type(raw.eggs) == "table" then
 		for k in pairs(Config.Eggs or {}) do
@@ -520,6 +546,9 @@ local function saveEntry(uid: number, entry): boolean
 				end
 				local out = DataService.Sanitize(entry.data)
 				out.lastOnline = os.time()
+				if game.JobId ~= "" and not entry.releasing and not closing then
+					out.session, out.sessionAt = game.JobId, os.time()
+				end
 				if uid > 0 then
 					return out, { uid }
 				end
@@ -582,6 +611,7 @@ function DataService.Init()
 	end)
 
 	game:BindToClose(function()
+		closing = true
 		if disabled or not store then
 			return
 		end
@@ -640,6 +670,26 @@ function DataService.Load(player: Player)
 			end
 			if attempt < LOAD_TRIES then
 				task.wait(2 ^ (attempt - 1))
+			end
+		end
+		if ok and game.JobId ~= "" then
+			local function held(r: any): boolean
+				return type(r) == "table" and type(r.session) == "string" and r.session ~= game.JobId
+					and type(r.sessionAt) == "number" and os.time() - r.sessionAt < SESSION_FRESH
+			end
+			local tries = 0
+			while held(res) and tries < SESSION_TRIES do
+				tries += 1
+				task.wait(SESSION_GAP)
+				if player.Parent ~= Players then
+					return nil, "left"
+				end
+				local ok2, res2 = pcall(function()
+					local o = Instance.new("DataStoreGetOptions")
+					o.UseCache = false
+					return ds:GetAsync(KEY_PREFIX .. uid, o)
+				end)
+				if ok2 then res = res2 end
 			end
 		end
 		if ok then

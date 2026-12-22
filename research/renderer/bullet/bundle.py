@@ -2,7 +2,7 @@ import sys
 SRC='/home/claude/sfm/src/'
 C='StarterPlayer/StarterPlayerScripts/Client/'
 files={'Config':'ReplicatedStorage/Shared/Config.luau','WildPath':'ReplicatedStorage/Shared/WildPath.luau',
- 'BulletCam':C+'BulletCam.luau','ModeController':C+'ModeController.luau','Cinematic':C+'Cinematic.luau'}
+ 'BulletCam':C+'BulletCam.luau','GunDrop':C+'GunDrop.luau','ModeController':C+'ModeController.luau','Cinematic':C+'Cinematic.luau'}
 def lstr(s):
     l=1
     while ('['+'='*l+'[') in s or (']'+'='*l+']') in s: l+=1

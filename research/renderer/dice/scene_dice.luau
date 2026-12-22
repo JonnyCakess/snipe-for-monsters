@@ -144,13 +144,10 @@ local function checkFrame(dt)
 	end
 	if tray.State == "shown" then
 		for i, d in ipairs(tray.dice) do
-			-- geometry, not bookkeeping: count the pips whose centre lies on the top side
-			local top, n = -1e9, 0
+			-- geometry, not bookkeeping: count the pips that face up
+			local n = 0
 			for _, p in ipairs(d.body.Model:GetDescendants()) do
-				if p.Name == "Pip" then top = math.max(top, p.CFrame.p.Y) end
-			end
-			for _, p in ipairs(d.body.Model:GetDescendants()) do
-				if p.Name == "Pip" and p.CFrame.p.Y > top - 0.12 then n += 1 end
+				if p.Name == "Pip" and p.CFrame.p.Y > d.body.cf.p.Y + 0.2 and math.abs(if p.Shape then p.CFrame.x.Y else p.CFrame.z.Y) > 0.9 then n += 1 end
 			end
 			if (SIMT - 1000) - shownAt > 0.15 or DCFG.skip then
 				if n ~= d.v or d.body:TopFace() ~= d.v then fail(string.format("die %d type %d shows %d/%d, result %d", i, d.t, n, d.body:TopFace(), d.v)) end

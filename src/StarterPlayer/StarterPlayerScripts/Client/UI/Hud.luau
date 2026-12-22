@@ -43,6 +43,7 @@ local T2 = 80 -- 2X TRAIN circle
 -- 2X TRAIN bubble pop-up (train mode only): appears every Config.Train2x.popupEvery s for popupShow s
 local t2Shown = false
 local t2PopNext: number? = nil -- clockT of the next pop-up
+local objN: number? = nil -- steps done so far (snapshot.objective.n): the "step done" sound only plays when it grows
 local objSeen = false -- an objective text has been shown (no "step done" sound for the first one)
 local lastLuckyReady: boolean? = nil
 local t2PopHide = 0 -- clockT when the shown bubble pops out
@@ -854,6 +855,11 @@ function Hud.TopBottom(): number
 	return (ctx and ctx.topInset) or 60
 end
 
+-- the objective line: lobby only, never over the scope, a roll / egg hatch or an open window
+local function objectiveShown(): boolean
+	return mode == "base" and not cine and not topHidden() and E.objective.Text ~= "" and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true)
+end
+
 -- hide the top-centre stack/objective (while the YOU CAUGHT banner or an unlock popup covers it).
 -- key: who hides it (default "caught"); shown again when every key released.
 function Hud.SetTopHidden(on: boolean, key: string?)
@@ -862,7 +868,7 @@ function Hud.SetTopHidden(on: boolean, key: string?)
 		E.top.Visible = mode == "train" and not topHidden()
 	end
 	if E.objective then
-		E.objective.Visible = mode == "base" and not topHidden() and E.objective.Text ~= ""
+		E.objective.Visible = objectiveShown()
 	end
 end
 
@@ -987,7 +993,7 @@ local function applyVisibility()
 	local base = mode == "base"
 	local train = mode == "train"
 	E.top.Visible = train and not topHidden()
-	E.objective.Visible = base and not topHidden() and E.objective.Text ~= ""
+	E.objective.Visible = objectiveShown()
 	E.perShot.Visible = train and not cine
 	E.lucky.Visible = not snipe
 	E.left.Visible = not snipe
@@ -1019,7 +1025,8 @@ function Hud.SetMode(m: string)
 	E.leave.Holder.Visible = (m == "snipe" or m == "train" or m == "drop") and not cine -- "drop" = gun-drop intro (LEAVE cancels)
 	E.shoot.Holder.Visible = touch
 	local kb = hasKeyboard()
-	E.leave.Label.Text = if kb then "LEAVE (Q)" else "LEAVE"
+	local pad = not touch and string.sub(UserInputService:GetLastInputType().Name, 1, 7) == "Gamepad"
+	E.leave.Label.Text = if pad then "LEAVE (B)" elseif kb then "LEAVE (Q)" else "LEAVE"
 	E.zInL.Text = if kb then "W" else "+"
 	E.zOutL.Text = if kb then "S" else "-"
 	E.center.Visible = m == "snipe" and not cine
@@ -1162,9 +1169,11 @@ function Hud.Step(dt: number)
 	end
 	if E.eggBadge then
 		local n = Kit.EggsToPlace(snap)
-		E.eggBadge.Visible = n > 0
-		if n > 0 then
-			local txt = if n > 99 then "99+" else tostring(n)
+		-- "!" while the guide asks to open this window (EQUIP BEST)
+		local call = n == 0 and snap ~= nil and type(snap.objective) == "table" and snap.objective.target == "pets"
+		E.eggBadge.Visible = n > 0 or call
+		if n > 0 or call then
+			local txt = if call then "!" elseif n > 99 then "99+" else tostring(n)
 			if E.eggBadgeText.Text ~= txt then E.eggBadgeText.Text = txt end
 			E.eggBadge.Position = UDim2.fromOffset(6, 6 - math.abs(math.sin(clockT * 3)) * 4)
 		end
@@ -1218,9 +1227,16 @@ function Hud.Step(dt: number)
 	-- tutorial objective (base mode)
 	local obj = snap.objective
 	local objText = if type(obj) == "table" and type(obj.text) == "string" then string.upper(obj.text) else ""
+	if objText ~= "" and obj.target == "pets" and string.sub(UserInputService:GetLastInputType().Name, 1, 7) == "Gamepad" then
+		objText ..= " (Y)" -- (PadSigns opens the window)
+	end
 	if E.objective.Text ~= objText then
-		if E.objective.Text ~= "" and objSeen then
-			Theme.Sound("tutorial") -- previous tutorial step completed
+		local n = if objText ~= "" then tonumber(obj.n) else nil
+		if n then
+			if objN and n > objN and objSeen then
+				Theme.Sound("tutorial") -- previous step completed (not: ignored)
+			end
+			objN = n
 		end
 		objSeen = true
 		E.objective.Text = objText
@@ -1230,7 +1246,7 @@ function Hud.Step(dt: number)
 			E.objPopUntil = clockT + 0.4
 		end
 	end
-	E.objective.Visible = mode == "base" and not topHidden() and objText ~= ""
+	E.objective.Visible = objectiveShown()
 	fitObjectivePill()
 
 	-- range lines

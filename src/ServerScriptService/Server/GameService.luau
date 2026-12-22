@@ -2,16 +2,19 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local PolicyService = game:GetService("PolicyService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Net = require(Shared:WaitForChild("Net"))
+local Odds = require(Shared:WaitForChild("Odds"))
 local ModelKit = require(Shared:WaitForChild("ModelKit"))
 
 local Server = script.Parent
 local PlotService = require(Server:WaitForChild("PlotService"))
 local DataService = require(Server:WaitForChild("DataService"))
+local Guide = require(Server:WaitForChild("Guide"))
 
 local GameService = {}
 
@@ -49,6 +52,7 @@ local FLUSH_MAX = 1
 local TRAIN_SLACK = 0.02
 local SHOT_SLACK = 0.05
 local MAX_NUMBER = 1e300
+local ACTION_BURST, ACTION_RATE = 25, 12 -- Action remote: calls at once / refilled per second (every pen change redraws for everyone)
 
 local SPB = Config.SpeciesPerBiome or 6
 local TRAIN2X = Config.Train2x or { seconds = 15, cooldown = 8 }
@@ -87,7 +91,9 @@ end
 local P = {}
 local deliverCatch -- forward declaration (defined below)
 local applyRange -- forward declaration (defined below)
+local checkPolicy -- forward declaration (defined in the Robux section)
 local checkPasses -- forward declaration (defined in the Robux section)
+local grantQuestReward -- forward declaration (defined next to Actions.QuestClaim)
 local lbDueAt = 0 -- next leaderboard push (os.time); pulled forward on join/leave
 local joining = {} -- players whose join is in progress
 local initialized = false
@@ -308,6 +314,22 @@ local function gunDice(g: number): { number }
 	return table.create(n, gun.diceType or 1)
 end
 
+-- gun dice + bought upgrade dice, highest types first, capped at Config.MaxDice
+local function diceSet(d): { number }
+	local types = table.clone(gunDice(d.gun))
+	for t = 1, #Config.Dice do
+		local n = (d.diceUp and d.diceUp[t]) or 0
+		for _ = 1, n do
+			table.insert(types, t)
+		end
+	end
+	table.sort(types, function(a, b) return a > b end)
+	while #types > MAX_DICE do
+		table.remove(types)
+	end
+	return types
+end
+
 -- mutation table used for rolls (Blizzard divides Frost odds by frostLuck)
 local function mutationTable()
 	local fl = eventMul("frostLuck")
@@ -425,6 +447,15 @@ local function newQuest(st, exclude: { [number]: boolean })
 			end
 		elseif kind == "size" then
 			p = tonumber(tpl.size) or tonumber(tpl.min) or tonumber(tpl.param) or 4
+			-- a starter gun rolls HUGE about once in 60 catches: ask for the biggest size this player's dice give at
+			-- least once in 12 catches (BIG at worst)
+			local sizes = Odds.Catch(diceSet(d)).sizes
+			while p > 2 do
+				local chance = 0
+				for z = p, #sizes do chance += sizes[z] end
+				if chance >= 1 / 12 then break end
+				p -= 1
+			end
 		elseif kind == "mutation" then
 			p = tonumber(tpl.mutation) or tonumber(tpl.min) or tonumber(tpl.param) or 2
 		end
@@ -446,23 +477,33 @@ local function regenQuests(st)
 	d.questDay = questDayNow()
 end
 
--- returns true if quests were reset
-local function ensureQuests(st): boolean
-	local d = st.data
-	if #QUEST_TEMPLATES == 0 then return false end
-	if d.questDay ~= questDayNow() or #d.quests ~= 3 then
-		regenQuests(st)
-		return true
-	end
-	return false
-end
-
 local function questsDone(d): number
 	local n = 0
 	for _, q in ipairs(d.quests) do
 		if q.progress >= q.goal then n += 1 end
 	end
 	return n
+end
+
+-- returns true if quests were reset. Rewards that were earned but not collected are paid out first, not lost.
+local function ensureQuests(st): boolean
+	local d = st.data
+	if #QUEST_TEMPLATES == 0 then return false end
+	if d.questDay ~= questDayNow() or #d.quests ~= 3 then
+		if d.questDay >= 0 and #d.quests == 3 and P[st.player] == st then
+			local n, paid = questsDone(d), false
+			for i = 1, n do
+				if not d.questRewards[i] then
+					grantQuestReward(st, i)
+					paid = true
+				end
+			end
+			if paid then notify(st.player, "YESTERDAY'S QUEST REWARDS WERE ADDED FOR YOU!", GOLD) end
+		end
+		regenQuests(st)
+		return true
+	end
+	return false
 end
 
 -- kind: "catch" (pet) | "train" | "earn" (amount) | ...
@@ -503,22 +544,6 @@ end
 ----------------------------------------------------------------------------
 -- v3: dice upgrades, tutorial, Robux pack amounts
 ----------------------------------------------------------------------------
--- gun dice + bought upgrade dice, highest types first, capped at Config.MaxDice
-local function diceSet(d): { number }
-	local types = table.clone(gunDice(d.gun))
-	for t = 1, #Config.Dice do
-		local n = (d.diceUp and d.diceUp[t]) or 0
-		for _ = 1, n do
-			table.insert(types, t)
-		end
-	end
-	table.sort(types, function(a, b) return a > b end)
-	while #types > MAX_DICE do
-		table.remove(types)
-	end
-	return types
-end
-
 -- step i done? (auto conditions; step 2 is also completed by the $1 Wood purchase in BuyDummySign)
 local function tutorialStepDone(d, step: number): boolean
 	if step == 1 then
@@ -550,8 +575,8 @@ end
 
 local function objectiveOf(d)
 	local step = TUT_STEPS[d.tutorial]
-	if not step then return nil end
-	return { text = step.text, target = step.target, step = d.tutorial }
+	if not step then return Guide.Objective(d) end
+	return { text = step.text, target = step.target, step = d.tutorial, n = d.tutorial - 1 }
 end
 
 -- range gap between the player's highest unlocked biome and the next one
@@ -699,6 +724,7 @@ local function snapshot(st)
 		diceUp = table.clone(d.diceUp),
 		diceSet = diceSet(d),
 		passes = passes,
+		paidRandom = st.paidRandom == true, -- may buy random items / luck (Roblox policy); false until we know
 		productAmounts = productAmounts(d),
 		objective = objectiveOf(d),
 		tutorial = d.tutorial,
@@ -1062,6 +1088,7 @@ local function onJoin(player: Player)
 	passesOf[data] = {}
 	tutorialCheck(st)
 	task.spawn(checkPasses, st)
+	task.spawn(checkPolicy, st)
 
 	if status == "failed" then
 		task.delay(3, function()
@@ -1207,9 +1234,33 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		table.insert(d.bag, pet)
 		where = "bag"
 	else
-		soldFor = Config.SellPrice(pet)
-		addCash(d, soldFor)
-		where = "sold"
+		-- everything full: the WEAKEST monster of the backpack is sold, never a better new catch
+		local weak, weakInc = nil, Config.PetIncome(pet)
+		for i, p in ipairs(d.bag) do
+			local inc = Config.PetIncome(p)
+			if inc < weakInc then weak, weakInc = i, inc end
+		end
+		local out = pet
+		if weak then
+			out = table.remove(d.bag, weak)
+			table.insert(d.bag, pet)
+			where = "bag"
+			notify(player, "BACKPACK FULL! Sold " .. Config.FullName(out) .. " to make room.", GOLD)
+		else
+			where = "sold"
+		end
+		local price = Config.SellPrice(out)
+		addCash(d, price)
+		if where == "sold" then soldFor = price end
+	end
+	-- a catch that waits in the backpack although it earns more than something in the pen (the card tells the player)
+	local better = false
+	if where == "bag" then
+		local inc = Config.PetIncome(pet)
+		for i = 1, d.cap do
+			local p = d.pen[i]
+			if p and Config.PetIncome(p) < inc then better = true end
+		end
 	end
 
 	if source == "shoot" then
@@ -1245,6 +1296,7 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		pet = copyPet(pet),
 		first = first,
 		where = where,
+		better = better,
 		soldFor = soldFor,
 		odds = odds,
 		tag = tag,
@@ -1276,7 +1328,11 @@ local function onShoot(player: Player, wildId: any)
 	if d.range < need then
 		return { ok = false, reason = "MAX_RANGE", need = need }
 	end
+	if nowC - (st.lastCatch or -math.huge) < (Config.CatchMinGap or 0) then
+		return { ok = false, reason = "COOLDOWN" }
+	end
 	st.lastShot = nowC
+	st.lastCatch = nowC
 
 	-- capture: first valid request wins (no yields above this point); tell everyone, replacement later
 	herd[wildId] = nil
@@ -1453,6 +1509,7 @@ function Actions.Place(st, petId)
 	local old = d.pen[weakSlot]
 	d.pen[weakSlot] = pet
 	d.bag[bi] = old
+	Guide.Did(d, "equip")
 	renderPen(st)
 	return true, "Swapped " .. Config.FullName(old) .. " for " .. Config.FullName(pet) .. "!"
 end
@@ -1478,6 +1535,20 @@ function Actions.Sell(st, petId)
 	local price = Config.SellPrice(pet)
 	addCash(d, price)
 	questProgress(st, "earn", price, nil)
+	return true, "Sold " .. Config.FullName(pet) .. " for " .. Config.Money(price) .. "!"
+end
+
+-- sell a monster straight from the pen (also works with a full backpack). arg = { slot, id }: the id must still be there
+function Actions.SellPen(st, arg)
+	local d = st.data
+	if type(arg) ~= "table" or not isInt(arg.slot, 1, d.cap) then return false, "Invalid slot." end
+	local pet = d.pen[arg.slot]
+	if not pet or pet.id ~= arg.id then return false, "That monster moved. Try again." end
+	d.pen[arg.slot] = false
+	local price = Config.SellPrice(pet)
+	addCash(d, price)
+	questProgress(st, "earn", price, nil)
+	renderPen(st)
 	return true, "Sold " .. Config.FullName(pet) .. " for " .. Config.Money(price) .. "!"
 end
 
@@ -1526,6 +1597,7 @@ function Actions.EquipBest(st)
 	d.bag = bag
 	if sold > 0 then addCash(d, sold) end
 	renderPen(st)
+	Guide.Did(d, "equip")
 	return true, "Equipped your best monsters!"
 end
 
@@ -1539,6 +1611,7 @@ function Actions.Chest(st)
 	d.boostEnd = math.max(now, d.boostEnd) + Config.ChestBoostSeconds
 	d.chestAt = now + Config.ChestCooldown
 	st.chestReady = false
+	Guide.Did(d, "chest")
 	plotCall("SetChestReady", st.plot, false)
 	return true, "2X CASH & RANGE for " .. math.floor(Config.ChestBoostSeconds / 60) .. " minutes!"
 end
@@ -1623,10 +1696,34 @@ function Actions.QuestReroll(st, i)
 		used[o.t] = true
 	end
 	local nq = newQuest(st, used)
-	if not nq then return false, "No other bounties available." end
+	if not nq then return false, "No other quests available." end
 	nq.rerolled = true
 	d.quests[i] = nq
 	return true, "New quest: " .. questText(nq) .. "!"
+end
+
+-- pays quest reward n (1..3) and marks it claimed; returns the toast text and, for the egg, its roll
+function grantQuestReward(st, n: number): (string, any)
+	local d = st.data
+	local rw = QUEST_REWARDS[n] or { kind = if n == 1 then "cash" elseif n == 2 then "boost" else "egg" }
+	d.questRewards[n] = true
+	local now = os.time()
+	if rw.kind == "cash" then
+		local amount = math.max(250, incomeBasis(d) * (rw.seconds or 600))
+		addCash(d, amount)
+		return "Hunter reward: +" .. Config.Money(amount) .. "!"
+	elseif rw.kind == "boost" then
+		local secs = rw.seconds or 600
+		d.boostEnd = math.max(now, d.boostEnd) + secs
+		return "Hunter reward: 2X CASH & RANGE for " .. math.floor(secs / 60) .. " minutes!"
+	else
+		local b = math.max(1, unlockedCount(d.range))
+		local s = pickSpecies(b, st.rng)
+		local res = deliverCatch(st, s, b, 1, false, "egg")
+		res.egg = true
+		res.wildId = 0
+		return "Mystery Egg!", res
+	end
 end
 
 function Actions.QuestClaim(st, n)
@@ -1634,26 +1731,8 @@ function Actions.QuestClaim(st, n)
 	ensureQuests(st)
 	if not isInt(n, 1, 3) then return false, "Invalid reward." end
 	if d.questRewards[n] then return false, "Already claimed!" end
-	if questsDone(d) < n then return false, "Complete " .. n .. " bounties first!" end
-	local rw = QUEST_REWARDS[n] or { kind = if n == 1 then "cash" elseif n == 2 then "boost" else "egg" }
-	d.questRewards[n] = true
-	local now = os.time()
-	if rw.kind == "cash" then
-		local amount = math.max(250, incomeBasis(d) * (rw.seconds or 600))
-		addCash(d, amount)
-		return true, "Hunter reward: +" .. Config.Money(amount) .. "!"
-	elseif rw.kind == "boost" then
-		local secs = rw.seconds or 600
-		d.boostEnd = math.max(now, d.boostEnd) + secs
-		return true, "Hunter reward: 2X CASH & RANGE for " .. math.floor(secs / 60) .. " minutes!"
-	else
-		local b = math.max(1, unlockedCount(d.range))
-		local s = pickSpecies(b, st.rng)
-		local res = deliverCatch(st, s, b, 1, false, "egg")
-		res.egg = true
-		res.wildId = 0
-		return true, "Mystery Egg!", res
-	end
+	if questsDone(d) < n then return false, "Finish " .. n .. (if n == 1 then " quest" else " quests") .. " first!" end
+	return true, grantQuestReward(st, n)
 end
 
 -- hatch one bought egg: kind "Scaled" | "Rainbow"; returns a roll like the quest egg
@@ -1782,6 +1861,12 @@ function Actions.OpenEgg(st, arg)
 	return true, nil, res
 end
 
+-- the quest window was opened (client): the "talk to the Monster Hunter" step is done
+function Actions.QuestsSeen(st)
+	Guide.Did(st.data, "hunter")
+	return true, nil
+end
+
 function Actions.Seen(st)
 	st.data.seen = true
 	return true, nil
@@ -1793,6 +1878,11 @@ local function onAction(player: Player, name: any, arg: any)
 	if type(name) ~= "string" then return { ok = false, msg = "Invalid request." } end
 	local fn = Actions[name]
 	if not fn then return { ok = false, msg = "Invalid request." } end
+	local nowC = os.clock()
+	st.tokens = math.min(ACTION_BURST, (st.tokens or ACTION_BURST) + (nowC - (st.tokensAt or nowC)) * ACTION_RATE)
+	st.tokensAt = nowC
+	if st.tokens < 1 then return { ok = false, msg = "Slow down a little!" } end
+	st.tokens -= 1
 	local ok, msg, roll = fn(st, arg)
 	if ok then
 		tutorialCheck(st)
@@ -1871,7 +1961,18 @@ local function processReceipt(info)
 	local d = st.data
 	local pid = tostring(info.PurchaseId)
 	if hasReceipt(d, pid) then
+		-- granted before: only confirm it once that grant is really saved (an earlier save may have failed)
+		if st.unsaved and st.unsaved[pid] then
+			if not DataService.Save(player) then
+				return Enum.ProductPurchaseDecision.NotProcessedYet
+			end
+			st.unsaved[pid] = nil
+		end
 		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	-- live game without a working DataStore: nothing could be saved, so the purchase waits for a later session too
+	if not RunService:IsStudio() and DataService.IsPersistent and not DataService.IsPersistent() then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	-- the save failed to load this session (progress won't be written): don't consume the purchase now,
 	-- Roblox re-delivers it on a later session where the grant can be persisted
@@ -1889,6 +1990,8 @@ local function processReceipt(info)
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	addReceipt(d, pid)
+	st.unsaved = st.unsaved or {}
+	st.unsaved[pid] = true
 	markDirty(st)
 	syncPlot(st)
 	notify(player, (if prod.section == "Egg" then "" else "THANK YOU! ") .. tostring(msg), GOLD)
@@ -1896,6 +1999,7 @@ local function processReceipt(info)
 	if not DataService.Save(player) then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
+	st.unsaved[pid] = nil
 	return Enum.ProductPurchaseDecision.PurchaseGranted
 end
 
@@ -1930,6 +2034,33 @@ function checkPasses(st)
 		end
 	end
 	syncPlot(st)
+end
+
+-- Roblox: players for whom ArePaidRandomItemsRestricted is true must not be able to buy paid random items or luck
+-- (https://create.roblox.com/docs/production/monetization/paid-random-items). The shop hides them unless
+-- snapshot.paidRandom is true, so an unknown answer counts as restricted. Retried until Roblox answers.
+function checkPolicy(st)
+	local player = st.player
+	local gap = 2
+	while P[player] == st do
+		local ok, info = pcall(function()
+			return PolicyService:GetPolicyInfoForPlayerAsync(player)
+		end)
+		if P[player] ~= st then return end
+		if ok and type(info) == "table" then
+			st.paidRandom = info.ArePaidRandomItemsRestricted == false
+			markDirty(st)
+			return
+		end
+		warn("[SFM] GetPolicyInfoForPlayerAsync failed: " .. tostring(info))
+		if RunService:IsStudio() then -- nothing costs Robux in Studio: keep the shop testable
+			st.paidRandom = true
+			markDirty(st)
+			return
+		end
+		task.wait(gap)
+		gap = math.min(60, gap * 2)
+	end
 end
 
 local function onPassPurchaseFinished(player: Player, passId: number, purchased: boolean)
@@ -2101,7 +2232,7 @@ local function incomeLoop()
 				d.bestIncome = basis
 			end
 			if ensureQuests(st) then
-				notify(st.player, "NEW DAILY BOUNTIES ARE AVAILABLE!", GOLD)
+				notify(st.player, "NEW DAILY QUESTS ARE READY!", GOLD)
 			end
 			local ready = now >= d.chestAt
 			if ready ~= st.chestReady then
@@ -2109,6 +2240,11 @@ local function incomeLoop()
 				plotCall("SetChestReady", st.plot, ready)
 			end
 			tutorialCheck(st)
+			if d.tutorial >= TUT_DONE then
+				local nowC = os.clock()
+				Guide.Tick(d, { dt = dt, income = inc, gain = Config.Dummies[d.dum].gain * rangeMul(d), chestReady = ready,
+					trained = nowC - st.lastTrain < 3, caught = nowC - (st.lastCatch or -math.huge) < 3 })
+			end
 			syncPlot(st)
 			updateLeaderstats(st)
 			markDirty(st)

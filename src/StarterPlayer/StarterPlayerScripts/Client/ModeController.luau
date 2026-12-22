@@ -81,15 +81,6 @@ local function setAimModel(m: Instance?)
 	aimModel = m
 	grade("SetTarget", m)
 end
-local ModelKit: any = nil
-do
-	local ok, mod = pcall(function()
-		return require(Shared:WaitForChild("ModelKit", 10))
-	end)
-	if ok and type(mod) == "table" then
-		ModelKit = mod
-	end
-end
 
 local UI = {}
 do
@@ -647,16 +638,20 @@ end
 ----------------------------------------------------------------------------
 -- teleport
 ----------------------------------------------------------------------------
-local function placeAt(char: Model, hum: Humanoid, hrp: BasePart, groundPos: Vector3, lookDir: Vector3)
+local function standCF(hum: Humanoid, hrp: BasePart, groundPos: Vector3, lookDir: Vector3): CFrame
 	local up = 3
 	if hum.RigType == Enum.HumanoidRigType.R15 then
 		up = hum.HipHeight + hrp.Size.Y / 2
 	end
 	local p = groundPos + Vector3.new(0, up + 0.05, 0)
+	return CFrame.lookAt(p, p + lookDir)
+end
+
+local function placeAt(char: Model, hum: Humanoid, hrp: BasePart, groundPos: Vector3, lookDir: Vector3)
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 	hrp.Anchored = true
-	char:PivotTo(CFrame.lookAt(p, p + lookDir))
+	char:PivotTo(standCF(hum, hrp, groundPos, lookDir))
 end
 
 ----------------------------------------------------------------------------
@@ -1265,108 +1260,30 @@ local function stepOut(kind: string)
 end
 
 ----------------------------------------------------------------------------
--- v7c GUN DROP intro (strip entry, mode "drop", ~1.2 s): the character freezes facing -Z, a local copy of the
--- equipped blaster (ModelKit.BuildBlaster, same builder as the server's Tool) falls from ~30 studs with a light
--- beam / sparkle trail and a spin, lands in the right hand (white ring, flash, clack, camera shake, arm raised),
--- then the normal snipe entry runs (the real Blaster Tool is equipped and stays in hand; unequipped on leave).
--- Q / LEAVE / death during the drop cancel it (leaveMode -> cleanupDrop) and restore everything.
+-- v16 GUN DROP intro (strip entry, mode "drop", 0.6-1.2 s): Client/GunDrop.luau plays it on the character and holds the
+-- aiming pose afterwards; we run its camera and open the scope when it is done. Q / LEAVE / death during the drop
+-- cancel it. Without the module the scope opens at once.
 ----------------------------------------------------------------------------
 local DROP_RENDER = "SFM_GunDrop"
-local DROP_HEIGHT = 30
-local DROP_FALL = 0.8 -- seconds of falling
-local DROP_TOTAL = 1.2 -- seconds until the scope opens
+local DROP_LIMIT = 1.4 -- the scope opens by now whatever happens
+local GunDrop: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(Client:WaitForChild("GunDrop", 10))
+	end)
+	if ok and type(mod) == "table" then
+		GunDrop = mod
+	else
+		warn("[ModeController] GunDrop unavailable:", mod)
+	end
+end
 local dropToken = 0
-local drop: any = nil -- { folder, model, handle, grip, beam, shoulder, c0, raise, t0, landed, shake }
 
-local function rightArmParts(char: Model): (BasePart?, Motor6D?, CFrame)
-	local hand = char:FindFirstChild("RightHand")
-	if hand and hand:IsA("BasePart") then -- R15
-		local upper = char:FindFirstChild("RightUpperArm")
-		local sh = upper and upper:FindFirstChild("RightShoulder")
-		local att = hand:FindFirstChild("RightGripAttachment")
-		local grip = if att and att:IsA("Attachment") then att.CFrame else CFrame.new(0, -0.15, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
-		return hand, (if sh and sh:IsA("Motor6D") then sh else nil), grip
-	end
-	local arm = char:FindFirstChild("Right Arm") -- R6
-	local torso = char:FindFirstChild("Torso")
-	local sh = torso and torso:FindFirstChild("Right Shoulder")
-	return (if arm and arm:IsA("BasePart") then arm else nil), (if sh and sh:IsA("Motor6D") then sh else nil),
-		CFrame.new(0, -1, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
-end
-
-local function buildDropGun(): (Model?, BasePart?, CFrame)
-	local model = Instance.new("Model")
-	model.Name = "DropBlaster"
-	local handle: BasePart? = nil
-	local grip = CFrame.new()
-	if ModelKit and type(ModelKit.BuildBlaster) == "function" then
-		local ok, tool = pcall(ModelKit.BuildBlaster, gunIndex())
-		if ok and typeof(tool) == "Instance" and tool:IsA("Tool") then
-			grip = tool.Grip
-			for _, c in ipairs(tool:GetChildren()) do
-				c.Parent = model
-			end
-			tool:Destroy()
-			local h = model:FindFirstChild("Handle")
-			handle = if h and h:IsA("BasePart") then h else nil
-		end
-	end
-	if not handle then
-		model:ClearAllChildren()
-		-- fallback: simple voxel blaster (barrel along -Z)
-		local h = Instance.new("Part")
-		h.Name = "Handle"
-		h.Size = Vector3.new(0.6, 0.8, 2.2)
-		h.Color = gunColor()
-		h.Parent = model
-		local b = Instance.new("Part")
-		b.Name = "Barrel"
-		b.Size = Vector3.new(0.35, 0.35, 1.4)
-		b.Color = Color3.fromRGB(40, 44, 56)
-		b.CFrame = h.CFrame * CFrame.new(0, 0.1, -1.7)
-		b.Parent = model
-		local w = Instance.new("WeldConstraint")
-		w.Part0, w.Part1 = h, b
-		w.Parent = h
-		handle = h
-		grip = CFrame.new(0, -0.3, 0.5)
-	end
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") then
-			d.CanCollide = false
-			d.CanQuery = false
-			d.CanTouch = false
-			d.Massless = true
-		elseif d:IsA("Script") or d:IsA("LocalScript") then
-			d:Destroy()
-		end
-	end
-	local hp = handle :: BasePart
-	hp.Anchored = true
-	model.PrimaryPart = hp
-	return model, hp, grip
-end
-
-local function cleanupDrop()
+local function endDrop()
 	dropToken += 1
 	pcall(function()
 		RunService:UnbindFromRenderStep(DROP_RENDER)
 	end)
-	local d = drop
-	drop = nil
-	if not d then
-		return
-	end
-	if d.shoulder and d.c0 then
-		pcall(function()
-			d.shoulder.C0 = d.c0
-		end)
-	end
-	if d.folder then
-		pcall(function()
-			d.folder:Destroy()
-		end)
-	end
 end
 
 local function leaveMode(stepBack: boolean?)
@@ -1381,7 +1298,10 @@ local function leaveMode(stepBack: boolean?)
 	local was = mode
 	mode = "base"
 	equipToken += 1
-	cleanupDrop()
+	endDrop()
+	if GunDrop and not stepBack then
+		pcall(GunDrop.Cancel) -- (stepping back throws the gun away instead, below)
+	end
 	unbindRender()
 	unhideBody()
 	clearInputs()
@@ -1432,6 +1352,13 @@ local function leaveMode(stepBack: boolean?)
 	end
 	if stepBack then
 		stepOut(was)
+		if GunDrop and was == "snipe" then
+			local ok, err = pcall(GunDrop.Leave, char, hum, hrp)
+			if not ok then
+				warn("[ModeController] gun throw failed:", err)
+				pcall(GunDrop.Cancel)
+			end
+		end
 	end
 	setControls(true)
 	uiCall("SetScope", false)
@@ -1494,7 +1421,7 @@ local function finishDrop(my: number)
 	if my ~= dropToken or mode ~= "drop" then
 		return
 	end
-	cleanupDrop()
+	endDrop()
 	local ok, res = pcall(enterSnipe)
 	if not ok then
 		warn("[ModeController] enter snipe failed:", res)
@@ -1522,182 +1449,57 @@ local function startDrop(): boolean
 		return false
 	end
 	local _, _, _, _, stripY = shootStrip()
-	cleanupDrop()
+	endDrop()
 	mode = "drop"
 	armed.snipe = false
-	pcall(function()
-		hum:UnequipTools() -- the real Blaster is equipped once the dropped copy has landed
-	end)
-	placeAt(char, hum, hrp, Vector3.new(here.X, stripY, here.Z), LANE_DIR)
+	local my = dropToken
+	local ground = Vector3.new(here.X, stripY, here.Z)
+	local started = nil
+	if GunDrop then
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.Anchored = true
+		local ok, res = pcall(GunDrop.Start, {
+			char = char, hum = hum, root = hrp,
+			rootCF = standCF(hum, hrp, ground, LANE_DIR), -- GunDrop turns the character there
+			gun = gunIndex,
+			onDone = function()
+				finishDrop(my)
+			end,
+		})
+		if ok then
+			started = res
+		else
+			warn("[ModeController] gun drop failed:", res)
+			pcall(GunDrop.Cancel)
+		end
+	end
 	setControls(false)
 	blockMovement(hum)
 	hidePrompts()
-
-	dropToken += 1
-	local my = dropToken
-	local folder = Instance.new("Folder")
-	folder.Name = "ClientGunDrop"
-	folder.Parent = workspace
-	local model, handle, grip = buildDropGun()
-	local hand, shoulder, gripC0 = rightArmParts(char)
-	local d = {
-		folder = folder, model = model, handle = handle, grip = grip, hand = hand, gripC0 = gripC0,
-		shoulder = shoulder, c0 = shoulder and shoulder.C0, raise = 0, t0 = os.clock(), landed = false, shake = 0,
-	}
-	drop = d
-	local isR15 = hum.RigType == Enum.HumanoidRigType.R15
-	local raiseAxis = if isR15 then CFrame.Angles(math.rad(80), 0, 0) else CFrame.Angles(0, 0, math.rad(80))
-
-	-- where the handle sits when held (follows the raised hand)
-	local function heldCF(): CFrame
-		if hand and hand.Parent then
-			return hand.CFrame * gripC0 * grip:Inverse()
+	equipBlaster() -- (hidden by GunDrop until the copy has landed; other players' clients react to it)
+	if started then
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Scriptable
 		end
-		return hrp.CFrame * CFrame.new(1.5, 0.5, -1)
-	end
-
-	local beam: Part? = nil
-	if model and handle then
-		model.Parent = folder
-		pcall(function()
-			local light = Instance.new("PointLight")
-			light.Color = Color3.fromRGB(255, 250, 220)
-			light.Brightness = 3
-			light.Range = 12
-			light.Parent = handle
-			local a0 = Instance.new("Attachment")
-			a0.Position = Vector3.new(0, 0.6, 0)
-			a0.Parent = handle
-			local a1 = Instance.new("Attachment")
-			a1.Position = Vector3.new(0, -0.6, 0)
-			a1.Parent = handle
-			local tr = Instance.new("Trail")
-			tr.Attachment0, tr.Attachment1 = a0, a1
-			tr.Lifetime = 0.35
-			tr.LightEmission = 1
-			tr.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 230, 120))
-			tr.Transparency = NumberSequence.new(0.1, 1)
-			tr.Parent = handle
-			local pe = Instance.new("ParticleEmitter")
-			pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-			pe.Color = ColorSequence.new(Color3.fromRGB(255, 245, 200))
-			pe.LightEmission = 1
-			pe.Rate = 40
-			pe.Lifetime = NumberRange.new(0.3, 0.6)
-			pe.Speed = NumberRange.new(1, 3)
-			pe.SpreadAngle = Vector2.new(180, 180)
-			pe.Size = NumberSequence.new(0.5, 0)
-			pe.Parent = handle
-		end)
-		-- light beam from the sky down to the hand
-		local b = Instance.new("Part")
-		b.Name = "DropBeam"
-		b.Anchored = true
-		b.CanCollide = false
-		b.CanQuery = false
-		b.CanTouch = false
-		b.CastShadow = false
-		b.Material = Enum.Material.Neon
-		b.Color = Color3.fromRGB(255, 250, 215)
-		b.Shape = Enum.PartType.Cylinder
-		b.Transparency = 0.55
-		b.Size = Vector3.new(DROP_HEIGHT + 20, 1.4, 1.4)
-		b.Parent = folder
-		beam = b
-	end
-	Effects.Sound("drop_whoosh") -- gun falling
-
-	local cam = workspace.CurrentCamera
-	if cam then
-		cam.CameraType = Enum.CameraType.Scriptable
-		cam.FieldOfView = 70
-	end
-	local rng = Random.new()
-	local baseCam = hrp.CFrame * CFrame.new(3.2, 2.6, 10)
-	local lookAt = (hrp.CFrame * CFrame.new(0, 4.5, -2)).Position
-
-	pcall(function()
-		RunService:UnbindFromRenderStep(DROP_RENDER)
-	end)
-	RunService:BindToRenderStep(DROP_RENDER, Enum.RenderPriority.Camera.Value + 1, function(dt)
-		local ok, err = pcall(function()
-			if my ~= dropToken or mode ~= "drop" or drop ~= d then
-				return
-			end
-			local t = os.clock() - d.t0
-			-- arm reaches up just before the catch, holds until the scope opens
-			local want = if t >= DROP_FALL - 0.25 then 1 else 0
-			d.raise += (want - d.raise) * math.min(1, dt * 14)
-			if d.shoulder and d.c0 then
-				d.shoulder.C0 = d.c0 * CFrame.new():Lerp(raiseAxis, d.raise)
-			end
-			local target = heldCF()
-			if model and handle then
-				if t < DROP_FALL then
-					local k = t / DROP_FALL
-					local e = k * k -- gravity-like ease-in
-					local pos = (target.Position + Vector3.new(0, DROP_HEIGHT, 0)):Lerp(target.Position, e)
-					local spin = (1 - k) * math.pi * 4
-					model:PivotTo(CFrame.new(pos) * CFrame.Angles(spin * 0.35, spin, 0) * target.Rotation)
-					if beam then
-						local top = target.Position + Vector3.new(0, DROP_HEIGHT + 20, 0)
-						beam.CFrame = CFrame.new((top + target.Position) / 2) * CFrame.Angles(0, 0, math.pi / 2)
-					end
-				else
-					model:PivotTo(target)
-					if not d.landed then
-						d.landed = true
-						d.shake = 1
-						Effects.Sound("drop_catch") -- clack
-						Effects.Flash(target.Position, 3)
-						local ring = Instance.new("Part")
-						ring.Name = "DropRing"
-						ring.Anchored = true
-						ring.CanCollide = false
-						ring.CanQuery = false
-						ring.CanTouch = false
-						ring.CastShadow = false
-						ring.Material = Enum.Material.Neon
-						ring.Color = Color3.new(1, 1, 1)
-						ring.Shape = Enum.PartType.Cylinder
-						ring.Size = Vector3.new(0.15, 1, 1)
-						ring.CFrame = CFrame.new(target.Position) * CFrame.Angles(0, 0, math.pi / 2)
-						ring.Transparency = 0.2
-						ring.Parent = folder
-						TweenService:Create(ring, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							Size = Vector3.new(0.15, 8, 8),
-							Transparency = 1,
-						}):Play()
-						if beam then
-							TweenService:Create(beam, TweenInfo.new(0.25), { Transparency = 1, Size = Vector3.new(beam.Size.X, 0.2, 0.2) }):Play()
-						end
-						for _, pe in ipairs(handle:GetChildren()) do
-							if pe:IsA("ParticleEmitter") then
-								pe.Enabled = false
-							end
-						end
-					end
-				end
-			end
+		local t0 = os.clock()
+		RunService:BindToRenderStep(DROP_RENDER, Enum.RenderPriority.Camera.Value + 1, function()
 			local c = workspace.CurrentCamera
-			if c then
-				if c.CameraType ~= Enum.CameraType.Scriptable then
-					c.CameraType = Enum.CameraType.Scriptable
-				end
-				d.shake *= math.exp(-dt * 9)
-				local a = d.shake * 0.04
-				c.CFrame = CFrame.lookAt(baseCam.Position, lookAt)
-					* CFrame.Angles(rng:NextNumber(-a, a), rng:NextNumber(-a, a), rng:NextNumber(-a, a) * 0.5)
+			local ok, cf, fov = pcall(GunDrop.Camera)
+			if c and ok and cf then
+				c.CameraType = Enum.CameraType.Scriptable
+				c.CFrame = cf
+				c.FieldOfView = fov
 			end
-			if t >= DROP_TOTAL then
-				task.defer(finishDrop, my)
+			if os.clock() - t0 > DROP_LIMIT then
+				task.defer(finishDrop, my) -- never get stuck
 			end
 		end)
-		if not ok then
-			warn("[ModeController] gun drop error:", err)
-			task.defer(finishDrop, my) -- never get stuck: go straight to the scope
-		end
-	end)
+	else
+		placeAt(char, hum, hrp, ground, LANE_DIR)
+		task.defer(finishDrop, my)
+	end
 	notifyMode("drop") -- UI shows LEAVE (cancel); unknown to other code paths = not sniping
 	return true
 end
@@ -2222,6 +2024,8 @@ local OBJ_PARTS = {
 	gunShop = "ObjGunShop",
 	train = "ObjTrain",
 	pen = "ObjPen",
+	chest = "ObjChest",
+	hunter = "ObjHunter",
 }
 local tutFolder: Folder? = nil
 local tutAnchor: Part? = nil
@@ -2309,7 +2113,7 @@ local function updateTutorial()
 	local target, shoot = objectiveTarget()
 	pcall(WildRenderer.SetTutorialArrows, shoot and mode == "snipe" and not cinematic)
 
-	local show = target ~= nil and mode == "base" and not cinematic
+	local show = target ~= nil and mode == "base" and not cinematic and not uiBusy()
 	if not show then
 		if tutArrow then
 			tutArrow.Enabled = false
@@ -2356,6 +2160,9 @@ function ModeController.Init()
 
 	-- The HUD owns the (custom) hotbar and keeps the CoreGui Backpack disabled; we only EquipTool the Blaster.
 	task.spawn(getControls)
+	if GunDrop then
+		pcall(GunDrop.Init, { inStrip = inStrip }) -- other players' gun drops
+	end
 
 	uiCall("Bind", "Shoot", function()
 		tapShoot()

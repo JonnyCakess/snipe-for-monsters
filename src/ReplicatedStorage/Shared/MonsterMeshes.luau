@@ -42,7 +42,11 @@
 -- RARITY accents relative to the mesh bounds: floating gold crown (5+, gem; Eternal big + rainbow gems), Divine
 -- halo, rarity aura disc ("Aura", welded to Root; wilds / pens remove it), Ethereal translucency, tier particles.
 --
--- API: Build(s, m, helpers) -> Model?, Has(s) -> boolean, Find(s) -> Instance?, Clear(), Report() -> string,
+-- FAR VERSION (optional): a MeshPart named "Far" in the asset (pack_models.py FAR=<triangles>, filed by ModelImport) is
+--   a low-triangle copy at the same place with the same texture. Build(s, m, helpers, true) keeps it, invisible, plus
+--   its own mutation shell ("FarSkin"); attribute FarT = its transparency when shown. FarRig / ShowFar swap the two on
+--   the client. The full mesh stays in place for raycasts (hidden with LocalTransparencyModifier), so hits don't change.
+-- API: Build(s, m, helpers, far?) -> Model?, FarRig(model) -> rig?, ShowFar(rig, on), Has(s) -> boolean, Find(s) -> Instance?, Clear(), Report() -> string,
 --      LoadPacks() (server: Config.MeshPackAssetIds -> MonsterMeshes folder), ParamsOf(model) -> gait params.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
@@ -262,13 +266,16 @@ local function makeTemplate(s: number, asset: Instance, helpers): Model?
 	local src = asset:Clone()
 	local parts: { BasePart } = {}
 	local named: { [string]: Vector3 } = {} -- optional "Crown" / "Head" attachments (world positions after the fix)
+	local fars: { BasePart } = {}
 	local cand = if src:IsA("BasePart") then { src } else {}
 	for _, d in ipairs(src:GetDescendants()) do
 		table.insert(cand, d)
 	end
 	for _, d in ipairs(cand) do
 		if d:IsA("BasePart") then
-			if d.Transparency < 0.99 then
+			if d.Name == "Far" then
+				table.insert(fars, d)
+			elseif d.Transparency < 0.99 then
 				table.insert(parts, d)
 			end
 		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ModuleScript") or d:IsA("Humanoid") or d:IsA("AnimationController") then
@@ -354,6 +361,20 @@ local function makeTemplate(s: number, asset: Instance, helpers): Model?
 		end
 		p.Parent = model
 	end
+	for _, p in ipairs(fars) do
+		local cf = R * p.CFrame
+		p.CFrame = CFrame.new((cf.Position - centre) * k + Vector3.new(0, dy, 0)) * cf.Rotation
+		p.Size = p.Size * k
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CastShadow = false
+		p.Transparency = 1
+		p:SetAttribute("FarT", 0)
+		p.Parent = model
+	end
 	if not src:IsA("BasePart") then -- (a single-MeshPart asset IS the Body now)
 		src:Destroy()
 	end
@@ -385,6 +406,12 @@ local function makeTemplate(s: number, asset: Instance, helpers): Model?
 			wc.Part1 = p
 			wc.Parent = p
 		end
+	end
+	for _, p in ipairs(fars) do
+		local wc = Instance.new("WeldConstraint")
+		wc.Part0 = body
+		wc.Part1 = p
+		wc.Parent = p
 	end
 	model.PrimaryPart = root
 	root.PivotOffset = CFrame.new(0, -0.5, 0)
@@ -640,7 +667,7 @@ end
 ----------------------------------------------------------------------------
 -- helpers (from MonsterBuilder): dims(s) -> {h, w, d}, fx(root, body, rarity, mut), mut(m) -> palette?,
 -- rarityColor(r), mutationColor(m)
-function MonsterMeshes.Build(s: number, m: number?, helpers): Model?
+function MonsterMeshes.Build(s: number, m: number?, helpers, far: boolean?): Model?
 	local tpl = templateFor(s, helpers)
 	if not tpl then
 		return nil
@@ -666,6 +693,26 @@ function MonsterMeshes.Build(s: number, m: number?, helpers): Model?
 		end
 	end
 	applyMutation(model, body, skins, mut, helpers)
+	local low = model:FindFirstChild("Far")
+	if low and not far then
+		low:Destroy()
+	elseif low then
+		local had = {}
+		for _, d in ipairs(model:GetChildren()) do
+			had[d] = true
+		end
+		low.Transparency = 0
+		applyMutation(model, body, { low }, mut, helpers) -- same colours as the full mesh
+		low:SetAttribute("FarT", math.max(low.Transparency, if rarity == 10 then 0.35 else 0))
+		low.Transparency = 1
+		for _, d in ipairs(model:GetChildren()) do
+			if not had[d] then -- its mutation shell
+				d.Name = "FarSkin"
+				d:SetAttribute("FarT", d.Transparency)
+				d.Transparency = 1
+			end
+		end
+	end
 	if rarity == 10 then -- Ethereal: translucent body
 		for _, p in ipairs(skins) do
 			p.Transparency = math.max(p.Transparency, 0.35)
@@ -683,6 +730,35 @@ function MonsterMeshes.Build(s: number, m: number?, helpers): Model?
 	end
 	model:SetAttribute("PartCount", n)
 	return model
+end
+
+-- client: swap a model built with far = true between the full mesh and its low-triangle version. nil = it has none
+function MonsterMeshes.FarRig(model: Instance): any
+	local rig = { near = {}, far = {}, on = false }
+	for _, d in ipairs(model:GetChildren()) do
+		if d:IsA("BasePart") then
+			if d:GetAttribute("FarT") ~= nil then
+				table.insert(rig.far, d)
+			elseif d:GetAttribute("MeshSkin") or d.Name == "MutationSkin" then
+				table.insert(rig.near, d)
+			end
+		end
+	end
+	rig.on = rig.near[1] ~= nil and rig.near[1].LocalTransparencyModifier == 1
+	return if #rig.far > 0 then rig else nil
+end
+
+function MonsterMeshes.ShowFar(rig: any, on: boolean)
+	if rig.on == on then
+		return
+	end
+	rig.on = on
+	for _, p in ipairs(rig.near) do
+		p.LocalTransparencyModifier = if on then 1 else 0
+	end
+	for _, p in ipairs(rig.far) do
+		p.Transparency = if on then p:GetAttribute("FarT") or 0 else 1
+	end
 end
 
 -- gait parameters for the static-mesh animation (WildRenderer / pens): from the model's own bounds

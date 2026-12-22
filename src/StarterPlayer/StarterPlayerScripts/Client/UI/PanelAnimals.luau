@@ -247,12 +247,7 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 			petRow(scroll, order, pet, cw, {
 				{ "PICK UP", "blue", function() api.Action("PickUp", slot) end },
 				{ "SELL", "red", function()
-					-- pen pets: pick up first, then sell from the backpack
-					api.Action("PickUp", slot, function(res)
-						if type(res) == "table" and res.ok and pet.id ~= nil then
-							api.Action("Sell", pet.id)
-						end
-					end)
+					api.Action("SellPen", { slot = slot, id = pet.id })
 				end },
 			})
 			order += 1

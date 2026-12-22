@@ -30,3 +30,82 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - Budget (6000): body 2100 to 4200 + 22 per stud. Blobs nu 18 to 22, nv 7 to 9; feet nu 12, nv 5; bone cones seg 5.
 - Mirror doubles the cost. One asymmetric thing (raised paw, one big eye, crooked horn) adds a lot of life.
 - FAST=1 takes about 1 minute, full quality 3 to 5 minutes when the machine is shared. FAST pictures are speckled; full ones are not.
+
+## Zone 2 (Mushroom Woods), as a set: `research/renders/blender/zone02.png`
+- Seven mushrooms, seven uses of a cap: crab shell (Capling) / no cap, puffball on star rays (Sporepuff) / tall bell whose rim is the upper
+  lip (Shroomster) / frill behind the head, gills in front (Toadstoolie) / the head of a club (Truffle Troll) / honeycomb skull (Morelbeast) /
+  classic roof (Glowcap Golem). For any one-theme zone: give each species another USE of the theme, not another colour.
+- Bodies used: hexapod crab, ball on threads, gaunt biped, squat toad, hunchback with a club, boar, boulder golem.
+- Mouths used: sideways pincers; vertical split with sideways teeth; cap rim over a loose jaw; down-turned toad slash; two-tusk underbite;
+  boar snout with four tusks; glowing fault line with stone stumps. Brows: cap brim, V-shaped eye, ink tears, slab lid, crooked log,
+  honeycomb ridges, joined visor.
+- `patch(k,sf,origin,dir,outline,...)` is `decal` for any direction: warts on caps, spots on backs.
+- One-eyed faces: keep the nose well below the eye, or it splits the iris and reads as two eyes. A horizontal pupil looks sleepy, a slit looks mean.
+- A wide cap hides the face from the camera: tip it back 13 to 17 degrees (negative rx) and put a stem under it.
+- Honeycomb (morelbeast.py): dark cone, ridges as 4-sided tubes; every other row is shifted half a cell, so centre eyes on a cell, not on a ridge.
+- `leaf` tips with cup end blunt: cap them with a small dark claw whose root sits past the last quarter of the leaf.
+- Accent colour: a body in shades of one hue (Truffle Troll) goes flat; one off-hue prop fixes it.
+- Triangles are the same in FAST and full runs: settle pitch in FAST. +.05 pitch saves about 10 % of the studs.
+
+## Zone 3 (Jelly Jungle), as a set: `research/renders/blender/zone03.png`
+- Eight different bodies for one jelly theme: fluted jelly mould on stub legs (Jellybub) / raptor plaited from vines (Vineling) / knuckle-walking
+  snail (Wobblewump) / cracked coconut on coil springs with frond wings (Cocoboing) / peel-hooded cobra (Bananaconda) / three crooked carved
+  heads glued with jelly (Totem Tot) / winged ray on stinging threads (Jigglefang) / knuckle giant (Gelatitan). Jelly itself is a detail: drips,
+  strings between teeth, glue between blocks, pale rims.
+- Mouths used: slanting gash; hooked thorn beak; spade-shaped maw with a chin slit; broken shell edge as teeth; snake gape with two long fangs;
+  saw-blade teeth; beak; hanging fangs; wide slot with two sabres. Brows: melted lids, crossed thorns, eye-stalk lids, husk splinters,
+  brows that run on into horns, carved boards.
+- `helpers_z3.py`: `curve` (smooth path, optional radius), `limb`, `twist` (vines on a rope, coil springs), `drip`.
+- The stud grid starts at z=0: a model built round the origin gets NO studs below it. `k.group(0,T(0,0,h))` first, then the `nostuds` points.
+- `decal` works on steep fronts only. On top of a snout or skull it smears: use `patch` with a direction, `k.eye`, or a Surf of the skull alone.
+- A V-shaped mouth with corners up reads as a friendly grin, even with fangs: turn the corners down. A dark blob on a snout tip reads as a dog's nose.
+- A tube that touches itself (coils, shell spiral) gives black specks: leave a gap of about .1 between turns, or cover the crease with a hub.
+- Self-made bowls: delete the inside faces (cocoboing.py `shell`), it saves about 450 triangles.
+- `SIDE=1` adds a side view to the picture (for checking only; leave it out of the full run).
+
+## Zone 4 (Slime Swamp), as a set: `research/renders/blender/zone04.png`
+- Bodies used: breaking wave of slime with a hollow mouth (Gloopy) / hippo barrel on mud pillars (Bogsnort) / stalking hound, rump up (Ooze Pup) /
+  lungfish dragging itself on fin-arms (Murkfin) / six-legged stilt frog, knees above the head (Croakoze) / sludge hulk with a steel drum for a
+  head (Sludge Golem) / witch boiling out of a cauldron on bird legs (Bogwitch Blob).
+- Mouths used: cave between crest and pool with drip curtains; arch between two jowls; long muzzle with slime strings; needle rake standing
+  outside the upper lip; dropped croak with corner fangs and hooked tongue; tin-can lid (torn edges are the teeth); lopsided hag grin.
+  Brows: slime folds, stepped V slab, lid with a shallow V, zigzag forehead plate, dark eyelid shells, none (cut metal), lily-pad brim.
+- `helpers_z4.py`: `puddle`, `runs` (slime down a surface), `string` (spit threads), `fan` (webbed fins and feet), `fishbone`. `limb`/`drip` come from helpers_z3.
+- Opaque slime reads as wet through beads at the END of a drip, thin necks, strings, a puddle, and junk half swallowed (can, bones, tyre, gear).
+- One wide pour out of a mouth reads as a trunk: use three thin streams of different length and leave the teeth free.
+- One eye over a muzzle: a pupil that touches lid AND nose splits it into two eyes. Keep iris visible above and below the pupil.
+- Warm metal + slanted eyes + jagged mouth = pumpkin lantern: cool metal and two unlike eyes fix it.
+- Fish turn into frogs as soon as the eyes stand on top of the head: sink them in the sides, add gill fans.
+- Shell-shaped eyelids (`blob` with z0=.1, tilted rx 13, ry -28) make round frog eyes mean.
+
+## Zone 5 (Candy Canyon), as a set: `research/renders/blender/zone05.png`
+- One sweet each, always broken, burnt or bitten: gumdrops strung into a scorpion (Gumdrop Gob) / starved hound with a cracked lollipop disc for a
+  head and candy-cane ribs and shins (Lollipup) / rearing hammerhead toad pulled like taffy (Taffy Toad) / bitten chocolate hare full of caramel
+  (Choco Chomper) / burning pack beast of marshmallows on skewers (Marshmonster) / two-armed lindworm of twisted rock candy (Sugar Wyrm) /
+  spun-sugar kraken with paper-cone lances (Cotton Kraken).
+- Mouths used: X-shaped rip with rock-sugar teeth; disc cracked across with a jaw that hangs from one side; jaws pulled apart with taffy strings;
+  four chisel incisors with caramel; furnace grin (fire behind black teeth); needle snout with outward glass teeth; three hooked mandibles.
+  Brows: glaze edge, one-piece bat-wing slab, wedge on an eye-stalk, chocolate squares, charred horn-brows, crystal V, rolls of cloud.
+- `helpers_z5.py`: `cane` (striped bone), `glaze` (crust or icing over any pole of a body, ragged edge), `mallow`, `rope` (twisted, striped tube),
+  `swirl` (pinwheel on a flat disc), `polar`.
+- Off-white bodies look cute: put the face on a dark, charred area and light it from inside.
+- `glaze` over a body with edges: lift .25 and 4+ rings, else the body pokes through in flecks.
+- Open meshes (no back or end caps) get turned inside out at random and bake black: close every strip.
+- A single eye above a long snout: tilt the head down less than 10 degrees and turn it 20 to 25 degrees, else the snout splits the eye.
+- White patches on flat dark tops in the pictures are the preview sun's reflection, not a fault in the texture.
+
+## Zone 6 (Dusty Dunes), as a set: `research/renders/blender/zone06.png`
+- One material kit (bleached bone, cracked sandstone, obsidian spines `#33283f`), seven uses: armoured digger with a grab-ended trunk (Sandsnoot) /
+  skull-faced jerboa on hopping legs (Dunehopper) / flat needle-trap toad with prickly pears on its back (Cactoad) / thornball with an ox skull stuck
+  in it (Tumblebuddy) / upright scarab hurling a ruin stone (Scarab Scamp) / moth whose wings show a giant false face (Mirage Moth) / cyclops
+  drake with a ruin ring on its neck and a column drum on its tail (Dune Drakelet).
+- Mouths used: three-pronged grab on a trunk; split sabre incisors on a rodent skull; ear-to-ear arch of needles; unhinged ox jaw; ring of toothed
+  stag pincers under a small fanged mouth; painted maw on the wings plus harpoon tongue; shut furnace jaw with heat between the fangs.
+  Brows: stepped sandstone blocks, bone brow spikes, needle-fringed lids, skull ridge, scarab spade, drooping lid, brow that runs on into horns.
+- `helpers_z6.py`: `pit` (direction from compass angle and height), `blade` (socket + iris + slit of any shape), `plate` (overlapping armour scale, 16
+  triangles), `shards` (spines).
+- Pictures on wings: thin slabs stacked .07 apart in front of the wing slab, built flat in one group, then turned. Cheap (12 to 30 triangles a layer).
+- Big ears + buck teeth = rabbit (Choco Chomper has that): lay the ears out sideways and back, use a skull and fangs.
+- A single eye above a snout: no nose horn, brow at least .3 above the eye, head tilt under 12 degrees, or it vanishes from the front.
+- Two dark patches on a snout join into a frown or moustache: keep them narrow and .4 or more off the centre line.
+- A stone ball with a band round top and bottom reads as a drum: use cracks instead.

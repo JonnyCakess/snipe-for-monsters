@@ -164,6 +164,7 @@ type PenEntry = {
 	key: string, model: Model, root: BasePart?, rel: CFrame, phase: number, usePivot: boolean,
 	x: number, z: number, yaw: number, tx: number, tz: number, walking: boolean, waitUntil: number,
 	speed: number, rad: number, gait: number,
+	sentHop: number?, sentLook: number?, -- v16: last pose sent while standing
 	mesh: boolean?, -- v12: static 3D mesh (MonsterBuilder IsMesh): forward lean + idle look-around, lift-compensated
 	hx: number?, hz: number?, -- v12: half footprint (model x / z, unclamped) for that lift compensation
 }
@@ -676,6 +677,8 @@ local function buildMarkers(plot: Plot)
 	Build.anchor(m, "ObjGunShop", at(O, SHOP_POS.X, BY + 10, SHOP_POS.Z - 6))
 	Build.anchor(m, "ObjTrain", at(O, TRAIN_ZONE.X, BY + 7, TRAIN_ZONE.Z))
 	Build.anchor(m, "ObjPen", at(O, 0, BY + 8, PEN_Z1 - 1))
+	Build.anchor(m, "ObjChest", at(O, CHEST_POS.X, BY + 9.5, CHEST_POS.Z))
+	Build.anchor(m, "ObjHunter", CN(BOUNTY_POS.X, BY + 10, BOUNTY_POS.Z)) -- (shared, world position)
 	local holder = Build.anchor(m, "BillboardHolder", at(O, (PEN_X1 + PEN_X2) / 2, BY + 24, (PEN_Z1 + PEN_Z2) / 2 + 6))
 	plot.billboard = Signs.PlayerBillboard(holder)
 end
@@ -880,7 +883,7 @@ end
 local function spawnPenMonster(plot: Plot, i: number, pet: any): PenEntry?
 	local ok, model = pcall(function()
 		local MB = getMB()
-		local m = MB.Build(pet.s, pet.m)
+		local m = MB.Build(pet.s, pet.m, true) -- (with the far version, see Client/PenLod)
 		local sz = Config.Sizes[pet.z]
 		if sz and sz.scale ~= 1 then
 			MB.Scale(m, sz.scale)
@@ -1194,6 +1197,7 @@ local function stepPen(plot: Plot, dt: number)
 			continue
 		end
 		local hop, roll, lean, look = 0, 0, 0, 0
+		local idle = false
 		if e.walking then
 			local dx, dz = e.tx - e.x, e.tz - e.z
 			local d = math.sqrt(dx * dx + dz * dz)
@@ -1237,11 +1241,21 @@ local function stepPen(plot: Plot, dt: number)
 		elseif penClock >= e.waitUntil then
 			pickTarget(plot, e)
 		else
+			idle = true
 			hop = (math.sin(penClock * 2.2 + e.phase) + 1) * 0.03 -- idle breathing
 			if e.mesh then
 				-- v12 mesh: look around while idle (fades in / out with the sine, heading itself unchanged)
 				look = 0.22 * math.sin(penClock * 0.55 + e.phase) * math.sin(penClock * 0.21 + e.phase * 1.7)
 			end
+		end
+		-- v16: every written pose is sent to all players; a standing pet only sends one it can be seen to move by
+		if idle then
+			if e.sentHop and math.abs(hop - e.sentHop) < 0.015 and math.abs(look - (e.sentLook or 0)) < 0.012 then
+				continue
+			end
+			e.sentHop, e.sentLook = hop, look
+		else
+			e.sentHop = nil
 		end
 		if e.mesh and (roll ~= 0 or lean ~= 0) then
 			-- the tilted footprint's lowest corner must stay on the plateau (roll tips the x extent, lean the z one)

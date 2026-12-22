@@ -37,7 +37,7 @@ out.append('function CALLERS(ModelKit, player, mode, gunIndex, gunColor, TweenSe
            'return { muzzlePos = muzzlePos, flashDummy = flashDummy, buildDropGun = buildDropGun, gunTemplate = gunTemplate }\nend' % (
     cut(MC, 'local function muzzlePos(', '\n----'),
     cut(MC, 'local function flashDummy(', 'local function trainFire('),
-    cut(MC, 'local function buildDropGun(', 'local function cleanupDrop('),
+    cut(CL + 'GunDrop.luau', 'local function buildDropGun(', 'local cached: any'),
     cut(CL + 'UI/PanelShop.luau', 'local ReplicatedStorage', 'local function gunView(').replace('game:GetService("ReplicatedStorage")', 'RS')))
 out.append(rd(sys.argv[1]))
 open(sys.argv[2], 'w', encoding='utf-8').write('\n'.join(out))

@@ -49,7 +49,7 @@ end
 
 local REWARDS = {
 	{ glyph = "$", text = "Cash (10 min)", color = Color3.fromHex("4fd84f") },
-	{ glyph = "x2", text = "2x Train (10 min)", color = Color3.fromHex("9b4dff") },
+	{ glyph = "x2", text = "2x Cash + Range (10 min)", color = Color3.fromHex("9b4dff") },
 	{ glyph = "EGG", text = "Mystery Egg", color = Color3.fromHex("ffb648") },
 }
 
@@ -61,7 +61,7 @@ local function rewardInfo(n: number)
 		if cfg.kind == "cash" then
 			return { glyph = "$", text = "Cash (" .. mins .. " min)", color = base.color }
 		elseif cfg.kind == "boost" then
-			return { glyph = "x2", text = "2x Train (" .. mins .. " min)", color = base.color }
+			return { glyph = "x2", text = "2x Cash + Range (" .. mins .. " min)", color = base.color }
 		elseif cfg.kind == "egg" then
 			return { glyph = "EGG", text = "Mystery Egg", color = base.color }
 		end
@@ -232,7 +232,7 @@ end
 -- Lucky
 ----------------------------------------------------------------------------
 function M.LuckySig(snap: any): string
-	return tostring(snap.lucky) .. ":" .. tostring(snap.luckyCharges)
+	return tostring(snap.lucky) .. ":" .. tostring(snap.luckyCharges) .. ":" .. tostring(snap.paidRandom)
 end
 
 function M.Lucky(content: Frame, snap: any, c: any, api: any)
@@ -259,10 +259,13 @@ function M.Lucky(content: Frame, snap: any, c: any, api: any)
 			Max = 20, Stroke = 2.5, Color = Theme.White, ZIndex = Z, Parent = content })
 	end
 	local bw = math.min(math.floor((cw - 30) / 2), 220)
-	Kit.Button({ Parent = content, Name = "More", Color = "buy", Text = "GET MORE", Max = 26, Size = UDim2.fromOffset(bw, 50), Radius = 12,
-		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0.5, -6, 1, -8), ZIndex = Z + 1, OnClick = function() api.Open("Shop", "Lucky") end })
+	-- players who may not buy random items / luck (Roblox policy) only get the free Lucky Snipes
+	local canBuy = snap.paidRandom == true
+	if canBuy then Kit.Button({ Parent = content, Name = "More", Color = "buy", Text = "GET MORE", Max = 26, Size = UDim2.fromOffset(bw, 50), Radius = 12,
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0.5, -6, 1, -8), ZIndex = Z + 1, OnClick = function() api.Open("Shop", "Lucky") end }) end
 	Kit.Button({ Parent = content, Name = "Ok", Color = "info", Text = "OK", Max = 26, Size = UDim2.fromOffset(bw, 50), Radius = 12,
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 6, 1, -8), ZIndex = Z + 1, OnClick = function() api.Close() end })
+		AnchorPoint = Vector2.new(if canBuy then 0 else 0.5, 1), Position = UDim2.new(0.5, if canBuy then 6 else 0, 1, -8), ZIndex = Z + 1,
+		OnClick = function() api.Close() end })
 	return nil
 end
 

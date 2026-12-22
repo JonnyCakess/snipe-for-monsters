@@ -242,6 +242,10 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 		task.delay(0.5, Theme.Sound, "cash") -- backpack full: auto-sold
 		line(overlay, "Where", "BACKPACK FULL! SOLD FOR " .. string.upper(Config.Money(tonumber(result.soldFor) or 0)), tw, 26, bottomY - 14, 20,
 			Theme.GoldText, nil, nil, 6)
+	elseif result.where == "bag" then
+		-- the pen is full: this monster earns nothing yet, say where it is and what to do
+		line(overlay, "Where", if result.better then "PEN FULL! OPEN PETS AND PRESS EQUIP BEST" else "PEN FULL! PUT IN YOUR BACKPACK", tw, 26,
+			bottomY - 14, 20, Theme.GoldText, nil, nil, 6)
 	end
 	local tagLabel: TextLabel? = nil
 

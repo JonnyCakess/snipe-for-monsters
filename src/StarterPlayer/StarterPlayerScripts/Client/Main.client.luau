@@ -48,9 +48,11 @@ end
 init("ModeController", ModeController)
 init("Cinematic", Cinematic) -- binds UI "RollStage" (in-world catch sequence)
 init("PromptUI", load("PromptUI")) -- v9e: small fixed-size custom prompt pills
+init("PadSigns", load("PadSigns")) -- gamepad: X buys at the dummy / pen signs (they are click / tap only)
 init("PenEggs", load("PenEggs")) -- v14: bought eggs standing in the pens
 init("HunterMark", load("HunterMark")) -- v9e: red "!" over the Monster Hunter while a quest reward is waiting
 init("TagDisplay", load("TagDisplay")) -- v11: player tags above heads + before names in chat
+init("PenLod", load("PenLod")) -- v16: far pen monsters are cheap
 init("Ambience", load("Ambience")) -- v13 WP1: living world (decor motion, particles, critters, tunnel eyes)
 init("Grade", load("Grade")) -- v13 WP3: colour grade (lobby / per-biome / beats), target rim, figure-ground pass
 

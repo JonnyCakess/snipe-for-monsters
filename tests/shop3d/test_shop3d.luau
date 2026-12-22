@@ -119,7 +119,7 @@ check(#RS._fns == base and S3._Stats().items == 0, "everything closed: loop gone
 for i, p in ipairs(Config.Products) do p.id = 1000 + i end
 for i, p in ipairs(Config.Gamepasses) do p.id = 2000 + i end
 local sp = function(s) return 5 * Config.SpeciesPerBiome + s end
-local snap = { range = 1e5, unlocked = 6, cash = 1e9, income = 1, productAmounts = {}, diceUp = { [2] = 3 }, passes = {}, luckyCharges = 2, eggs = { Scaled = 2, Rainbow = 1 },
+local snap = { paidRandom = true, diceSet = { 2, 2, 1 }, range = 1e5, unlocked = 6, cash = 1e9, income = 1, productAmounts = {}, diceUp = { [2] = 3 }, passes = {}, luckyCharges = 2, eggs = { Scaled = 2, Rainbow = 1 },
 	eggSlots = { "Scaled", false, false }, codes = {}, cap = 5, pen = { { id = 1, s = sp(2), z = 3, m = 1 }, false }, bag = {} }
 SNAP = snap
 local api = setmetatable({}, { __index = function() return function() end end })

@@ -10,6 +10,7 @@ Config.LuckyN = 200         -- v9d: every 200 snipes (hits) = one FREE Lucky Sni
 Config.BagMax = 60
 Config.SellSeconds = 60     -- sell price = income/s * SellSeconds
 Config.ShotCooldown = 0.35
+Config.CatchMinGap = 2      -- server-side min seconds between two CATCHES (bullet cam + dice + walk back take longer; stops auto-shoot cheats)
 Config.TrainMinGap = 0.1    -- server-side min seconds between accepted training hits
 Config.TrainAutoGap = 0.45  -- client auto-fire gap while training
 Config.WildPerBiome = 8   -- SHARED herd: per biome for the whole server (v7: TWO per tunnel row, see Config.CaveRowZ)
@@ -88,6 +89,9 @@ Config.Dice = {
 }
 
 ----------------------------------------------------------------------------
+-- v16 LADDER: gun, dummy and pen prices + zone ranges are tuned TOGETHER with tests/balance (run.sh sim): a sensible player
+-- finds something new at least about every 45-60 min of play, zone 17 after ~20 h, zone 18 after ~27 h, the last gun after
+-- ~43 h. Changing one number moves all the others: rerun the simulation.
 -- Blasters (21). dice = LIST of Config.Dice indices (best first), e.g. {2,2,1}.
 -- Derived: diceCount = #dice, diceType = highest die type in the set (v1 compatibility).
 -- scope: no-scope guns zoom 3; scoped 8..40. rarity = Config.Rarities index.
@@ -104,24 +108,24 @@ Config.Guns = {
 	{ name = "Pip Popper",      cost = 0,      dice = dset(0, 1),    rarity = 1,  color = hex("3aa0ff") },
 	{ name = "Goo Slinger",     cost = 30,     dice = dset(1, 0),    rarity = 1,  color = hex("8fdc3a") },
 	{ name = "Boomblob",        cost = 2e3,    dice = dset(1, 1),    rarity = 1,  color = hex("ff8a3a") },
-	{ name = "Hayloader",       cost = 25e3,   dice = dset(2, 0),    rarity = 1,  color = hex("d9a066") },
-	{ name = "Clawshot",        cost = 300e3,  dice = dset(2, 1),    rarity = 2,  color = hex("5bd85b") },
-	{ name = "Thornscope",      cost = 1.5e6,  dice = dset(3, 0),    rarity = 2,  color = hex("3f8f3a") },
-	{ name = "Spinecracker",    cost = 20e6,   dice = dset(3, 1),    rarity = 2,  color = hex("c4e538") },
-	{ name = "Tuskhorn",        cost = 300e6,  dice = dset(4, 0),    rarity = 2,  color = hex("f2e6c9") },
-	{ name = "Tidal Bubbler",   cost = 3e9,    dice = dset(4, 1),    rarity = 3,  color = hex("5ee0ff") },
-	{ name = "Frostbite Fang",  cost = 40e9,   dice = dset(5, 0),    rarity = 3,  color = hex("9fd8ff") },
-	{ name = "Thunderpuff",     cost = 500e9,  dice = dset(5, 1),    rarity = 3,  color = hex("ffe14d") },
-	{ name = "Toxic Stinger",   cost = 6e12,   dice = dset(6, 0),    rarity = 4,  color = hex("39ff6a") },
-	{ name = "Hexwisp",         cost = 75e12,  dice = dset(6, 1),    rarity = 4,  color = hex("a64dff") },
-	{ name = "Turbo Zapper",    cost = 750e12, dice = dset(7, 0),    rarity = 4,  color = hex("00f0ff") },
-	{ name = "Magma Muncher",   cost = 6e15,   dice = dset(7, 1),    rarity = 5,  color = hex("ff5a1f") },
-	{ name = "Solar Lance",     cost = 40e15,  dice = dset(8, 0),    rarity = 5,  color = hex("ffc21a") },
-	{ name = "Blazewing",       cost = 300e15, dice = dset(7, 0, 1), rarity = 5,  color = hex("ff3d2e") },
-	{ name = "Wyrmspitter",     cost = 1.5e18, dice = dset(6, 0, 2), rarity = 6,  color = hex("d11f1f") },
-	{ name = "Void Gobbler",    cost = 6e18,   dice = dset(5, 0, 3), rarity = 6,  color = hex("5a2bd6") },
-	{ name = "Moonmaw",         cost = 20e18,  dice = dset(4, 0, 4), rarity = 6,  color = hex("c9a6ff") },
-	{ name = "Saucer Snatcher", cost = 300e18, dice = dset(3, 0, 5), rarity = 11, color = hex("6bff8f") },
+	{ name = "Hayloader",       cost = 40e3,   dice = dset(2, 0),    rarity = 1,  color = hex("d9a066") },
+	{ name = "Clawshot",        cost = 2.5e6,  dice = dset(2, 1),    rarity = 2,  color = hex("5bd85b") },
+	{ name = "Thornscope",      cost = 140e6,  dice = dset(3, 0),    rarity = 2,  color = hex("3f8f3a") },
+	{ name = "Spinecracker",    cost = 9e9,   dice = dset(3, 1),    rarity = 2,  color = hex("c4e538") },
+	{ name = "Tuskhorn",        cost = 200e9,  dice = dset(4, 0),    rarity = 2,  color = hex("f2e6c9") },
+	{ name = "Tidal Bubbler",   cost = 6.5e12,    dice = dset(4, 1),    rarity = 3,  color = hex("5ee0ff") },
+	{ name = "Frostbite Fang",  cost = 90e12,   dice = dset(5, 0),    rarity = 3,  color = hex("9fd8ff") },
+	{ name = "Thunderpuff",     cost = 180e12,  dice = dset(5, 1),    rarity = 3,  color = hex("ffe14d") },
+	{ name = "Toxic Stinger",   cost = 4e15,   dice = dset(6, 0),    rarity = 4,  color = hex("39ff6a") },
+	{ name = "Hexwisp",         cost = 50e15,  dice = dset(6, 1),    rarity = 4,  color = hex("a64dff") },
+	{ name = "Turbo Zapper",    cost = 1e18, dice = dset(7, 0),    rarity = 4,  color = hex("00f0ff") },
+	{ name = "Magma Muncher",   cost = 4.5e18,   dice = dset(7, 1),    rarity = 5,  color = hex("ff5a1f") },
+	{ name = "Solar Lance",     cost = 70e18,  dice = dset(8, 0),    rarity = 5,  color = hex("ffc21a") },
+	{ name = "Blazewing",       cost = 320e18, dice = dset(7, 0, 1), rarity = 5,  color = hex("ff3d2e") },
+	{ name = "Wyrmspitter",     cost = 750e18, dice = dset(6, 0, 2), rarity = 6,  color = hex("d11f1f") },
+	{ name = "Void Gobbler",    cost = 13e21,   dice = dset(5, 0, 3), rarity = 6,  color = hex("5a2bd6") },
+	{ name = "Moonmaw",         cost = 500e21,  dice = dset(4, 0, 4), rarity = 6,  color = hex("c9a6ff") },
+	{ name = "Saucer Snatcher", cost = 1.3e24, dice = dset(3, 0, 5), rarity = 11, color = hex("6bff8f") },
 }
 for i, g in ipairs(Config.Guns) do
 	g.scope = i >= 6
@@ -145,31 +149,31 @@ local Mat = Enum.Material
 Config.Dummies = {
 	{ name = "Wood",     gain = 1,     cost = 0,      color = hex("9b6a3c"), material = Mat.WoodPlanks },
 	{ name = "Straw",    gain = 2,     cost = 1.5e3,  color = hex("e8c46a"), material = Mat.Fabric },
-	{ name = "Stone",    gain = 5,     cost = 5e3,    color = hex("9aa3ad"), material = Mat.Slate },
-	{ name = "Cactus",   gain = 10,    cost = 15e3,   color = hex("4fae4a"), material = Mat.Grass },
-	{ name = "Knight",   gain = 15,    cost = 60e3,   color = hex("b8c2cc"), material = Mat.DiamondPlate },
-	{ name = "Pirate",   gain = 25,    cost = 250e3,  color = hex("7a4a2a"), material = Mat.Wood },
-	{ name = "Gold",     gain = 50,    cost = 1e6,    color = hex("ffc93a"), material = Mat.Foil },
-	{ name = "Candy",    gain = 100,   cost = 4e6,    color = hex("ff8fc8"), material = Mat.SmoothPlastic },
-	{ name = "Ice",      gain = 150,   cost = 15e6,   color = hex("bfe9ff"), material = Mat.Ice },
-	{ name = "Coral",    gain = 250,   cost = 60e6,   color = hex("ff7a8a"), material = Mat.Plastic },
-	{ name = "Zappy",    gain = 600,   cost = 250e6,  color = hex("ffe600"), material = Mat.Neon },
-	{ name = "Tiki",     gain = 1.5e3, cost = 1e9,    color = hex("b5733a"), material = Mat.Wood },
-	{ name = "Obsidian", gain = 4e3,   cost = 4e9,    color = hex("2a2233"), material = Mat.Basalt },
-	{ name = "Pumpkin",  gain = 10e3,  cost = 15e9,   color = hex("ff8c1a"), material = Mat.SmoothPlastic },
-	{ name = "Fire",     gain = 25e3,  cost = 60e9,   color = hex("ff4a1f"), material = Mat.CrackedLava },
-	{ name = "Samurai",  gain = 60e3,  cost = 250e9,  color = hex("e8e8e8"), material = Mat.Fabric },
-	{ name = "Robot",    gain = 150e3, cost = 1e12,   color = hex("8a9bb0"), material = Mat.Metal },
-	{ name = "Crystal",  gain = 400e3, cost = 3e12,   color = hex("7fe0ff"), material = Mat.Glass },
-	{ name = "Toxic",    gain = 1e6,   cost = 10e12,  color = hex("6bff3a"), material = Mat.Neon },
-	{ name = "Space",    gain = 2.5e6, cost = 50e12,  color = hex("2b3a7a"), material = Mat.Glass },
-	{ name = "Dragon",   gain = 7e6,   cost = 200e12, color = hex("c4223a"), material = Mat.Slate },
-	{ name = "Galaxy",   gain = 20e6,  cost = 1e15,   color = hex("7a3cff"), material = Mat.Neon },
-	{ name = "Void",     gain = 60e6,  cost = 5e15,   color = hex("1a0b2e"), material = Mat.ForceField },
+	{ name = "Stone",    gain = 5,     cost = 7e3,    color = hex("9aa3ad"), material = Mat.Slate },
+	{ name = "Cactus",   gain = 10,    cost = 400e3,   color = hex("4fae4a"), material = Mat.Grass },
+	{ name = "Knight",   gain = 15,    cost = 25e6,   color = hex("b8c2cc"), material = Mat.DiamondPlate },
+	{ name = "Pirate",   gain = 25,    cost = 1.5e9,  color = hex("7a4a2a"), material = Mat.Wood },
+	{ name = "Gold",     gain = 50,    cost = 9e9,    color = hex("ffc93a"), material = Mat.Foil },
+	{ name = "Candy",    gain = 100,   cost = 40e9,    color = hex("ff8fc8"), material = Mat.SmoothPlastic },
+	{ name = "Ice",      gain = 150,   cost = 400e9,   color = hex("bfe9ff"), material = Mat.Ice },
+	{ name = "Coral",    gain = 250,   cost = 3.2e12,   color = hex("ff7a8a"), material = Mat.Plastic },
+	{ name = "Zappy",    gain = 600,   cost = 9e12,  color = hex("ffe600"), material = Mat.Neon },
+	{ name = "Tiki",     gain = 1.5e3, cost = 120e12,    color = hex("b5733a"), material = Mat.Wood },
+	{ name = "Obsidian", gain = 4e3,   cost = 320e12,    color = hex("2a2233"), material = Mat.Basalt },
+	{ name = "Pumpkin",  gain = 10e3,  cost = 2.5e15,   color = hex("ff8c1a"), material = Mat.SmoothPlastic },
+	{ name = "Fire",     gain = 25e3,  cost = 30e15,   color = hex("ff4a1f"), material = Mat.CrackedLava },
+	{ name = "Samurai",  gain = 60e3,  cost = 90e15,  color = hex("e8e8e8"), material = Mat.Fabric },
+	{ name = "Robot",    gain = 150e3, cost = 750e15,   color = hex("8a9bb0"), material = Mat.Metal },
+	{ name = "Crystal",  gain = 400e3, cost = 1.2e18,   color = hex("7fe0ff"), material = Mat.Glass },
+	{ name = "Toxic",    gain = 1e6,   cost = 7.5e18,  color = hex("6bff3a"), material = Mat.Neon },
+	{ name = "Space",    gain = 2.5e6, cost = 40e18,  color = hex("2b3a7a"), material = Mat.Glass },
+	{ name = "Dragon",   gain = 7e6,   cost = 100e18, color = hex("c4223a"), material = Mat.Slate },
+	{ name = "Galaxy",   gain = 20e6,  cost = 500e18,   color = hex("7a3cff"), material = Mat.Neon },
+	{ name = "Void",     gain = 60e6,  cost = 900e18,   color = hex("1a0b2e"), material = Mat.ForceField },
 }
 
 -- { newCap, cost }
-Config.Caps = { { 10, 20e3 }, { 12, 40e6 }, { 14, 50e9 }, { 16, 30e12 }, { 18, 10e15 } }
+Config.Caps = { { 10, 20e3 }, { 12, 2.2e9 }, { 14, 18e12 }, { 16, 140e15 }, { 18, 100e18 } }
 
 Config.Codes = {
 	MONSTERS = { desc = "$1,000 cash" },
@@ -252,67 +256,71 @@ Config.Biomes = {
 	  rarities = { 1, 2, 2, 2, 3, 3, 4, 4 },
 	  palette = { "ff7ad9", "5fd35f", "7fd8ff", "c98b4f", "ffe14d", "e0772e", "ff4f8b", "38e0c0" },
 	  species = { "Jellybub", "Vineling", "Wobblewump", "Cocoboing", "Bananaconda", "Totem Tot", "Jigglefang", "Gelatitan" } },
-	{ name = "Slime Swamp",     range = 3e3,   ground = "4a6b2f", path = "6b7f3a", groundMat = Mat.Mud,           pathMat = Mat.Ground,        prop = "bog",
+	{ name = "Slime Swamp",     range = 4e3,   ground = "4a6b2f", path = "6b7f3a", groundMat = Mat.Mud,           pathMat = Mat.Ground,        prop = "bog",
 	  rarities = { 2, 2, 2, 3, 3, 4, 4, 5 },
 	  palette = { "8fdc3a", "6aa84f", "3fd9a8", "c4e538", "9be07a", "7d3cff", "b05cff", "00ff9c" },
 	  species = { "Gloopy", "Bogsnort", "Ooze Pup", "Murkfin", "Croakoze", "Sludge Golem", "Bogwitch Blob", "Swamp Sovereign" } },
-	{ name = "Candy Canyon",    range = 15e3,  ground = "ff9ccf", path = "ffd6ec", groundMat = Mat.SmoothPlastic, pathMat = Mat.SmoothPlastic, prop = "candy",
+	{ name = "Candy Canyon",    range = 12e3,  ground = "ff9ccf", path = "ffd6ec", groundMat = Mat.SmoothPlastic, pathMat = Mat.SmoothPlastic, prop = "candy",
 	  rarities = { 2, 2, 3, 3, 4, 4, 5, 5 },
 	  palette = { "ff6fb5", "7fd8ff", "ffe066", "8b4a2b", "fff0f5", "b388ff", "ff1f6b", "ffb3e6" },
 	  species = { "Gumdrop Gob", "Lollipup", "Taffy Toad", "Choco Chomper", "Marshmonster", "Sugar Wyrm", "Cotton Kraken", "Sprinkle Sphinx" } },
-	{ name = "Dusty Dunes",     range = 50e3,  ground = "e8c47a", path = "f2dca0", groundMat = Mat.Sand,          pathMat = Mat.Sandstone,     prop = "dune",
+	{ name = "Dusty Dunes",     range = 30e3,  ground = "e8c47a", path = "f2dca0", groundMat = Mat.Sand,          pathMat = Mat.Sandstone,     prop = "dune",
 	  rarities = { 2, 3, 3, 4, 4, 5, 5, 6 },
 	  palette = { "e0b070", "c98b4f", "7fbf5a", "d9c08a", "3fa9a0", "b58cff", "ff7b2e", "ffd700" },
 	  species = { "Sandsnoot", "Dunehopper", "Cactoad", "Tumblebuddy", "Scarab Scamp", "Mirage Moth", "Dune Drakelet", "Sultan Sandwyrm" } },
-	{ name = "Frostbite Peaks", range = 200e3, ground = "e8f4ff", path = "bfe3ff", groundMat = Mat.Snow,          pathMat = Mat.Ice,           prop = "pine",
+	{ name = "Frostbite Peaks", range = 80e3, ground = "e8f4ff", path = "bfe3ff", groundMat = Mat.Snow,          pathMat = Mat.Ice,           prop = "pine",
 	  rarities = { 3, 3, 4, 4, 5, 5, 6, 6 },
 	  palette = { "ffffff", "9fd8ff", "c8b6ff", "5aa9e6", "2f6bff", "e0f7ff", "7dffd8", "00e5ff" },
 	  species = { "Snowpuff", "Icicle Imp", "Brrrbear", "Shiverfoot", "Glacier Gnasher", "Snowglobe Sprite", "Aurora Owlbear", "Blizzard Lord" } },
-	{ name = "Bubble Lagoon",   range = 750e3, ground = "f2df9b", path = "5cc6e8", groundMat = Mat.Sand,          pathMat = Mat.Glass,         prop = "coral",
+	{ name = "Bubble Lagoon",   range = 250e3, ground = "f2df9b", path = "5cc6e8", groundMat = Mat.Sand,          pathMat = Mat.Glass,         prop = "coral",
 	  rarities = { 3, 4, 4, 5, 5, 6, 6, 7 },
 	  palette = { "5ee0ff", "ff7a59", "ff9de2", "2fb39a", "fff1d6", "3a5bff", "ffd700", "1a2a4a" },
 	  species = { "Bubblefin", "Coral Crab", "Squishtopus", "Reefjaw", "Shellybop", "Tide Serpent", "Abyss Angler", "Pearlmaw Titan" } },
-	{ name = "Abyssal Trench",  range = 2.5e6, ground = "0f2a4a", path = "1a3d66", groundMat = Mat.Slate,         pathMat = Mat.Sand,          prop = "kelp",
+	{ name = "Abyssal Trench",  range = 700e3, ground = "0f2a4a", path = "1a3d66", groundMat = Mat.Slate,         pathMat = Mat.Sand,          prop = "kelp",
 	  rarities = { 4, 4, 5, 5, 6, 6, 7, 7 },
 	  palette = { "3fe0ff", "ffe14d", "8a5cff", "ff9ad5", "2fffb0", "4a6bff", "ff4f6b", "0b0b1f" },
 	  species = { "Glowgulp", "Lanternbub", "Inkling Squib", "Pressure Puff", "Trenchtooth", "Gloomray", "Deepdweller", "Abyssal Hydrake" } },
-	{ name = "Crystal Caverns", range = 10e6,  ground = "4b3f6b", path = "6c5a99", groundMat = Mat.Slate,         pathMat = Mat.Marble,        prop = "crystal",
+	{ name = "Crystal Caverns", range = 4e6,  ground = "4b3f6b", path = "6c5a99", groundMat = Mat.Slate,         pathMat = Mat.Marble,        prop = "crystal",
 	  rarities = { 4, 5, 5, 6, 6, 7, 7, 8 },
 	  palette = { "9fe8ff", "ff9df5", "d0c2ff", "7a5cff", "c98b4f", "00ffd5", "fff4b0", "ffffff" },
 	  species = { "Gemling", "Quartzy", "Shardback", "Amethyst Moth", "Geode Grub", "Prism Drake", "Opal Oracle", "Diamond Behemoth" } },
-	{ name = "Toybox Carnival", range = 40e6,  ground = "ff5c5c", path = "fff0c2", groundMat = Mat.Fabric,        pathMat = Mat.WoodPlanks,    prop = "circus",
+	{ name = "Toybox Carnival", range = 25e6,  ground = "ff5c5c", path = "fff0c2", groundMat = Mat.Fabric,        pathMat = Mat.WoodPlanks,    prop = "circus",
 	  rarities = { 5, 5, 6, 6, 7, 7, 8, 8 },
 	  palette = { "ffd23f", "ff4fd8", "fff4dc", "ff3b3b", "3aa0ff", "1a1a1a", "a64dff", "ffc21a" },
 	  species = { "Windup Wobbler", "Jester Jelly", "Popcorn Poppet", "Balloon Bloop", "Tickettooth", "Ringleader Blob", "Stringlord", "Carousel Colossus" } },
-	{ name = "Haunted Hollow",  range = 200e6, ground = "2f3a2a", path = "4a4a3a", groundMat = Mat.Ground,        pathMat = Mat.Cobblestone,   prop = "haunt",
+	{ name = "Haunted Hollow",  range = 150e6, ground = "2f3a2a", path = "4a4a3a", groundMat = Mat.Ground,        pathMat = Mat.Cobblestone,   prop = "haunt",
 	  rarities = { 5, 6, 6, 7, 7, 8, 9, 9 },
 	  palette = { "e8e8f0", "ff8c1a", "9b7bd6", "6b8f71", "ffe9a8", "48d1cc", "7cff4f", "d6c2ff" },
 	  species = { "Boo Blob", "Pumpkid", "Wraithling", "Gravegnaw", "Candle Creep", "Phantom Stag", "Lich Wyrm", "Banshee Baroness" } },
-	{ name = "Lava Lands",      range = 750e6, ground = "3a2522", path = "5a3328", groundMat = Mat.Basalt,        pathMat = Mat.CrackedLava,   prop = "lava",
+	{ name = "Lava Lands",      range = 1.4e9, ground = "3a2522", path = "5a3328", groundMat = Mat.Basalt,        pathMat = Mat.CrackedLava,   prop = "lava",
 	  rarities = { 6, 6, 7, 7, 8, 8, 9, 9 },
 	  palette = { "ff7b2e", "ff3d2e", "9a9a9a", "ffc12e", "2a2233", "d11f1f", "ffb070", "ffe14d" },
 	  species = { "Emberkin", "Magmite", "Cinder Hound", "Scorch Beetle", "Obsidigon", "Inferno Rex", "Ashen Archon", "Volcanus" } },
-	{ name = "Blossom Bluffs",  range = 3e9,   ground = "8fd18a", path = "f7d6e0", groundMat = Mat.Grass,         pathMat = Mat.Cobblestone,   prop = "blossom",
+	{ name = "Blossom Bluffs",  range = 6.5e9,   ground = "8fd18a", path = "f7d6e0", groundMat = Mat.Grass,         pathMat = Mat.Cobblestone,   prop = "blossom",
 	  rarities = { 6, 7, 7, 8, 8, 9, 9, 10 },
 	  palette = { "ffb7d5", "ff6b4a", "ff9a3a", "6b8f4a", "fff4dc", "c9a6ff", "7df9ff", "ff4f9a" },
 	  species = { "Petalpuff", "Lanternling", "Koi Kappa", "Bonsai Brute", "Origami Ox", "Moonpetal Moth", "Spiritbloom Drake", "Blossom Empress" } },
-	{ name = "Neon City",       range = 15e9,  ground = "1d1b2e", path = "2c2a45", groundMat = Mat.Asphalt,       pathMat = Mat.Pavement,      prop = "neon",
+	{ name = "Neon City",       range = 22e9,  ground = "1d1b2e", path = "2c2a45", groundMat = Mat.Asphalt,       pathMat = Mat.Pavement,      prop = "neon",
 	  rarities = { 7, 7, 8, 8, 9, 9, 10, 10 },
 	  palette = { "00f0ff", "ff2bd6", "b6ff00", "ffe600", "ff8a00", "7b2bff", "7df9ff", "ff3355" },
 	  species = { "Glitchbit", "Pixel Pup", "Synth Cat", "Laser Lynx", "Byte Beetle", "Mecha Kaiju", "Holo Hydra", "Neon Overlord" } },
-	{ name = "Cloud Kingdom",   range = 75e9,  ground = "f4f8ff", path = "ffe9a8", groundMat = Mat.SmoothPlastic, pathMat = Mat.Marble,        prop = "cloud",
+	{ name = "Cloud Kingdom",   range = 180e9,  ground = "f4f8ff", path = "ffe9a8", groundMat = Mat.SmoothPlastic, pathMat = Mat.Marble,        prop = "cloud",
 	  rarities = { 7, 8, 8, 9, 9, 10, 10, 11 },
 	  palette = { "ffffff", "bfe6ff", "ffe066", "ffb3d9", "c0c8ff", "8fb8ff", "fff4b0", "ffd700" },
 	  species = { "Fluffling", "Zephyr Pup", "Thunder Ram", "Halo Owl", "Nimbus Knight", "Storm Griffin", "Sunbeam Seraph", "Sky Titan" } },
-	{ name = "Rune Ruins",      range = 300e9, ground = "6b6f5a", path = "b8ad8a", groundMat = Mat.Slate,         pathMat = Mat.Limestone,     prop = "rune",
+	{ name = "Rune Ruins",      range = 800e9, ground = "6b6f5a", path = "b8ad8a", groundMat = Mat.Slate,         pathMat = Mat.Limestone,     prop = "rune",
 	  rarities = { 8, 8, 9, 9, 10, 10, 11, 11 },
 	  palette = { "c8a26b", "8a8f7a", "fff4b0", "3fd9a8", "7df9ff", "a64dff", "ff4f6b", "ffc21a" },
 	  species = { "Runeling", "Glyph Golem", "Obelisk Owl", "Sigil Snake", "Oracle Orb", "Tomebeast", "Arcane Wyrmlord", "Runeforged Colossus" } },
-	{ name = "Cosmic Void",     range = 2e12,  ground = "150a2e", path = "26124d", groundMat = Mat.Basalt,        pathMat = Mat.Glass,         prop = "void",
+	{ name = "Cosmic Void",     range = 7.5e12,  ground = "150a2e", path = "26124d", groundMat = Mat.Basalt,        pathMat = Mat.Glass,         prop = "void",
 	  rarities = { 8, 9, 9, 10, 10, 11, 11, 12 },
 	  palette = { "c9a6ff", "6ae3ff", "ff8ad8", "ffd86b", "6bff8f", "8a2be2", "2b1a4a", "ffffff" },
 	  species = { "Stardust Sprite", "Nebula Newt", "Orbit Eel", "Comet Hound", "Quasar Quirk", "Galaxy Leviathan", "Singularity Slug", "Void Emperor" } },
 }
+
+-- zone ranges before v16: DataService lifts the range of older saves so nobody loses a zone they had
+Config.OldRanges = { 0, 25, 750, 3e3, 15e3, 50e3, 200e3, 750e3, 2.5e6, 10e6, 40e6, 200e6, 750e6, 3e9, 15e9, 75e9, 300e9, 2e12 }
+Config.Ladder = 2 -- saved with every profile; older saves (no number) get the lift once
 
 -- every biome prop key (WORLD implements each). First 12 existed in v1.
 Config.PropTypes = { "tree", "shroom", "bog", "candy", "pine", "coral", "crystal", "lava", "haunt", "cloud", "neon", "void",
@@ -594,12 +602,14 @@ local SUFFIX = { "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc", "
 function Config.Format(n: number): string
 	if n ~= n or n == math.huge then return "∞" end
 	if n < 0 then return "-" .. Config.Format(-n) end
+	if n >= 999.5e42 then return (string.format("%.1e", n):gsub("e%+", "e")) end -- past the last suffix (admin gifts only)
 	if n < 1000 then
 		if n < 10 and n % 1 ~= 0 then return (string.format("%.1f", n):gsub("%.0$", "")) end
 		return tostring(math.floor(n))
 	end
 	local i = 0
 	while n >= 1000 and i < #SUFFIX do n /= 1000; i += 1 end
+	if n >= 999.5 and i < #SUFFIX then n /= 1000; i += 1 end -- "1M", never "1000K"
 	local s
 	if n < 10 then s = string.format("%.2f", n) elseif n < 100 then s = string.format("%.1f", n) else s = string.format("%.0f", n) end
 	if s:find("%.") then s = (s:gsub("0+$", "")); s = (s:gsub("%.$", "")) end
@@ -678,9 +688,9 @@ Config.Products = {
 	{ key = "Money2", section = "Money", name = "Cash Pile",  robux = 48,  id = 0, amount = 2.5e3, min = 2.5e3, seconds = 1500 },
 	{ key = "Money3", section = "Money", name = "Cash Stack", robux = 64,  id = 0, amount = 10e3, min = 10e3, seconds = 6000,  tag = "Good Value" },
 	{ key = "Money4", section = "Money", name = "Cash Vault", robux = 160, id = 0, amount = 30e3, min = 30e3, seconds = 17280, tag = "Most Value" },
-	{ key = "Range1", section = "Range", name = "Range Pack",  robux = 32,  id = 0, amount = 100,  min = 100,  k = 0.25 },
-	{ key = "Range2", section = "Range", name = "Range Sack",  robux = 80,  id = 0, amount = 1e3,  min = 1e3,  k = 0.5, tag = "Good Value" },
-	{ key = "Range3", section = "Range", name = "Range Chest", robux = 144, id = 0, amount = 10e3, min = 10e3, k = 1,   tag = "Most Value" },
+	{ key = "Range1", section = "Range", name = "Range Pack",  robux = 32,  id = 0, amount = 100,  min = 100,  k = 0.13 },
+	{ key = "Range2", section = "Range", name = "Range Sack",  robux = 80,  id = 0, amount = 500,  min = 500,  k = 0.35, tag = "Good Value" },
+	{ key = "Range3", section = "Range", name = "Range Chest", robux = 144, id = 0, amount = 2e3, min = 2e3, k = 0.65, tag = "Most Value" },
 	-- Dice upgrades: +1 die of Config.Dice[dice] added to every roll (max Config.DiceUpMax each)
 	{ key = "DiceGold",    section = "Dice", name = "Gold Dice",    robux = 22,  id = 0, amount = 1, dice = 2 },
 	{ key = "DiceRainbow", section = "Dice", name = "Rainbow Dice", robux = 56,  id = 0, amount = 1, dice = 3 },
@@ -733,6 +743,22 @@ Config.Tutorial = {
 		{ text = "TRAIN TO 25 RANGE!",    target = "train" },
 		{ text = "BUY A NEW GUN!",        target = "gunShop" },
 	},
+}
+
+-- The same line after the tutorial (Server/Guide.luau). target = arrow (plot part "Obj<Target>"); "pets" has no arrow in the
+-- world, the Pets button gets a "!" instead. nil = no guide at all.
+Config.Guide = {
+	ignore = 180,      -- a step that is ignored this many seconds never comes back
+	ignoreGoal = 300,  -- a goal nobody works on goes quiet until the next new gun or zone
+	arrow = 25,        -- seconds the arrow points the way for a goal (the line stays)
+	steps = {
+		chest = { text = "OPEN THE FREE CHEST!", target = "chest" },
+		equip = { text = "PEN FULL! OPEN PETS, PRESS EQUIP BEST!", target = "pets" },
+		hunter = { text = "TALK TO THE MONSTER HUNTER!", target = "hunter" },
+	},
+	gunBuy = "BUY THE %s!",
+	gunSave = "NEXT GUN: %s (%s)",
+	zone = "TRAIN TO %s RANGE: %s!",
 }
 
 -- "A Mythic X is spawning in Y!" (Announce kind "spawn", to ALL players (v4 shared herd)): rarity >= minRarity and among

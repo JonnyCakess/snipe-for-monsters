@@ -96,7 +96,23 @@ def tufts(k,pts,out,l,r,cols,seg=5,**kw):
     for i,p in enumerate(pts):
         p=Vector(p); d=p-Vector(out); d.z=0; d=d.normalized(); L=l[i%len(l)]
         k.cone(tuple(p-d*r*.3),tuple(p+d*r*.7-Vector((0,0,L))),r,cols[i%len(cols)],mid=tuple(p+d*r*.6-Vector((0,0,L*.35))),seg=seg,smooth=False,**kw)
-def zdone(k,views=((-28,10),(0,5),(148,16)),light=.7,spots=None):
+def patch(k,sf,origin,d,outline,col,lift=.05,bulge=0,rings=1,deep=.12,up=(0,0,1),**kw):
+    """decal() for ANY direction: flat shape [(x,y)] round (0,0), laid where the ray origin->d leaves the surface (warts on a cap, pits, back spots)"""
+    p,nr=sf.out(origin,d); u=Vector(up).cross(nr)
+    if u.length<.05: u=Vector((1,0,0))
+    u.normalize(); w=nr.cross(u); n=len(outline); V=[];F=[]
+    def pt(x,y,h):
+        q=p+u*x+w*y; l,m,_,_=sf.t.ray_cast(q+nr*1.5,-nr,4)
+        if l is None: l,m,_,_=sf.t.find_nearest(q)
+        return l+(m if m.dot(nr)>0 else -m)*h
+    V.append(pt(0,0,lift+bulge))
+    for r in range(1,rings+1): V+=[pt(x*r/rings,y*r/rings,lift+bulge*(1-(r/rings)**2)) for x,y in outline]
+    V+=[pt(x,y,-deep) for x,y in outline]+[pt(0,0,-deep)]; e=len(V)-1
+    for i in range(n):
+        j=(i+1)%n; F.append((0,1+i,1+j)); F.append((1+rings*n+i,e,1+rings*n+j))
+        for r in range(rings): a=1+r*n; F.append((a+i,a+n+i,a+n+j,a+j))
+    return k.mesh(V,F,col,**{'studs':False,**kw})
+def zdone(k,views=((-28,10),(0,5),(148,16)) if not os.environ.get("SIDE") else ((-28,10),(0,5),(90,8),(148,16)),light=.7,spots=None):
     """studs, cull, bake, export, pictures. spots=(colours,share): that share of the studs gets another colour"""
     for o in k.parts:                                              # inside-out parts bake black; no studs on undersides
         import bmesh

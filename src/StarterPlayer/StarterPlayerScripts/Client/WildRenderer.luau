@@ -9,8 +9,7 @@
 -- v7 herd = 18 biomes x 8 = 144 wilds: models are built LAZILY from a queue (BUILDS_PER_FRAME per frame), only for
 -- wilds whose row is within BUILD_DIST of the camera (nearest first); the rest wait until the camera comes near.
 -- Also the red crosshair + "MAX RANGE" tag at the far edge of the last unlocked biome (x = 0), and tutorial
--- down-arrows over the nearest reachable wilds. Wilds further than CULL_DIST from the camera are not animated
--- (position refreshed every CULL_EVERY frames only).
+-- down-arrows over the nearest reachable wilds. Wilds further than CULL_DIST from the camera are not animated.
 -- v9 walking fixes: facing = yaw only from WildPath's direction (head = Root LookVector, see MonsterBuilder), set
 -- with the gait state on the very first placement (lazy build); turn rate on path time; stride-matched gait with
 -- the body riding on the lowest foot (no sinking feet), rig back to rest when not animated; lane offsets from the
@@ -25,7 +24,17 @@
 -- by the exact lowest corner of its tilted (and squashed) footprint, so feet never go below the floor; the yaw
 -- wiggle fades out while walking, so the head always looks along the travel direction. Same anchored rig /
 -- BulkMoveTo / LOD / parking as the voxel monsters; squash writes Size only on animated wilds and only on change.
--- API: Init(), GetFolder(), Remove(id, burst?), Get(id) -> { s, b, model, ... }?, SetMode(m),
+-- v16 PERFORMANCE (numbers and tests: README "Performance", tests/perf):
+--   * A wild on screen is moved as soon as it would be STEP_PX off, so near ones every frame, far ones every 2nd - 4th.
+--     Anything the crosshair ray could touch is moved EVERY frame at any distance: the hit raycast always meets the
+--     exact pose.
+--   * Off screen: the path is read 20 times a second, the parts follow every DRIFT studs or DRIFT_YAW degrees. If the camera turns, whatever comes into
+--     view is posed in the render step BEFORE that frame is drawn (catchUp).
+--   * Deep in a tunnel a wild sleeps until WildPath says its nose comes out.
+--   * Models are prepared once per species and cloned. Those further down the lane are built early, one at a time,
+--     kept outside the workspace and shown while in a tunnel or off screen (at BUILD_DIST at the latest).
+--   * Small on screen: the low-triangle version if the pack has one (MonsterMeshes "Far"), no shadow, no particles.
+-- API: Init(), Stats(), GetFolder(), Remove(id, burst?), Get(id) -> { s, b, model, ... }?, SetMode(m),
 -- SetTutorialArrows(on)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -46,6 +55,10 @@ local WildRenderer = {}
 local BUILDS_PER_FRAME = 4
 local BUILD_DIST = 600 -- only build models for wilds whose tunnel row is this close to the camera (lazy, see processQueue)
 local QUEUE_SCAN_EVERY = 0.2 -- seconds between scans of the waiting queue when nothing is in build range
+local BUILD_TIME = 0.004 -- seconds of building per frame (at least one model)
+local EARLY_DIST = 800 -- built wilds this close are shown early if nobody can see it happen
+local EARLY_BIOMES = 6 -- build ahead up to this many biomes past the last unlocked one (= as far as you can see)
+local EARLY_EVERY = 0.1 -- seconds between two early builds
 -- v9 gait: legs swing about the hip's model-X axis (MonsterBuilder convention: head = -Z = LookVector, so
 -- model X is the lateral axis); the stride matches the walking speed (no foot sliding) and the body rides on the
 -- lowest foot, so feet never sink into the floor and the body bobs naturally (lowest at full stride).
@@ -56,9 +69,17 @@ local FOOT_LIFT_K = 0.22 -- recovery step raises the leg by this fraction of the
 local HOVER_BOB = 0.18 -- legless (floating) monsters: hover bob amplitude while moving
 local FIT_HALFW = 5.3 -- v9: widest visible half width allowed (clear opening 11.2 between the jambs, see WildPath)
 local TURN_SPEED = math.rad(400) -- max yaw rate (rad/s) when turning round at a wall
-local LOD_BEHIND_DIST = 60 -- wilds this far behind the camera only update every other frame
-local CULL_DIST = 450 -- beyond this: no animation, position refreshed every CULL_EVERY frames
-local CULL_EVERY = 12
+local CULL_DIST = 450 -- beyond this: no animation
+local STEP_PX = 1 -- a visible wild may be at most this far (px) behind its path
+local STEP_MAX = 0.06 -- ... and at most this many seconds (its head must not lag in a bend)
+local WALK_SPEED = 9 -- studs/s in the open lane (WildPath), for STEP_PX
+local VIEW_PAD = 8 -- studs around a wild that still count as "on screen" (its shadow, its walk since the last look)
+local OFF_EVERY = 0.05 -- seconds between two looks at the path of a wild that is off screen
+local DRIFT = 4 -- studs its parts may be left behind while off screen (less than VIEW_PAD)
+local DRIFT_YAW = math.rad(3) -- ... and turned away from their path: the head always leads, on screen or not
+local FAR_ON, FAR_OFF = 0.036, 0.04 -- part of the screen height below / above which the low-triangle version shows
+local SHADOW_ON, SHADOW_OFF = 240, 260 -- studs
+local FX_ON, FX_OFF = 180, 200 -- studs: particles and lights
 local BURST_VIS_DIST = 900 -- WildRemove bursts only when the wild is on screen and within this distance
 -- v12 static-mesh gait (per gait kind): roll = side waddle (rad), lean = forward lean (rad), squash on landing /
 -- stretch in the air (fraction of the height)
@@ -76,7 +97,6 @@ local entries = {} -- id -> entry
 local queue = {} -- array of spawn data waiting to be built
 local queuedLatest = {} -- id -> latest data table queued for that id
 local rng = Random.new()
-local frameNo = 0
 local started = false
 local lastWarn = -100
 local nextQueueScan = 0
@@ -257,7 +277,7 @@ end
 local function buildModel(s: number): Model
 	local mb = getBuilder()
 	if mb and mb.Build then
-		local ok, model = pcall(mb.Build, s, 1)
+		local ok, model = pcall(mb.Build, s, 1, true)
 		if ok and typeof(model) == "Instance" and model:IsA("Model") then
 			return model
 		end
@@ -546,7 +566,7 @@ local function meshSizes(e, sy: number)
 	local rig = e.rig
 	local s2, y2 = 1 / sy, sy * sy
 	for j = 1, rig.n do
-		if rig.bone[j] == -1 then
+		if rig.bone[j] == -1 and not (rig.far and rig.far[j]) then
 			local r = rig.ry2[j]
 			rig.parts[j].Size = rig.size0[j] * Vector3.new(
 				math.sqrt((1 - r.X) * s2 + r.X * y2),
@@ -581,8 +601,12 @@ local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: 
 		end
 	end
 	local parts, rest, bone = rig.parts, rig.rest, rig.bone
+	local skip = if e.low then nil else rig.far -- (the hidden low-triangle version stays where it is)
 	local n = if outParts then #outParts else 0
 	for j = 1, rig.n do
+		if skip and skip[j] then
+			continue
+		end
 		local b = bone[j]
 		local T = if b == 0 then P elseif b == -1 then Tb else legT[b]
 		local cf = if sq and b == -1 then T * CFrame.new(rig.restPos[j] * sq) * rig.restRot[j] else T * rest[j]
@@ -734,7 +758,7 @@ local function updateLabels(dt: number)
 		local cosMax = math.cos(math.rad(40))
 		local any = {}
 		for _, e in pairs(entries) do
-			if not e.removed and e.model and e.model.Parent and e.b <= maxB and not inTunnel(e.pos) then
+			if not e.removed and not e.hidden and e.model and e.model.Parent and e.b <= maxB and not inTunnel(e.pos) then
 				local rel = e.pos - camPos
 				local d = rel.Magnitude
 				table.insert(any, { e = e, d = d })
@@ -784,7 +808,7 @@ local function updateLabels(dt: number)
 	if sniping then
 		local look = cam.CFrame.LookVector
 		for _, e in pairs(entries) do
-			if e.label and not e.removed and e.model and not inTunnel(e.pos) then
+			if not e.removed and not e.hidden and e.model and not inTunnel(e.pos) then
 				local mid = e.pos + Vector3.new(0, (e.h or 7) * 0.5, 0)
 				local rel = mid - camPos
 				local dist = rel.Magnitude
@@ -808,6 +832,10 @@ local function updateLabels(dt: number)
 			labelOn.label.Enabled = false
 		end
 		labelOn = pick
+		if pick and pick.label == nil then
+			pick.label = false
+			pcall(addLabel, pick, pick.model, pick.s)
+		end
 		if pick and pick.label then
 			pick.label.Enabled = true
 		end
@@ -1053,20 +1081,9 @@ local function modelHalfW(model: Model): number?
 	return nil
 end
 
-local function buildEntry(d)
-	local id = d.id
-	local old = entries[id]
-	if old then
-		if sameWild(old, d) and old.model and old.model.Parent then
-			return -- duplicate (join list + single broadcast): keep the existing copy
-		end
-		entries[id] = nil
-		destroyEntry(old)
-	end
-
-	local model = buildModel(d.s)
-	model:SetAttribute("WildId", id)
-	model.Name = "Wild_" .. tostring(id)
+-- everything the wilds of one species share: the model fitted to the tunnels, anchored, without joints, + its rig
+local function prepare(s: number): any
+	local model = buildModel(s)
 	-- v9b: no rarity "shadow" disc under wild monsters (user request); MonsterBuilder keeps it for other uses
 	local auraPart = model:FindFirstChild("Aura")
 	if auraPart then
@@ -1086,6 +1103,98 @@ local function buildEntry(d)
 	local mg = if isMesh then meshParams(model) else nil
 	-- v9b: anchor everything, drop the joints, keep per-part rest offsets per bone (see bakeRig)
 	local rig = bakeRig(model, legs)
+	local p: any = { model = model, isMesh = isMesh, rig = rig, legs = legs, gait = gait, mg = mg, casters = {},
+		half = modelHalf(model), halfW = modelHalfW(model), h = modelHeight(model) }
+	for j, part in ipairs(rig.parts) do
+		part:SetAttribute("Rig", j)
+		if part == body then
+			p.body = j
+		end
+		if part.CastShadow and part.Transparency < 0.99 then
+			table.insert(p.casters, j)
+		end
+		if part:GetAttribute("FarT") ~= nil then
+			rig.far = rig.far or {}
+			rig.far[j] = true
+		end
+	end
+	return p
+end
+
+-- species -> prepared 3D mesh. (Block models are 40-90 parts: those are built per wild, a spare copy of each species
+-- would cost more memory than it saves.)
+local prepared: { [number]: any } = {}
+local wanted: { Instance } = {} -- meshes whose picture and shape should be downloaded before they are seen
+local loading = false
+local function preload(model: Instance)
+	table.insert(wanted, model)
+	if loading then
+		return
+	end
+	loading = true
+	task.spawn(function()
+		while #wanted > 0 do
+			local m = table.remove(wanted, 1)
+			pcall(function()
+				game:GetService("ContentProvider"):PreloadAsync({ m })
+			end)
+		end
+		loading = false
+	end)
+end
+
+local function newModel(s: number): (any, Model, { BasePart }, BasePart?)
+	local mb = getBuilder()
+	local p = prepared[s]
+	if p and mb and mb.HasMesh and not mb.HasMesh(s) then
+		p.model:Destroy() -- (3D models switched off)
+		prepared[s] = nil
+		p = nil
+	end
+	if not p then
+		p = prepare(s)
+		if not p.isMesh then
+			return p, p.model, p.rig.parts, if p.body then p.rig.parts[p.body] else nil
+		end
+		prepared[s] = p
+		preload(p.model)
+	end
+	local model = p.model:Clone()
+	local parts = table.create(p.rig.n)
+	for _, d in ipairs(model:GetDescendants()) do
+		local j = if d:IsA("BasePart") then d:GetAttribute("Rig") else nil
+		if j then
+			parts[j] = d
+		end
+	end
+	model.PrimaryPart = model:FindFirstChild("Root") :: BasePart
+	return p, model, parts, if p.body then parts[p.body] else nil
+end
+
+local function laneDistance(camPos: Vector3, x: number, z: number): number
+	-- measured ALONG the lane: x only counts when the camera is inside the lane (from the plot row at |x| up to 340
+	-- the lobby view of the lane must still fill in)
+	local dx, dz = x - camPos.X, z - camPos.Z
+	return if math.abs(camPos.X) < 60 then math.sqrt(dz * dz + dx * dx) else math.abs(dz)
+end
+
+local function buildEntry(d, early: boolean?)
+	local id = d.id
+	local old = entries[id]
+	if old then
+		if sameWild(old, d) and old.model and old.model.Parent then
+			return -- duplicate (join list + single broadcast): keep the existing copy
+		end
+		entries[id] = nil
+		destroyEntry(old)
+	end
+
+	local p, model, parts, body = newModel(d.s)
+	model:SetAttribute("WildId", id)
+	model.Name = "Wild_" .. tostring(id)
+	local rig = table.clone(p.rig)
+	rig.parts = parts
+	local legs, gait, mg = p.legs, p.gait, p.mg
 
 	local e = {
 		id = id,
@@ -1103,24 +1212,42 @@ local function buildEntry(d)
 		lastNow = nil :: number?,
 		pos = Vector3.zero,
 		yaw = 0,
-		half = nil :: number?,
-		halfW = nil :: number?, -- half width (lane offset fit, see modelHalfW)
-		h = nil :: number?,
+		half = p.half,
+		halfW = p.halfW, -- half width (lane offset fit, see modelHalfW)
+		h = p.h,
+		reach = math.sqrt(2 * p.half * p.half + p.h * p.h / 4) + 2, -- radius of a ball around the whole walking model
 		moving = false,
 		walked = 0,
 		amp = 0,
 		off = rng:NextNumber(0, math.pi * 2),
-		slot = 0,
 		removed = false,
 		parked = false, -- model parked outside workspace while fully inside a tunnel (see isParked)
+		hidden = early == true, -- built early, not shown yet
+		wake = 0, -- parked: server time its nose comes out of the tunnel
+		slept = 0,
+		drawn = Vector3.zero, -- where its parts are
+		drawnYaw = 0,
+		stale = false, -- off screen: the parts are not where the path is
+		casters = p.casters,
+		shadow = true,
+		low = false, -- the low-triangle version is showing
+		farRig = nil :: any,
+		fx = nil :: any,
+		fxOn = true,
 	}
-	e.slot = idSeed(id) % CULL_EVERY
-	e.half = modelHalf(model)
-	e.halfW = modelHalfW(model)
-	e.h = modelHeight(model)
-	pcall(addLabel, e, model, d.s)
+	if rig.far then
+		local mm = require(Shared:WaitForChild("MonsterMeshes")) :: any
+		e.farRig = mm.FarRig(model)
+		e.showFar = mm.ShowFar
+	end
+	for _, x in ipairs(model:GetDescendants()) do
+		if x:IsA("ParticleEmitter") or x:IsA("Light") then
+			e.fx = e.fx or {}
+			table.insert(e.fx, x)
+		end
+	end
 	placeModel(e, workspace:GetServerTimeNow())
-	e.parked = isParked(e.pos, e.half)
+	e.parked = e.hidden or isParked(e.pos, e.half)
 	model.Parent = if e.parked then parkFolder else WildRenderer.GetFolder()
 	entries[id] = e
 end
@@ -1258,9 +1385,10 @@ end
 ----------------------------------------------------------------------------
 -- per-frame update
 ----------------------------------------------------------------------------
--- v7 lazy building: each frame build up to BUILDS_PER_FRAME queued wilds, nearest row first, but only those
--- whose tunnel row (WildPath.Row z, x = 0) is within BUILD_DIST of the camera. Stale entries (superseded /
--- removed) are dropped. When nothing is in range the queue is rescanned only every QUEUE_SCAN_EVERY seconds.
+-- v7 lazy building, nearest row first: up to BUILDS_PER_FRAME / BUILD_TIME per frame for rows within BUILD_DIST of the
+-- camera; when those are done one more every EARLY_EVERY s from the rows beyond (hidden until needed). Stale entries
+-- (superseded / removed) are dropped. When nothing is left to do the queue is rescanned every QUEUE_SCAN_EVERY s.
+local nextEarly = 0
 local function processQueue()
 	if #queue == 0 then
 		return
@@ -1273,35 +1401,43 @@ local function processQueue()
 	local camPos = cam and cam.CFrame.Position or Vector3.zero
 	local keep = table.create(#queue)
 	local cand = {}
+	local early, earlyD = nil, math.huge
+	local maxB = unlockedBiomes() + EARLY_BIOMES
 	for _, d in ipairs(queue) do
 		if queuedLatest[d.id] == d then
 			local ok, rz = pcall(WildPath.Row, d)
-			local dz = if ok and type(rz) == "number" then rz - camPos.Z else 0
-			-- measured ALONG the lane: x only counts when the camera is inside the lane (from the plot row at
-			-- |x| up to 340 the lobby view of the lane must still fill in)
-			local dist = if math.abs(camPos.X) < 60 then math.sqrt(dz * dz + camPos.X * camPos.X) else math.abs(dz)
+			local dist = laneDistance(camPos, 0, if ok and type(rz) == "number" then rz else camPos.Z)
 			if dist <= BUILD_DIST then
 				table.insert(cand, { d = d, dist = dist })
+			elseif dist < earlyD and d.b <= maxB then
+				early, earlyD = d, dist
 			end
 			table.insert(keep, d)
 		end
 	end
-	if #cand == 0 then
-		queue = keep
-		nextQueueScan = clock + QUEUE_SCAN_EVERY
-		return
-	end
-	if #cand > BUILDS_PER_FRAME then
+	local isEarly = #cand == 0
+	if isEarly then
+		if not early or clock < nextEarly then
+			queue = keep
+			nextQueueScan = if early then nextEarly else clock + QUEUE_SCAN_EVERY
+			return
+		end
+		nextEarly = clock + EARLY_EVERY
+		cand[1] = { d = early, dist = earlyD }
+	elseif #cand > 1 then
 		table.sort(cand, function(x, y)
 			return x.dist < y.dist
 		end)
 	end
 	local done = {}
 	for i = 1, math.min(BUILDS_PER_FRAME, #cand) do
+		if i > 1 and os.clock() - clock > BUILD_TIME then
+			break
+		end
 		local d = cand[i].d
 		done[d] = true
 		queuedLatest[d.id] = nil
-		local ok, err = pcall(buildEntry, d)
+		local ok, err = pcall(buildEntry, d, isEarly)
 		if not ok then
 			warn("[WildRenderer] build failed:", err)
 		end
@@ -1320,132 +1456,274 @@ local TWO_PI = math.pi * 2
 local bulkParts: { BasePart } = {}
 local bulkCFs: { CFrame } = {}
 
-local function updateWilds(dt: number)
-	frameNo += 1
-	local now = workspace:GetServerTimeNow()
-	local clock = os.clock()
+-- the camera of this update
+local vCF, vFov = CFrame.identity, 0
+local vStill = false -- it has not moved since the last look
+local vPos, vLook, vRight, vUp = Vector3.zero, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis
+local vTanV, vTanH, vSecV, vSecH, vStep = 0.7, 1.2, 1.2, 1.6, 0
+local function setView(): boolean
 	local cam = workspace.CurrentCamera
-	local camCF = cam and cam.CFrame or CFrame.identity
-	local camPos = camCF.Position
-	local camLook = camCF.LookVector
-	local tanHalf = cam and math.tan(math.rad(cam.FieldOfView) / 2) or 0.7
-	local parity2 = frameNo % 2
-	local parityC = frameNo % CULL_EVERY
-	table.clear(bulkParts)
-	table.clear(bulkCFs)
+	if not cam then
+		return false
+	end
+	vStill = cam.CFrame == vCF and cam.FieldOfView == vFov
+	vCF, vFov = cam.CFrame, cam.FieldOfView
+	vPos, vLook, vRight, vUp = vCF.Position, vCF.LookVector, vCF.RightVector, vCF.UpVector
+	local vp = cam.ViewportSize
+	vTanV = math.tan(math.rad(vFov) / 2)
+	vTanH = vTanV * vp.X / math.max(vp.Y, 1)
+	vSecV, vSecH = math.sqrt(1 + vTanV * vTanV), math.sqrt(1 + vTanH * vTanH)
+	vStep = 2 * vTanV / math.max(vp.Y, 800) * STEP_PX / WALK_SPEED -- seconds a wild 1 stud away may wait
+	return true
+end
 
-	for _, e in pairs(entries) do
-		if e.removed or not e.model or not e.model.Parent then
-			continue
-		end
-		local rel = e.pos - camPos
-		local dist = rel.Magnitude
-		local ahead = rel:Dot(camLook)
-		-- cull distance measured along the lane (|dz|, plus x only while the camera is inside the lane)
-		local laneDist = if math.abs(camPos.X) < 60 then math.sqrt(rel.Z * rel.Z + rel.X * rel.X) else math.abs(rel.Z)
-		local far = laneDist > CULL_DIST
-		-- LOD: far away -> position only every CULL_EVERY frames, no animation; behind the camera -> every
-		-- other frame. WildPath is a pure function of time, so the model is exact again once it's updated.
-		if far then
-			if e.slot ~= parityC then
-				continue
-			end
-		elseif ahead < 0 and dist > LOD_BEHIND_DIST and (e.slot % 2) ~= parity2 then
-			continue
-		end
-		-- v9: path time since THIS wild was last updated (LOD skips frames), so turn rate / gait blend follow the
-		-- same clock as WildPath (a turn always finishes during the wait in the tunnel)
-		local dtE = math.clamp(if e.lastNow then now - e.lastNow else dt, 0, 0.5)
-		e.lastNow = now
+-- is any part of the wild (or its shadow) on screen? Second result: could the ray through the screen centre touch it?
+local function onScreen(e): (boolean, boolean)
+	local rel = e.pos + Vector3.new(0, (e.h or 7) / 2, 0) - vPos
+	local r = e.reach + VIEW_PAD
+	local ahead = rel:Dot(vLook)
+	if ahead < -r then
+		return false, false
+	end
+	local a = math.max(ahead, 0)
+	local x, y = math.abs(rel:Dot(vRight)), math.abs(rel:Dot(vUp))
+	if x > a * vTanH + r * vSecH or y > a * vTanV + r * vSecV then
+		return false, false
+	end
+	local near = e.reach + 1 + 0.005 * a
+	return true, x * x + y * y <= near * near
+end
 
-		local pos, dir, moving, walked = WildPath.At(e, now)
-		e.pos, e.moving, e.walked = pos, moving, walked
-		local want = yawOf(dir.X, dir.Z)
-		if far then
-			e.yaw = want
-			e.amp = if moving then 1 else 0
-		else
-			-- turn toward the travel direction at a capped rate, always the SHORT way (<= 180 deg). The turn
-			-- only happens while waiting deep inside a tunnel (WildPath flips the facing there); a full 180
-			-- goes through yaw +-pi (facing +Z) so its direction is stable from frame to frame.
-			local d = (want - e.yaw + math.pi) % TWO_PI - math.pi
-			if math.abs(d) > math.pi - 0.05 then
-				d = if e.yaw < 0 then -math.abs(d) else math.abs(d)
-			end
-			local maxTurn = TURN_SPEED * dtE
-			local y = e.yaw + math.clamp(d, -maxTurn, maxTurn)
-			e.yaw = (y + math.pi) % TWO_PI - math.pi
-			e.amp += ((moving and 1 or 0) - e.amp) * (1 - math.exp(-dtE * 10))
-		end
+local stats = { updates = 0, posed = 0, seen = 0, ms = 0 }
 
-		-- model frame: feet centre, yaw only (the model never pitches / rolls; head = -Z = LookVector)
-		local P = CFrame.new(pos) * CFrame.Angles(0, e.yaw, 0)
-		local idle = 1 - e.amp
-		-- stride: only when near, in front of the camera, out in the lane and big enough on screen; otherwise
-		-- the rest pose (every part is still placed exactly, nothing is left mid-stride)
-		local animate = false
-		local screenFrac = 0
-		if not far and ahead > 0 and math.abs(pos.X) - (e.half or 3) < LANE_HALF then
-			screenFrac = (e.h or 7) / (2 * dist * tanHalf + 1e-3)
-			animate = screenFrac > 0.012
+-- move one wild to where it is now. seen = on screen (else only its state is kept up to date)
+local function updateOne(e, now: number, clock: number, dt: number, seen: boolean)
+	stats.updates += 1
+	-- v9: path time since THIS wild was last updated (LOD skips frames), so turn rate / gait blend follow the
+	-- same clock as WildPath (a turn always finishes during the wait in the tunnel)
+	local dtE = math.clamp(if e.lastNow then now - e.lastNow else dt, 0, 0.5)
+	e.lastNow = now
+	local pos, dir, moving, walked = WildPath.At(e, now)
+	e.pos, e.moving, e.walked = pos, moving, walked
+	local rel = pos - vPos
+	local dist = rel.Magnitude
+	local far = laneDistance(vPos, pos.X, pos.Z) > CULL_DIST
+	local want = yawOf(dir.X, dir.Z)
+	if e.wake > 0 then
+		-- it slept in the tunnel: it has turned round, and its walk has been fading in since it set off
+		e.wake = 0
+		e.yaw = want
+		e.amp = if moving then 1 - math.exp(-e.wakeWalk * 10) else 0
+	elseif far or not seen then
+		e.yaw = want
+		e.amp = if moving then 1 else 0
+	else
+		-- turn toward the travel direction at a capped rate, always the SHORT way (<= 180 deg). The turn
+		-- only happens while waiting deep inside a tunnel (WildPath flips the facing there); a full 180
+		-- goes through yaw +-pi (facing +Z) so its direction is stable from frame to frame.
+		local d = (want - e.yaw + math.pi) % TWO_PI - math.pi
+		if math.abs(d) > math.pi - 0.05 then
+			d = if e.yaw < 0 then -math.abs(d) else math.abs(d)
 		end
-		local lift, phase, A, h = 0, 0, 0, 0
-		local tilt: CFrame?, sy = nil, 1
-		if animate and e.mg then
-			lift, tilt, sy = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
-		elseif animate then
-			local g = e.gait
-			if #e.legs > 0 and g then
-				if e.amp > 0.01 then
-					phase = walked * g.k
-					A = g.swing * e.amp
-					h = g.footLift * e.amp
-					-- the body rides on the lowest (planted) foot: exact floor contact + natural walking bob
-					lift = g.restMin - legsLowest(e.legs, phase, A, h)
-				end
-			elseif e.body then
-				-- floating monsters: a gentle hover bob while moving, breathing while waiting
-				lift = math.sin(walked * 0.9) * HOVER_BOB * e.amp
-					+ (math.sin(clock * 2.2 + e.off) * 0.5 + 0.5) * 0.12 * idle
-			end
-		end
+		local maxTurn = TURN_SPEED * dtE
+		local y = e.yaw + math.clamp(d, -maxTurn, maxTurn)
+		e.yaw = (y + math.pi) % TWO_PI - math.pi
+		e.amp += ((moving and 1 or 0) - e.amp) * (1 - math.exp(-dtE * 10))
+	end
 
-		if e.flinchAt then
-			local f = (os.clock() - e.flinchAt) / FLINCH_T
-			if f >= 1 then
-				e.flinchAt = nil
-			elseif animate then
-				lift += math.sin(f * math.pi) * FLINCH_H * e.flinchAmt -- only ever up: feet never go into the floor
-			end
+	local parked = isParked(pos, e.half)
+	if parked then
+		if not e.parked then
+			e.parked = true
+			e.model.Parent = parkFolder
 		end
+		-- hidden: nothing to write (the full pose is written right before it comes out again) and nothing to do until
+		-- then. Looked at again after 2 s at the latest, in case the server clock was corrected.
+		local wake, walk = WildPath.HiddenUntil(e, now)
+		e.wake = if wake then math.min(wake, now + 2) else 0
+		e.wakeWalk = if wake and wake <= now + 2 then walk else 0
+		e.slept = now
+		return
+	end
+	if not seen and not e.parked and (pos - e.drawn).Magnitude < DRIFT and math.abs((want - e.drawnYaw + math.pi) % TWO_PI - math.pi) < DRIFT_YAW then
+		e.stale = true -- off screen: catchUp poses it when the camera turns to it
+		return
+	end
 
-		local parked = isParked(pos, e.half)
-		if parked then
-			if not e.parked then
-				e.parked = true
-				e.model.Parent = parkFolder
+	-- model frame: feet centre, yaw only (the model never pitches / rolls; head = -Z = LookVector)
+	local P = CFrame.new(pos) * CFrame.Angles(0, e.yaw, 0)
+	local idle = 1 - e.amp
+	-- stride: only when near, in front of the camera, out in the lane and big enough on screen; otherwise
+	-- the rest pose (every part is still placed exactly, nothing is left mid-stride)
+	local animate = false
+	local screenFrac = 0
+	if seen and rel:Dot(vLook) > 0 then
+		screenFrac = (e.h or 7) / (2 * dist * vTanV + 1e-3)
+		animate = not far and screenFrac > 0.012 and math.abs(pos.X) - (e.half or 3) < LANE_HALF
+	end
+	local lift, phase, A, h = 0, 0, 0, 0
+	local tilt: CFrame?, sy = nil, 1
+	if animate and e.mg then
+		lift, tilt, sy = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+	elseif animate then
+		local g = e.gait
+		if #e.legs > 0 and g then
+			if e.amp > 0.01 then
+				phase = walked * g.k
+				A = g.swing * e.amp
+				h = g.footLift * e.amp
+				-- the body rides on the lowest (planted) foot: exact floor contact + natural walking bob
+				lift = g.restMin - legsLowest(e.legs, phase, A, h)
 			end
-			-- hidden: nothing to write; the full pose is written right before it comes out again
-		elseif e.parked then
-			-- un-parking: place every part first (directly, the model is outside the workspace), then show it
-			if e.mg then
-				meshSizes(e, sy)
-			end
-			poseRig(e, P, lift, phase, A, h, nil, nil, tilt, sy)
-			e.parked = false
-			e.model.Parent = WildRenderer.GetFolder()
-		else
-			if e.mg then
-				meshSizes(e, sy)
-			end
-			poseRig(e, P, lift, phase, A, h, bulkParts, bulkCFs, tilt, sy)
+		elseif e.body then
+			-- floating monsters: a gentle hover bob while moving, breathing while waiting
+			lift = math.sin(walked * 0.9) * HOVER_BOB * e.amp
+				+ (math.sin(clock * 2.2 + e.off) * 0.5 + 0.5) * 0.12 * idle
 		end
 	end
+
+	if e.flinchAt then
+		local f = (os.clock() - e.flinchAt) / FLINCH_T
+		if f >= 1 then
+			e.flinchAt = nil
+		elseif animate then
+			lift += math.sin(f * math.pi) * FLINCH_H * e.flinchAmt -- only ever up: feet never go into the floor
+		end
+	end
+
+	if seen then
+		-- cheaper when small on screen; two limits each, so nothing flickers on the border
+		if e.farRig then
+			local low = screenFrac < (if e.low then FAR_OFF else FAR_ON)
+			if low ~= e.low then
+				e.low = low
+				e.showFar(e.farRig, low)
+			end
+		end
+		local shadow = dist < (if e.shadow then SHADOW_OFF else SHADOW_ON)
+		if shadow ~= e.shadow then
+			e.shadow = shadow
+			for _, j in ipairs(e.casters) do
+				e.rig.parts[j].CastShadow = shadow
+			end
+		end
+		local fx = dist < (if e.fxOn then FX_OFF else FX_ON)
+		if e.fx and fx ~= e.fxOn then
+			e.fxOn = fx
+			for _, x in ipairs(e.fx) do
+				x.Enabled = fx
+			end
+		end
+	end
+
+	stats.posed += 1
+	e.drawn, e.drawnYaw = pos, e.yaw
+	e.stale = not seen
+	if e.mg then
+		meshSizes(e, sy)
+	end
+	if e.parked then
+		-- un-parking: place every part first (directly, the model is outside the workspace), then show it
+		poseRig(e, P, lift, phase, A, h, nil, nil, tilt, sy)
+		e.parked = false
+		e.model.Parent = WildRenderer.GetFolder()
+	else
+		poseRig(e, P, lift, phase, A, h, bulkParts, bulkCFs, tilt, sy)
+	end
+end
+
+local function flush()
 	if #bulkParts > 0 then
 		workspace:BulkMoveTo(bulkParts, bulkCFs, Enum.BulkMoveMode.FireCFrameChanged)
 		table.clear(bulkParts)
 		table.clear(bulkCFs)
 	end
+end
+
+local lastCamZ: number? = nil
+local function updateWilds(dt: number)
+	if not setView() then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local clock = os.clock()
+	-- gliding down the lane: show the built ones a little further ahead
+	local glide = if lastCamZ and dt > 0 then math.abs(vPos.Z - lastCamZ) / dt else 0
+	lastCamZ = vPos.Z
+	local showDist = BUILD_DIST + math.min(300, glide * 0.4)
+	stats.updates, stats.posed, stats.seen = 0, 0, 0
+
+	for _, e in pairs(entries) do
+		if e.removed or not e.model or not e.model.Parent then
+			continue
+		end
+		if e.hidden then
+			local d = laneDistance(vPos, 0, e.pos.Z)
+			if d > showDist then
+				if d > EARLY_DIST then
+					continue
+				end
+				e.pos = WildPath.At(e, now)
+				if not isParked(e.pos, e.half) and onScreen(e) then
+					continue
+				end
+			end
+			e.hidden = false
+		elseif e.parked and now < e.wake and now >= e.slept then
+			continue
+		elseif vStill and e.stale and now - e.lastNow < OFF_EVERY and now >= e.lastNow then
+			continue -- off screen, and still so
+		end
+		local seen, aimed = onScreen(e)
+		if seen then
+			stats.seen += 1
+		end
+		if e.lastNow and not aimed and not e.parked then
+			local dist = (e.pos - vPos).Magnitude
+			local wait = if seen then math.min(dist * vStep, STEP_MAX) - dt else OFF_EVERY -- (- dt: now, not one frame too late)
+			local age = now - e.lastNow
+			if age < wait and age >= 0 and not (seen and e.stale) then
+				e.stale = not seen
+				continue
+			end
+		end
+		updateOne(e, now, clock, dt, seen)
+	end
+	flush()
+	stats.ms = (os.clock() - clock) * 1000
+end
+
+-- render step, after every camera script: the camera may have turned since the last update. Whatever was off screen
+-- and is on screen now gets its pose before this frame is drawn.
+local function catchUp()
+	local cam = workspace.CurrentCamera
+	if not cam or (cam.CFrame == vCF and cam.FieldOfView == vFov) or not setView() then
+		return
+	end
+	local now, clock = workspace:GetServerTimeNow(), os.clock()
+	for _, e in pairs(entries) do
+		if e.stale and not e.removed and not e.parked and onScreen(e) then
+			updateOne(e, now, clock, 0, true)
+		end
+	end
+	flush()
+end
+WildRenderer._CatchUp = catchUp -- (headless tests)
+
+-- for the performance readout and the tests
+function WildRenderer.Stats()
+	local out = { total = 0, waiting = #queue, early = 0, tunnel = 0, low = 0, seen = stats.seen, updates = stats.updates, posed = stats.posed, ms = stats.ms }
+	for _, e in pairs(entries) do
+		out.total += 1
+		if e.hidden then
+			out.early += 1
+		elseif e.parked then
+			out.tunnel += 1
+		elseif e.low then
+			out.low += 1
+		end
+	end
+	return out
 end
 
 local function addRainbow(inst: Instance)
@@ -1455,11 +1733,14 @@ local function addRainbow(inst: Instance)
 	end
 end
 
+local RAINBOW_EVERY = 1 / 15 -- the hue moves 1.7 % per step
+local nextRainbow = 0
 local function updateRainbow()
-	if next(rainbow) == nil then
+	local t = os.clock()
+	if t < nextRainbow or next(rainbow) == nil then
 		return
 	end
-	local t = os.clock()
+	nextRainbow = t + RAINBOW_EVERY
 	for part, off in pairs(rainbow) do
 		if part:IsDescendantOf(workspace) then
 			-- a tint multiplies the texture: keep it lighter so the studs and the face stay readable
@@ -1527,6 +1808,11 @@ function WildRenderer.Init()
 		rainbow[inst] = nil
 	end)
 
+	pcall(function()
+		RunService:BindToRenderStep("SFMWildCatchUp", Enum.RenderPriority.Camera.Value + 6, function()
+			pcall(catchUp)
+		end)
+	end)
 	RunService.Heartbeat:Connect(function(dt)
 		local ok, err = pcall(function()
 			processQueue()

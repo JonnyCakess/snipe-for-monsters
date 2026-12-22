@@ -112,7 +112,7 @@ end
 -- success sound per Action name (failures play "err"); OpenEgg/QuestClaim rolls play their own reveal sounds
 local ACTION_SOUND: { [string]: string } = {
 	BuyGun = "buy", EquipGun = "equip", BuyDummy = "upgrade", BuyCap = "upgrade", BuyDummySign = "upgrade",
-	BuyCapSign = "upgrade", Place = "equip", PickUp = "close", PickUpEgg = "close", Sell = "sell", SellAll = "sell", EquipBest = "equip",
+	BuyCapSign = "upgrade", Place = "equip", PickUp = "close", PickUpEgg = "close", Sell = "sell", SellPen = "sell", SellAll = "sell", EquipBest = "equip",
 	Chest = "claim", Code = "claim", Train2x = "bubble_claim", QuestReroll = "tab", QuestClaim = "quest", DevGrant = "buy",
 }
 
@@ -584,6 +584,10 @@ function UI.OpenEgg(plot: any, slot: any)
 	task.delay(12, function()
 		if eggToken == token then eggBusy = false end
 	end)
+end
+
+function UI.IsPanelOpen(): boolean
+	return Panels.IsOpen()
 end
 
 function UI.ClosePanel()

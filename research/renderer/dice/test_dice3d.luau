@@ -69,7 +69,7 @@ end
 
 -- 2. the throws
 local takes, sink, inside, wall, jerk, settleMax, lastTurn, runMax, lastGap = 0, 0, 0, 0, 0, 0, 0, 0, 9
-local up = Vector3.new(0, 1, 0)
+local flights, flyIn = 0, 9
 for n = 1, 8 do
 	check(#(Sim.TAKES[n] or {}) >= 4, "takes for " .. n .. ": " .. #(Sim.TAKES[n] or {}))
 	for _, take in ipairs(Sim.TAKES[n] or {}) do
@@ -84,33 +84,35 @@ for n = 1, 8 do
 			if not s.ok then continue end
 			if side == 2 then s:Mirror() end
 			settleMax = math.max(settleMax, s.settle)
-			local hits = {}
-			for _, e in ipairs(s.events) do hits[e.i] = hits[e.i] or {} table.insert(hits[e.i], e.t) end
 			for i, d in ipairs(s.dice) do
 				if i < n then lastGap = math.min(lastGap, s.dice[n].rest - d.rest) end
 				-- between two contacts the die flies freely: its velocity changes by gravity only, nothing steers it
-				local px, py, pz, pv = nil, nil, nil, nil
 				for q = 1, #d.rec do
 					local p = d.rec[q]
 					local t = (q - 1) * Sim.DT
 					local hy = 0.5 * (math.abs(p[7]) + math.abs(p[8]) + math.abs(p[9]))
 					sink = math.max(sink, hy - p[2])
-					if t > d.t0 + 0.05 then
-						local hx = 0.5 * (math.abs(p[4]) + math.abs(p[5]) + math.abs(p[6]))
-						local hz = 0.5 * (math.abs(p[10]) + math.abs(p[11]) + math.abs(p[12]))
-						if p[2] - hy < Sim.WALL - 0.1 and d.rec[math.max(1, q - 1)] then wall = math.max(wall, math.abs(p[1]) + hx - s.A, math.abs(p[3]) + hz - s.B) end
-						if q > 3 then
-							local a, b = d.rec[q - 1], d.rec[q - 2]
-							local free = p[2] - hy > 0.12 and a[2] > 0.95 and s.A - math.abs(p[1]) > hx + 0.15 and s.B - math.abs(p[3]) > hz + 0.15
+					if t > d.t0 + 0.03 then
+						-- no corner inside a brick of the rim
+						for c = 0, 7 do
+							local a1, a2, a3 = (c % 2) - 0.5, (c // 2 % 2) - 0.5, (c // 4) - 0.5
+							local y = p[2] + p[7] * a1 + p[8] * a2 + p[9] * a3
+							if y < Sim.WALL then
+								wall = math.max(wall, math.abs(p[1] + p[4] * a1 + p[5] * a2 + p[6] * a3) - s.A, math.abs(p[3] + p[10] * a1 + p[11] * a2 + p[12] * a3) - s.B)
+							end
+						end
+						local function free(k)
+							local g = d.rec[k]
+							if g[2] < 1.2 or s.A - math.abs(g[1]) < 1.2 or s.B - math.abs(g[3]) < 1.2 then return false end
 							for j, o in ipairs(s.dice) do
-								if j ~= i then local r = o.rec[q] if (r[1] - p[1]) ^ 2 + (r[2] - p[2]) ^ 2 + (r[3] - p[3]) ^ 2 < 4 then free = false end end
+								if j ~= i then local r = o.rec[k] if (r[1] - g[1]) ^ 2 + (r[2] - g[2]) ^ 2 + (r[3] - g[3]) ^ 2 < 4.2 then return false end end
 							end
-							if free then
-								local ax = (p[1] - 2 * a[1] + b[1]) / Sim.DT ^ 2
-								local ay = (p[2] - 2 * a[2] + b[2]) / Sim.DT ^ 2 + Sim.G
-								local az = (p[3] - 2 * a[3] + b[3]) / Sim.DT ^ 2
-								jerk = math.max(jerk, math.abs(ax), math.abs(ay), math.abs(az))
-							end
+							return true
+						end
+						if q > 3 and free(q) and free(q - 1) and free(q - 2) then
+							local a, b = d.rec[q - 1], d.rec[q - 2]
+							flights += 1
+							jerk = math.max(jerk, math.abs(p[1] - 2 * a[1] + b[1]) / Sim.DT ^ 2, math.abs((p[2] - 2 * a[2] + b[2]) / Sim.DT ^ 2 + Sim.G), math.abs(p[3] - 2 * a[3] + b[3]) / Sim.DT ^ 2)
 						end
 					end
 					for j = i + 1, n do
@@ -120,8 +122,34 @@ for n = 1, 8 do
 						end
 					end
 				end
+				-- it flies in on the same arc and spin: no jump where the simulation takes over
+				do
+					local x0, y0, z0, r0 = s:Pose(i, d.t0 - Sim.DT)
+					local x1, y1, z1, r1 = s:Pose(i, d.t0 + 1e-9)
+					local x2, y2, z2, r2 = s:Pose(i, d.t0 + Sim.DT * 2)
+					local x3, y3, z3 = s:Pose(i, d.t0 + Sim.DT)
+					local tr1, tr2 = 0, 0
+					for m = 1, 9 do tr1 += r0[m] * r1[m] tr2 += r1[m] * r2[m] end
+					local a1, a2 = math.acos(math.clamp((tr1 - 1) / 2, -1, 1)), math.acos(math.clamp((tr2 - 1) / 2, -1, 1))
+					local v1 = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2 + (z1 - z0) ^ 2)
+					local v2 = math.sqrt((x2 - x3) ^ 2 + (y2 - y3) ^ 2 + (z2 - z3) ^ 2)
+					local alone = true
+					for j, o in ipairs(s.dice) do
+						if j ~= i then
+							for q = -14, 3 do
+								local tq = d.t0 + q * Sim.DT
+								local ox, oy, oz, ro = s:Pose(j, tq)
+								local x, y, z, rr = s:Pose(i, tq)
+								local dd = (ox - x) ^ 2 + (oy - y) ^ 2 + (oz - z) ^ 2
+								if dd < 4 and q >= -1 then alone = false end
+								if dd < 3 and q < 0 and tq > o.t0 - 0.12 and tq > d.t0 - 0.12 then flyIn = math.min(flyIn, boxSep(rr, { x, y, z }, ro, { ox, oy, oz })) end
+							end
+						end
+					end
+					check(not alone or math.abs(v1 - v2) < 0.02 and a2 > a1 * 0.9 - 0.02 and a2 < a1 * 2.2 + 0.02, string.format("fly-in v %.3f %.3f turn %.3f %.3f", v1, v2, a1, a2))
+				end
 				-- no snap at the end: the turn per frame just before the rest is small, and it rests flat
-				local e, f = d.rec[#d.rec], d.rec[#d.rec - 2]
+				local e, f = d.rec[#d.rec], d.rec[#d.rec - 1]
 				local tr = 0
 				for m = 4, 12 do tr += e[m] * f[m] end
 				lastTurn = math.max(lastTurn, math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1))))
@@ -144,11 +172,12 @@ for n = 1, 8 do
 		end
 	end
 end
+check(flyIn > -0.13, "dice overlap while they fly in " .. flyIn)
 check(sink < 0.001, "sinks into the tray " .. sink)
 check(inside > -0.08, "dice inside each other " .. inside)
-check(wall < 0.08, "through the rim " .. wall)
-check(jerk < 2, "velocity jumps in free flight " .. jerk)
+check(wall < 0.1, "through the rim " .. wall)
+check(flights > 100, "too few free samples") check(jerk < 0.01, "velocity jumps in free flight " .. jerk)
 check(lastTurn < 0.6, "snaps at the end " .. lastTurn)
 check(lastGap > 0.05, "the last die is not the last one " .. lastGap)
-print(string.format("#RESULT checks=%d fails=%d takes=%d parts<=%d sink=%.4f inside=%.3f rim=%.3f freeFlightAcc=%.2f lastTurn=%.2f settle<=%.2f lastGap>=%.2f sim<=%.1fms",
-	checks, fails, takes, maxParts, sink, inside, wall, jerk, lastTurn, settleMax, lastGap, runMax * 1000))
+print(string.format("#RESULT checks=%d fails=%d takes=%d parts<=%d sink=%.4f inside=%.3f rim=%.3f freeFlight=%d err=%.4f lastTurn=%.2f settle<=%.2f lastGap>=%.2f flyIn=%.2f sim<=%.1fms",
+	checks, fails, takes, maxParts, sink, inside, wall, flights, jerk, lastTurn, settleMax, lastGap, flyIn, runMax * 1000))

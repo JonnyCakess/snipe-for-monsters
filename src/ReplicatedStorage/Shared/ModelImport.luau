@@ -3,7 +3,8 @@
 --
 -- PACK MODELS (tools/blender/pack_models.py): each MeshPart is named "SFM_<kind>_<name>" (M monster, G gun, D dummy,
 --   E egg) and comes with three tiny marker parts "<name>_MO", "_MF", "_MU" (origin, one unit to the FRONT, one unit
---   UP). They tell exactly how the importer turned the model, so it is set upright facing -Z even if it fell over.
+--   UP), plus "<name>_LO" if the pack was made with FAR=<triangles>: the cheap version shown from far away (same
+--   place, same texture; it becomes the part "Far" of the filed model). The markers tell exactly how the importer turned the model, so it is set upright facing -Z even if it fell over.
 -- SINGLE MODELS: a Model or MeshPart named "S008_Clovergeist", or an import still called "Scene" whose MeshPart has
 --   such a name. Used the way it was imported.
 -- Only names of these exact forms are touched; everything else in the Workspace is left alone.
@@ -11,7 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ModelImport = {}
 local FOLDERS = { M = "MonsterMeshes", G = "GunMeshes", D = "DummyMeshes", E = "EggMeshes" }
-local MARKS = { MO = true, MF = true, MU = true }
+local MARKS = { MO = true, MF = true, MU = true } -- (LO = the optional low-detail copy of a monster, see file())
 
 local function folder(kind: string): Instance
 	local name = FOLDERS[kind]
@@ -34,10 +35,14 @@ function ModelImport.Parse(name: string): (string?, string?, string?)
 	if mark and MARKS[mark] then
 		return kind, base, mark
 	end
+	local lowOf = string.match(rest, "^(.+)_LO$")
+	if lowOf then
+		return kind, lowOf, "LO"
+	end
 	return kind, rest, nil
 end
 
-local function file(kind: string, name: string, body: BasePart)
+local function file(kind: string, name: string, body: BasePart, low: BasePart?)
 	local f = folder(kind)
 	local old = f:FindFirstChild(name)
 	if old then
@@ -48,6 +53,11 @@ local function file(kind: string, name: string, body: BasePart)
 	body.Name = "Body"
 	body.Anchored = true
 	body.Parent = model
+	if low and kind == "M" then
+		low.Name = "Far"
+		low.Anchored = true
+		low.Parent = model
+	end
 	model.Parent = f
 end
 
@@ -102,15 +112,25 @@ function ModelImport.Adopt(roots: { Instance }?): number
 					local right = look:Cross(up)
 					if right.Magnitude > 0.5 then
 						local basis = CFrame.fromMatrix(Vector3.zero, right.Unit, up, -look)
-						body.CFrame = basis:Inverse() * CFrame.new(-o.Position) * body.CFrame
+						local fix = basis:Inverse() * CFrame.new(-o.Position)
+						body.CFrame = fix * body.CFrame
+						if e.LO then
+							e.LO.CFrame = fix * e.LO.CFrame
+						end
 					end
 				end
 			end
 			if body.Parent then
 				husks[body.Parent] = true
 			end
-			file(e.kind, e.name, body)
+			if e.LO and e.LO.Parent then
+				husks[e.LO.Parent] = true
+			end
+			file(e.kind, e.name, body, e.LO)
 			count += 1
+		end
+		if e.LO and (not body or e.kind ~= "M") then
+			e.LO:Destroy()
 		end
 		for m in pairs(MARKS) do
 			if e[m] then

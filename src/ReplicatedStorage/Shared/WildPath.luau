@@ -241,6 +241,24 @@ function WildPath.Row(w): (number, number, number, number)
 	return p.z, p.xEnd, p.row, p.slot
 end
 
+-- Nobody can see a wild while its whole body is behind the wall plane. Returns the server time until which that lasts
+-- and how long it has then been walking (nil = it is out, or partly out, right now). WildRenderer sleeps on it.
+function WildPath.HiddenUntil(w, now: number): (number?, number)
+	local p = params(w)
+	local el = now + p.rowOff
+	local out = p.pause + p.tF -- time into each half period at which the nose reaches the wall plane
+	if el < p.gateEnd then
+		return p.gateEnd + out - p.rowOff, p.tF
+	end
+	local c = el % p.H
+	if c < out then
+		return now + out - c, p.tF
+	elseif c >= out + p.tN then
+		return now + p.H - c + out, p.tF
+	end
+	return nil, p.tF
+end
+
 -- true when a wild at world position pos is past a lane wall plane (inside a tunnel: hidden, not targetable)
 function WildPath.InTunnel(pos: Vector3): boolean
 	return math.abs(pos.X) > Config.LaneHalfAt(pos.Z)

@@ -1,7 +1,7 @@
 -- v16: picks the throws for DiceSim.TAKES. Run through takes.sh. Prints the best takes per dice count + why they won.
 local D = SIM
 local BUDGET = { 0.92, 1.3, 1.5, 1.7, 1.85, 2.0, 2.1, 2.2 } -- the last die lies still by then (s after the first throw)
-local TRIES = { 8000, 10000, 12000, 16000, 24000, 30000, 90000, 200000 }
+local TRIES = { 8000, 10000, 12000, 16000, 24000, 40000, 90000, 160000 }
 local WANT = 8
 local deg = math.deg
 

@@ -12,6 +12,7 @@ local PanelAnimals = require(script.Parent:WaitForChild("PanelAnimals"))
 local PanelIndex = require(script.Parent:WaitForChild("PanelIndex"))
 local PanelQuests = require(script.Parent:WaitForChild("PanelQuests"))
 local PanelRobux = require(script.Parent:WaitForChild("PanelRobux"))
+local PanelOdds = require(script.Parent:WaitForChild("PanelOdds"))
 local PanelAdmin = require(script.Parent:WaitForChild("PanelAdmin"))
 
 local New = Theme.New
@@ -33,6 +34,8 @@ local REG: { [string]: any } = {
 	Index = { title = "Monster Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
 	Quests = { title = "Daily Quests", header = "orange", size = "mid", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
 	Lucky = { title = "Lucky Snipe", header = "purple", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
+	-- exact odds of a paid random item / luck boost (arg "Scaled" | "Rainbow" | "Die2".."Die5" | "Lucky" | "x2Luck"), opened by the shop's ODDS buttons
+	Odds = { title = "Odds", header = "purple", size = "mid", build = PanelOdds.Odds, sig = PanelOdds.OddsSig },
 	Help = { title = "How to Play", header = "blue", size = "help", build = PanelQuests.Help, sig = PanelQuests.HelpSig, noSnap = true },
 	-- v10: admins only (server-checked); the panel refreshes itself, never rebuilt by snapshots
 	Admin = { title = "Admin Panel", header = "purple", size = "admin", build = PanelAdmin.Admin, sig = PanelAdmin.AdminSig, noSnap = true },
@@ -285,6 +288,10 @@ function Panels.Open(name: string, arg: any)
 		api.Action("Seen")
 	end
 	destroyCurrent()
+	if cname == "Quests" then
+		local snap = Store.Get()
+		if snap and type(snap.objective) == "table" and snap.objective.target == "hunter" then api.Action("QuestsSeen") end
+	end
 	cur = newCurrent(cname, arg, true)
 	hidePlayerList(true)
 	Theme.Sound("open")

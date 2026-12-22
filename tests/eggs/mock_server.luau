@@ -22,7 +22,7 @@ task = {
 	delay = function(d, f, ...) local a = table.pack(...); table.insert(waiting, { t = FAKE_T + (d or 0), co = coroutine.create(function() f(table.unpack(a, 1, a.n)) end) }) end,
 	wait = function(d)
 		local co = coroutine.running()
-		table.insert(waiting, { t = FAKE_T + (d or 0.03), co = co })
+		table.insert(waiting, { t = FAKE_T + (d or 0.03), co = co, from = FAKE_T })
 		return coroutine.yield()
 	end,
 }
@@ -34,7 +34,7 @@ function RUN(seconds)
 		if not w or w.t > stop then break end
 		table.remove(waiting, 1)
 		FAKE_T = math.max(FAKE_T, w.t)
-		resume(w.co, 0.03)
+		resume(w.co, if w.from then FAKE_T - w.from else 0.03) -- like Roblox: task.wait returns the time waited
 	end
 	FAKE_T = stop
 end
@@ -151,6 +151,11 @@ local RunService = { IsStudio = function() return IS_STUDIO end, IsServer = func
 local MarketplaceService = { PromptGamePassPurchaseFinished = signal(), UserOwnsGamePassAsync = function() return false end }
 local DataStoreService = { GetDataStore = function() error("no API access (mock)") end }
 PUBLISHED = {}
+POLICY = { restricted = {}, fail = false } -- [userId] = true: ArePaidRandomItemsRestricted
+local PolicyService = { GetPolicyInfoForPlayerAsync = function(_, p)
+	if POLICY.fail then error("policy down") end
+	return { ArePaidRandomItemsRestricted = POLICY.restricted[p.UserId] == true }
+end }
 SUBS = {}
 local MessagingService = {
 	PublishAsync = function(_, topic, data) table.insert(PUBLISHED, { topic = topic, data = data }) end,
@@ -161,7 +166,7 @@ local TextService = { FilterStringAsync = function(_, text, uid, ctx)
 	if FILTER_FAIL then error("filter down") end
 	return { GetNonChatStringForBroadcastAsync = function() return (string.gsub(text, "badword", "#######")) end }
 end }
-local services = { Players = Players, ReplicatedStorage = ReplicatedStorage, RunService = RunService, MarketplaceService = MarketplaceService,
+local services = { Players = Players, PolicyService = PolicyService, ReplicatedStorage = ReplicatedStorage, RunService = RunService, MarketplaceService = MarketplaceService,
 	DataStoreService = DataStoreService, MessagingService = MessagingService, TextService = TextService, ServerScriptService = ServerScriptService }
 game = { JobId = "job-AAAA", PlaceVersion = 7, CreatorType = Enum.CreatorType.User, CreatorId = 1001, PlaceId = 1 }
 function game:GetService(n) return assert(services[n], "service " .. n) end

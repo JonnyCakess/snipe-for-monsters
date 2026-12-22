@@ -352,7 +352,7 @@ end
 -- 5. real gun callers: drop animation, shop preview; clones are independent
 ----------------------------------------------------------------------------
 fakeGun("Tuskhorn", ODD, 2).Parent = GUNFOLDER
-local model, handle, grip = callers.buildDropGun()
+local model, handle, grip = callers.buildDropGun(8)
 check(handle.Name == "Handle" and handle.Anchored and model.PrimaryPart == handle and model:FindFirstChild("GunMesh"), "gun drop")
 check(nearV(grip.Position, MK.VoxelBlaster(8).Grip.Position), "gun drop grip")
 local thumb = callers.gunTemplate(8)

@@ -30,6 +30,38 @@ Every item in the Robux shop is a small studded brick model that turns slowly an
 - Test: `tests/shop3d/run.sh`. Pictures: `research/renders/v15_shop_*.png`, made with `research/renderer/gui/gui_render.py`
   (`--scene scene_shop3d.luau` shows all models on one sheet; `SFM_THUMBS=1` also draws the real monsters).
 
+### Random items and Roblox's rules
+- The server asks Roblox (`PolicyService`) whether a player may buy random items. If not, or while the answer is unknown, the shop hides
+  eggs, dice, Lucky Snipes and x2 Luck for that player. Everything else stays.
+- Every random item has an ODDS button (`UI/PanelOdds`, numbers from `Shared/Odds`). Rules:
+  https://create.roblox.com/docs/production/monetization/paid-random-items
+- Range packs give 13 %, 35 % or 65 % of the way to the next zone (`k`), cash packs a number of seconds of income (`seconds`).
+
+## How fast the game goes (v16)
+Prices of guns, dummies and pens and the ranges of the zones belong together (`Config.Guns`, `Dummies`, `Caps`, `Biomes`).
+Simulated active play time (not measured in Roblox):
+
+| | Sensible player | Weak player | Sensible + 3 passes |
+|---|---|---|---|
+| Zone 5 | 8 min | 58 min | 6 min |
+| Zone 9 | 1.0 h | 5.6 h | 30 min |
+| Zone 12 | 4.4 h | 19 h | 2.2 h |
+| Zone 17 | 20 h | 73 h | 11 h |
+| Zone 18 (last) | 27 h | 135 h | 15 h |
+| Last gun | 44 h | 155 h | 25 h |
+
+- Changing one number moves the others: run `tests/balance/run.sh sim` afterwards (table on screen, `research/balance_v16.csv` and `.png`).
+- Saves from before v16 keep their guns, dummies, pen, monsters and cash. Their range is lifted once so every zone they had stays open.
+
+## The guide line at the top
+After the four tutorial steps the line shows one more step at a time: open the free chest, EQUIP BEST once the pen is full and a better
+monster waits, talk to the Monster Hunter, then the next gun or zone as a goal. A step already done is skipped. A step ignored for 3 minutes
+never comes back; a goal nobody works on for 5 minutes stays away until the next new gun or zone. All of it is saved.
+Texts and times: `Config.Guide`, logic: `Server/Guide.luau`. Controller in the lobby: Y opens Pets with EQUIP BEST selected, X buys at a
+sign, B closes a window.
+
+Tests for all of this: `tests/balance/run.sh`.
+
 ## Exclusive eggs (Monster Egg, Rainbow Egg)
 - A bought (or admin-given) egg goes into the player's inventory. Nothing opens by itself. A red number on the **Pets**
   button shows how many eggs are waiting.
@@ -125,6 +157,33 @@ tag you have handed out (saved tags use the id). In Studio, tags given from the 
 - Wooden signs buy dummy and pen upgrades. The Monster Hunter on the sniping ledge gives daily quests. The Gun Shop sells blasters.
 - Codes (bottom of the Shop): MONSTERS, LUCKY, BOOST.
 
+## Gun drop (stepping onto the yellow strip)
+`Client/GunDrop.luau` plays it in 0.6-1.2 s, all by code (no animation uploads), for R15 and R6 characters, block and
+imported 3D guns: the player looks up and reaches while a shadow grows on the strip, the gun tumbles down into the hand,
+the knees give in under the weight (heavier gun = deeper, sand and studs jump up), the second hand slaps onto the
+barrel and the gun snaps to the shoulder. Guns 1-4 are tossed and flipped, 5-13 spin once round the hand, 14-21 buck
+and roar until the player pulls them level. The same gun again within 25 seconds plays a 0.6 s version. LEAVE throws the
+gun back into the sky. Other players see a short version (off with EFFECTS: OFF). To change it: the pose tables
+`AIM`, `REACH` and `profileFor` in that file (angles in degrees, times in seconds; `AIM` is the pose held while sniping).
+Test: `tests/gundrop/run.sh`. Pictures: `python3 research/renderer/gundrop/strip.py late --gun 18 --mesh`.
+
+## Luck dice (the roll after a hit)
+A studded monster-jaw tray drops in, the dice are thrown over its back rim from the side of the monster, bounce, knock into each
+other and come to rest one after another; the best die of the set comes last. Every die that falls onto its last side knocks its number
+into the brick plate; the last one stops the picture for 3-6 frames and throws the plate off its rack: it turns over and slams down
+with the final luck. One die takes about 1.8 s, eight up to 3.5 s (the old roll: 2.05 and 6.7 s). Tap = the dice lie, the plate is down;
+tap again = on to the egg.
+- `UI/DiceSim.luau`: the physics (small cube solver, same result on every device). The throw is worked out before it is shown, then the
+  SKIN of each die is turned on its body so that the server's number ends up on top. Nothing is swapped, steered or snapped. `TAKES` = the
+  hand-picked throws per dice count. After ANY change to gravity, bounce or tray size run `research/renderer/dice/takes.sh` and paste its lines.
+- `UI/Dice3D.luau`: the dice. Normal = worn ivory toy with a red 1, Golden = cast block with a crown edge, Rainbow = six coloured plates,
+  Void = eight horns and an eye as the 1 (looks at the player), Glitch = three slabs that slip in flight and click back on landing.
+- `UI/DiceTray.luau`: tray, camera, sounds, plate. `STEP` = what each luck step looks like: below 50 ivory and quick, 50+ yellow, 1,000+
+  red with loose bricks flying, 10,000+ black and gold with a double turn. Green tab = Lucky Snipe x3, blue tab = x2 Luck.
+- `UI/Dice.luau`: clock, skip, clean-up, then the egg text. Effects LITE: fewer parts, no loose bricks. OFF: also no camera kick.
+- Tests: `cd research/renderer/dice && python3 test_run.py && python3 test_play.py`. Pictures: `python3 run.py strip NAME '{...}'` (see run.py)
+  -> `research/renders/v16_dice_*.png`.
+
 ## Sounds
 All audio lives in `StarterPlayer/StarterPlayerScripts/Client/Audio.luau` (the `SOUNDS` bank, mix, ambience, music).
 `Effects.Sound / Loop / Ambient / SetMuted` still work and simply call Audio. Built-in sounds use only Roblox's
@@ -145,7 +204,8 @@ Sound names:
 - UI: `click`, `hover`, `open`, `close`, `tab`, `err`, `buy`, `robux`, `equip`, `sell`, `claim`, `upgrade`, `toast`,
   `announce`, `unlock`, `quest`, `lucky_on`, `lucky_off`, `tutorial`, `bubble`, `bubble_claim`
 - Sniping: `shoot`, `hit`, `miss`, `too_far`, `too_slow`, `scope_in`, `scope_out`, `travel` (loop while the scope glides),
-  `strip_on`, `strip_off`, `teleport`, `drop_whoosh`, `drop_catch`, `bullet_whoosh` (loop), `bullet_impact`
+  `strip_on`, `strip_off`, `teleport`, `drop_whoosh`, `drop_whistle` (loop), `drop_catch`, `drop_stomp`, `drop_toss`, `drop_spin`,
+  `drop_roar`, `drop_slap`, `drop_ready`, `drop_throw` (the gun falling into your hand), `bullet_whoosh` (loop), `bullet_impact`
 - Training: `train`, `pop`
 - Catch: `vortex` (loop), `vortex_hit`, `luck_tick`, `dice_roll`, `dice_land`, `dice_gold`, `dice_rainbow`,
   `dice_toss`, `dice_bounce`, `dice_void`, `dice_glitch`, `luck_result`, `egg_crack`, `egg_hatch`, `reveal`,
@@ -319,6 +379,30 @@ How the game uses them (`src/ReplicatedStorage/Shared/GearMeshes.luau`): a gun i
 its bottom sits where the bottom of the old grip was, and the shot starts at the front end, 60 % of the way up. A
 dummy is made as tall as its block version and stands on the ground. If it would be more than 1.25x as wide as the
 block version, it is made smaller. Lights and particles of the block version stay.
+
+## Performance (v16)
+What the game does to stay smooth with 3D models (tests: `tests/perf/run.sh`, about 4 minutes):
+- **Wild monsters** (`WildRenderer`): near ones move every frame, far ones as soon as they would be one pixel off, those off screen are
+  hardly touched, those deep in a tunnel sleep. Whatever the crosshair could touch is exact in every frame, so shots hit as before.
+  Models further down the lane are built early and hidden, up to 6 biomes past the player's last one.
+- **Pen monsters** (`Client/PenLod`): six full pens are 108 monsters. Far ones lose particles, lights and shadows, and use the low-triangle
+  version if the pack has one. Standing pets send fewer updates to the players.
+- **Pictures** (`UI/Thumbs`): Index, bag and hotbar pictures are filled in when they scroll into view, then stand still.
+- `Shared/VoxelSizes.luau` stores the block monsters' sizes. After changing a block monster run `tests/perf/run.sh --dims`.
+
+**Low-triangle versions** need a new pack. Settings of `tools/blender/pack_models.py` (try them with `OUT=/tmp/test` first):
+```
+TEX=512 BOSSTEX=1024 MAXT=6000 FAR=2000 python3 tools/blender/pack_models.py monsters
+```
+`FAR` adds a copy of each monster with that many triangles, `MAXT` limits the full ones, `TEX` / `BOSSTEX` are the texture sizes. Then import
+the pack as usual. Packs without `FAR` still work, they just always show the full monster up close.
+
+**Budgets**: normal monster 5,000 triangles (6,000 at most), boss 6,000 (8,000 at most), far version 1,500-2,000, gun 4,000, dummy 5,000. One
+texture and one material each: 512 px, bosses 1024. Whole view on a phone: under 500,000 triangles and 500 draw calls, under 1.3 GB memory.
+
+**Readout for admins**: admin menu > SERVER > **PERFORMANCE READOUT**. A small box on your own screen shows FPS, the slowest frame, script time,
+monsters on screen, triangles, draw calls and memory ("-" = the game can't read that number). Press it again to remove it. Good places for a
+screenshot: the lobby with full pens, the scope at zoom 0 and at full zoom, the Index just after opening it.
 
 ## Editing the code
 All scripts live in `src/` (Rojo layout, `default.project.json`). Rebuild the place with `python3 pack.py`.
