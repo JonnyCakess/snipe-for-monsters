@@ -65,21 +65,26 @@ function Widgets.Button(opts: { [string]: any }): Button
 	})
 	Theme.Corner(btn, radius)
 	Theme.Stroke(btn, 3, Theme.Ink, true)
+	-- v13: glossy 3-stop body (light top, crisp mid break, deep bottom) + soft top gloss + darker bottom lip
 	local grad = Theme.Gradient(btn, pair[1], pair[2], 90)
+	grad.Color = Theme.GlossSeq(pair[1], pair[2])
 
-	-- glossy top highlight
 	local gloss = New("Frame", {
 		Name = "Gloss",
 		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.78,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 4),
-		Size = UDim2.new(1, -14, 0.36, 0),
+		Position = UDim2.new(0.5, 0, 0, 3),
+		Size = UDim2.new(1, -10, 0.42, 0),
 		ZIndex = z + 1,
 		Parent = btn,
 	})
 	Theme.Corner(gloss, if opts.Round then UDim.new(1, 0) else UDim.new(0, math.max(4, (opts.Radius or 14) - 4)))
+	local gg = Instance.new("UIGradient")
+	gg.Rotation = 90
+	gg.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.42), NumberSequenceKeypoint.new(1, 0.86) })
+	gg.Parent = gloss
+	pcall(function() (gloss :: any).Interactable = false end)
 
 	local label = Theme.Text({
 		Name = "Label",
@@ -93,10 +98,17 @@ function Widgets.Button(opts: { [string]: any }): Button
 		Parent = btn,
 	})
 
+	-- v13 juice (LIVING_WORLD WP4): hover 1.05 (0.12 s Quad Out), press 0.94 (0.06 s), release Back Out 0.18 s;
+	-- the face also sinks onto its shadow while held
 	local hovering, pressed = false, false
-	local function rest()
-		local target = if hovering then 1.06 else 1
-		Theme.Tween(scale, 0.25, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local function rest(back: boolean?)
+		local target = if hovering then 1.05 else 1
+		if back then
+			Theme.Tween(scale, 0.18, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		else
+			Theme.Tween(scale, 0.12, { Scale = target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		end
+		Theme.Tween(btn, 0.1, { Position = UDim2.fromOffset(0, 0) })
 	end
 	btn.MouseEnter:Connect(function()
 		if not hoverAllowed() then return end
@@ -104,26 +116,28 @@ function Widgets.Button(opts: { [string]: any }): Button
 			Theme.Sound("hover") -- very quiet, throttled
 		end
 		hovering = true
-		if not pressed then rest() end
+		if not pressed then rest(false) end
 	end)
 	btn.MouseLeave:Connect(function()
 		hovering = false
+		local was = pressed
 		pressed = false
-		rest()
+		rest(was)
 	end)
 	btn.MouseButton1Down:Connect(function()
 		pressed = true
-		Theme.Tween(scale, 0.06, { Scale = 0.88 })
+		Theme.Tween(scale, 0.06, { Scale = 0.94 })
+		Theme.Tween(btn, 0.06, { Position = UDim2.fromOffset(0, 3) })
 	end)
 	btn.MouseButton1Up:Connect(function()
 		pressed = false
-		rest()
+		rest(true)
 	end)
 	btn.Activated:Connect(function()
 		if pressed then
 			pressed = false
 		end
-		rest()
+		rest(true)
 		if opts.Sound ~= false then
 			Theme.Sound(opts.Sound or "click")
 		end
@@ -135,7 +149,7 @@ function Widgets.Button(opts: { [string]: any }): Button
 	local obj = { Holder = holder, Btn = btn, Label = label } :: any
 	function obj:SetColor(name: string)
 		local p = Theme.Pair(name)
-		grad.Color = ColorSequence.new(p[1], p[2])
+		grad.Color = Theme.GlossSeq(p[1], p[2])
 		shadow.BackgroundColor3 = Theme.Darker(p[2], 0.55)
 		shadowStroke.Color = Theme.Ink
 	end

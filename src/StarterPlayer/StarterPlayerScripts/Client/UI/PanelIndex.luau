@@ -83,8 +83,12 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 		local cardH = math.floor(rightH * 0.5)
 		local selCard = Kit.Card(right, UDim2.new(1, 0, 0, cardH), nil, Z, { Top = hex("4a4f5c"), Bottom = hex("2c2f37") })
 		local th = math.min(rw - 16, cardH - 52)
+		local selTop, selBot = hex("8fd8ff"), hex("3a8fd6")
+		if caught then selTop, selBot = Theme.CardTint(Kit.RarityColor(r), 0.55) end
 		local thumbBox = Kit.Box(selCard, UDim2.fromOffset(th, th), UDim2.new(0.5, 0, 0, 8), Z + 1, { Anchor = Vector2.new(0.5, 0), Radius = 10,
-			Stroke = 2.5, Top = hex("8fd8ff"), Bottom = hex("3a8fd6") })
+			Stroke = 2.5, Top = selTop, Bottom = selBot })
+		Kit.Rays(thumbBox, Z + 1, 8, 0.8)
+		Theme.Gloss(thumbBox, Z + 1, UDim.new(0, 10), 0.4, 0.6)
 		if sp and (caught or unlocked >= b) then
 			Thumbs.Make({ Parent = thumbBox, s = s, m = 1, silhouette = not caught, spin = caught, Size = UDim2.fromScale(1, 1), ZIndex = Z + 2 })
 		else
@@ -106,7 +110,7 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 		Theme.Text({ Text = tostring(Config.Biomes[b] and Config.Biomes[b].name or "Biome") .. " Reward", Size = UDim2.new(1, -12, 0, 18),
 			Position = UDim2.new(0.5, 0, 0.5, -16), AnchorPoint = Vector2.new(0.5, 1), Max = 15, Stroke = 2, ZIndex = Z + 2, Parent = rew })
 		local hl = Kit.HList(rew, UDim2.new(0, 0, 0.5, -12), UDim2.new(1, 0, 0, 28), 4, Z + 2, "Center")
-		local rt = Theme.Text({ Text = Kit.IndexBonusText(b), Size = UDim2.fromOffset(0, 26), Max = 22, Stroke = 2.5, Color = hex("ff6a5a"),
+		local rt = Theme.Text({ Text = Kit.IndexBonusText(b), Size = UDim2.fromOffset(0, 26), Max = 22, Stroke = 2.5, Color = Theme.CashGreen,
 			LayoutOrder = 1, ZIndex = Z + 2, Parent = hl })
 		rt.TextScaled = false
 		rt.TextSize = 20
@@ -114,7 +118,7 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 		Widgets.Icon("coin", hl, UDim2.fromOffset(24, 22), nil, nil, Z + 2).LayoutOrder = 2
 		Theme.Text({ Text = n .. "/" .. total .. " found", Size = UDim2.new(1, -12, 0, 16), Position = UDim2.new(0.5, 0, 0.5, 22),
 			AnchorPoint = Vector2.new(0.5, 0), Max = 14, Stroke = 2, Color = Kit.Dark, ZIndex = Z + 2, Parent = rew })
-		Kit.Button({ Parent = right, Name = "Claim", Color = if done then "green" else "grey", Text = if done then "CLAIMED" else "LOCKED", Max = 24,
+		Kit.Button({ Parent = right, Name = "Claim", Color = if done then "buy" else "grey", Text = if done then "CLAIMED" else "LOCKED", Max = 24,
 			Size = UDim2.new(1, -4, 0, 42), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Radius = 10, ZIndex = Z + 1,
 			OnClick = function()
 				if done then
@@ -182,12 +186,16 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 				LayoutOrder = slot, ZIndex = Z + 1, Parent = grid })
 			Theme.Corner(t, 8)
 			Theme.Stroke(t, 2.5, Kit.Ink, true)
+			-- v13: caught = toned-down rarity tint (the colour is earned), open-but-missing = calm slate with a silhouette,
+			-- locked = dark. The selected tile gets a white rim (renderRight).
 			if caught then
-				Theme.Gradient(t, Theme.Lighter(rc, 0.25), Theme.Darker(rc, 0.65), 90)
+				local tt, tb = Theme.CardTint(rc, 0.55)
+				Theme.Gradient(t, tt, tb, 90)
+				Theme.Gloss(t, Z + 1, UDim.new(0, 8), 0.42, 0.62)
 			elseif open then
-				Theme.Gradient(t, hex("5fd6c4"), hex("23908a"), 90)
+				Theme.Gradient(t, hex("55607e"), hex("2f3550"), 90)
 			else
-				Theme.Gradient(t, hex("4a4f5c"), hex("2c2f37"), 90)
+				Theme.Gradient(t, hex("2e3244"), hex("1c1f2c"), 90)
 			end
 			tiles[s] = t
 			if sp and (caught or open) then
@@ -198,7 +206,8 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 				AnchorPoint = Vector2.new(0.5, 0), Max = 11, Stroke = 1.5, ZIndex = Z + 3, Parent = t })
 			local rl = Theme.Text({ Text = tostring(Kit.Rarity(r).name or ""), Size = UDim2.new(1, -4, 0, 11), Position = UDim2.new(0.5, 0, 1, -2),
 				AnchorPoint = Vector2.new(0.5, 1), Max = 10, Stroke = 1.5, ZIndex = Z + 3, Parent = t })
-			if caught then Kit.RarityLabel(rl, r) else rl.TextColor3 = hex("d9fff6") end
+			local rdef = Kit.Rarity(r)
+			if caught and (rdef.rainbow or rdef.color2) then Kit.RarityLabel(rl, r) else rl.TextColor3 = if caught then Color3.new(1, 1, 1) else hex("c9d2ea") end
 			t.Activated:Connect(function()
 				if state.sel ~= s then
 					state.sel = s
@@ -207,8 +216,11 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 				end
 			end)
 		end
-		Kit.DarkPill(row, n .. "/" .. total, UDim2.new(1, -(bw + 10), 0, 20), UDim2.new(0, bw + 10, 1, 0), Z, { Anchor = Vector2.new(0, 1), Max = 14,
-			Top = hex("2a2d35"), Bottom = hex("1a1c22"), Stroke = 2 })
+		-- v13: per-biome completion bar (gold when complete = reward earned)
+		local bar, fill = Kit.Bar(row, UDim2.new(0, bw + 10, 1, -20), UDim2.new(1, -(bw + 10), 0, 20), if total > 0 then n / total else 0,
+			n .. "/" .. total, if total > 0 and n >= total then "gold" else "slate", Z)
+		local _ = bar
+		local _f = fill
 	end
 
 	renderRight()

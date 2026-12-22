@@ -73,6 +73,11 @@ end
 
 function UI.Toast(text: string, color: Color3?)
 	if not toastHolder then return end
+	-- v13: styled + stacked by Popups.Toast (role chip, slide-in, max 3); the code below is the fallback
+	if type(Popups.Toast) == "function" then
+		local ok = pcall(Popups.Toast, toastHolder, text, color, ctx.W)
+		if ok then return end
+	end
 	toastOrder += 1
 	local w = math.min((ctx.W or 1000) - 40, 480)
 	local f = New("Frame", {

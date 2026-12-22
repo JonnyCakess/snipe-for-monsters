@@ -25,7 +25,7 @@ local function keyLabel(prompt: ProximityPrompt, inputType: Enum.ProximityPrompt
 		return "TAP"
 	end
 	local k = prompt.KeyboardKeyCode
-	return if k == Enum.KeyCode.Unknown then "?" else k.Name
+	return if k.Value == 0 then "?" else k.Name
 end
 
 local function corner(p: Instance, r: number)

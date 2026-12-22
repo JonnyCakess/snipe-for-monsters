@@ -2,6 +2,7 @@
 -- The Robux "Shop" lives in PanelRobux.luau (M.Shop/M.ShopSig are forwarded there for compatibility).
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Art = require(script.Parent:WaitForChild("ShopArt"))
 
 local Config = Kit.Config
 local Store = Kit.Store
@@ -158,6 +159,9 @@ function M.Guns(content: Frame, snap: any, c: any, api: any)
 	local cardW = math.floor(math.clamp((cw - 12 - 2 * 12) / 3, 170, 250))
 	if cw < 520 then cardW = math.floor(math.clamp((cw - 12 - 12) / 2, 150, 240)) end
 
+	-- v13: premium cards (ShopArt.CardShell: shadow, rim light, slowly turning sunburst, gloss) on a toned-down rarity
+	-- tint so the action button is the brightest block: green = buy, red = can't afford, white = equip, blue = equipped.
+	local anim = Art.Animator(scroll)
 	for i, g in ipairs(Config.Guns) do
 		local cost = tonumber(g.cost) or 0
 		local owned = owns(snap, i)
@@ -167,27 +171,39 @@ function M.Guns(content: Frame, snap: any, c: any, api: any)
 		local rcol = Kit.RarityColor(r)
 		if r == 7 then rcol = Color3.fromHex("3a3a44") end -- Secret (black) card would be unreadable
 		local equipped = i == gun
-		local card = Kit.Card(scroll, UDim2.fromOffset(cardW, cardH), nil, Z, {
-			Name = "Gun" .. i, Order = i, Radius = 10, Stroke = if equipped then 4 else 3.5,
-			StrokeColor = if equipped then Color3.new(1, 1, 1) else Kit.Ink,
-			Top = Theme.Lighter(rcol, 0.22), Bottom = Theme.Darker(rcol, 0.62),
-		})
+		local top, bottom = Theme.CardTint(rcol, 0.5)
+		local slot = New("Frame", { Name = "Gun" .. i, BackgroundTransparency = 1, Size = UDim2.fromOffset(cardW, cardH), LayoutOrder = i, ZIndex = Z, Parent = scroll })
+		local body = Art.CardShell(slot, UDim2.new(1, 0, 1, -6), UDim2.fromOffset(0, 2), Z, { Top = top, Bottom = bottom, Anim = anim,
+			Phase = i * 23, RayAlpha = 0.8, RayCY = 0.42, Radius = 12, Stroke = if equipped then 4 else 3.5,
+			StrokeColor = if equipped then Color3.new(1, 1, 1) else Kit.Ink })
+		local card = body
 		if equipped then
 			-- dark outer ring around the white highlight
-			local ring = Kit.Box(card, UDim2.new(1, 8, 1, 8), UDim2.fromOffset(-4, -4), Z - 1, { Radius = 13, Transparency = 1 })
+			local ring = Kit.Box(slot, UDim2.new(1, 8, 1, 2), UDim2.fromOffset(-4, -2), Z, { Radius = 15, Transparency = 1 })
 			Theme.Stroke(ring, 3, Kit.Ink, true)
 		end
-		Theme.Text({ Name = "Name", Text = tostring(g.name or "?"), Size = UDim2.new(1, -14, 0, 32), Position = UDim2.new(0.5, 0, 0, 10),
-			AnchorPoint = Vector2.new(0.5, 0), Max = 28, Stroke = 3.5, ZIndex = Z + 3, Parent = card })
-		Theme.Text({ Name = "Rarity", Text = tostring(rar.name or "?"), Size = UDim2.new(1, -14, 0, 18), Position = UDim2.new(0.5, 0, 0, 40),
-			AnchorPoint = Vector2.new(0.5, 0), Max = 16, Stroke = 2.5, ZIndex = Z + 3, Parent = card })
+		-- rarity colour band along the top (rarity colour language, kept thin so it never competes with the CTA)
+		local band = Kit.Box(card, UDim2.new(1, -16, 0, 5), UDim2.new(0.5, 0, 0, 5), Z + 3, { Name = "RarityBand", Anchor = Vector2.new(0.5, 0),
+			Radius = UDim.new(1, 0), Color = rcol })
+		if rar.rainbow or rar.color2 then
+			band.BackgroundColor3 = Color3.new(1, 1, 1)
+			New("UIGradient", { Color = if rar.rainbow then Theme.RainbowSeq() else ColorSequence.new(rar.color, rar.color2), Parent = band })
+		end
+		Theme.Text({ Name = "Name", Text = tostring(g.name or "?"), Size = UDim2.new(1, -14, 0, 32), Position = UDim2.new(0.5, 0, 0, 12),
+			AnchorPoint = Vector2.new(0.5, 0), Max = 28, Stroke = 3.5, ZIndex = Z + 4, Parent = card })
+		local rl = Theme.Text({ Name = "Rarity", Text = tostring(rar.name or "?"), Size = UDim2.new(1, -14, 0, 18), Position = UDim2.new(0.5, 0, 0, 42),
+			AnchorPoint = Vector2.new(0.5, 0), Max = 16, Stroke = 2.5, ZIndex = Z + 4, Parent = card })
+		if rar.rainbow or rar.color2 then pcall(Kit.RarityLabel, rl, r) end -- plain white on the light card, gradient only for Cosmic+
 		local gcol = if typeof(g.color) == "Color3" then g.color else rcol
-		local top, bottomUsed = 62, 50 + 12 + 38 + 8
-		local viewH = cardH - top - bottomUsed
-		gunView(card, i, gcol, UDim2.fromOffset(cardW + 10, math.max(60, viewH)), UDim2.new(0.5, 0, 0, top + viewH / 2), Z + 2)
-		-- dice pill (darker shade of the card)
+		local topY, bottomUsed = 62, 50 + 12 + 38 + 8
+		local viewH = cardH - 6 - topY - bottomUsed
+		gunView(card, i, gcol, UDim2.fromOffset(cardW + 10, math.max(60, viewH)), UDim2.new(0.5, 0, 0, topY + viewH / 2), Z + 3)
+		if owned and not equipped then
+			Art.Chip(card, "OWNED", UDim2.fromOffset(64, 20), UDim2.new(1, -8, 0, topY + 2), Z + 5, { Anchor = Vector2.new(1, 0), Max = 12 })
+		end
+		-- dice pill (dark glass)
 		local pill = Kit.Box(card, UDim2.new(1, -18, 0, 34), UDim2.new(0.5, 0, 1, -(50 + 12 + 6)), Z + 3, { Name = "DicePill", Anchor = Vector2.new(0.5, 1),
-			Radius = 10, Stroke = 2.5, Color = Theme.Darker(rcol, 0.38), Transparency = 0.1 })
+			Radius = 10, Stroke = 2.5, Top = Color3.fromHex("2a2f44"), Bottom = Color3.fromHex("161927"), Transparency = 0.08 })
 		local dl = Kit.HList(pill, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 3, Z + 4, "Center")
 		local dice = Kit.GunDice(i)
 		local slots = math.max(1, #dice + (if Kit.GunScope(i) then 1 else 0))
@@ -201,16 +217,20 @@ function M.Guns(content: Frame, snap: any, c: any, api: any)
 		-- wide button: EQUIPPED blue / EQUIP white / price green (affordable) or red
 		local text, color, fn
 		if equipped then
-			text, color, fn = "EQUIPPED", "blue", nil
+			text, color, fn = "EQUIPPED", "info", nil
 		elseif owned then
 			text, color, fn = "EQUIP", "white", function() api.Action("EquipGun", i) end
 		elseif can then
-			text, color, fn = if cost <= 0 then "FREE" else Kit.Money(cost), "green", function() api.Action("BuyGun", i) end
+			text, color, fn = if cost <= 0 then "FREE" else Kit.Money(cost), "buy", function() api.Action("BuyGun", i) end
 		else
-			text, color, fn = Kit.Money(cost), "red", function() api.Toast("Not enough cash!", Theme.FailRed) end
+			text, color, fn = Kit.Money(cost), "cant", function() api.Toast("Not enough cash!", Theme.FailRed) end
 		end
-		Kit.Button({ Parent = card, Name = "Action", Color = color, Text = text, Max = 24, Size = UDim2.new(1, -18, 0, 44), Radius = 10,
+		local b = Kit.Button({ Parent = card, Name = "Action", Color = color, Text = text, Max = 24, Size = UDim2.new(1, -18, 0, 44), Radius = 10,
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), ZIndex = Z + 5, OnClick = fn })
+		if color == "buy" then
+			-- the one CTA on the card: sweeping shine
+			Art.Shine(b.Btn, UDim.new(0, 10), Z + 6, anim, { Alpha = 0.55, Period = 3.2, Sweep = 0.8, Phase = i * 0.4 })
+		end
 	end
 	if c.firstBuild then
 		local target = math.max(0, (gun - 2) * (cardW + 12))

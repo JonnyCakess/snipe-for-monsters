@@ -106,21 +106,28 @@ local function pressFx(btn: GuiButton, scaleObj: Instance)
 	btn.MouseLeave:Connect(up)
 end
 
--- SFA left-side square: dark rounded backing, thin green rim, big icon, mixed-case caption under the icon
-local function squareButton(parent, name, caption, glyph, size, onClick)
+-- SFA left-side square: dark rounded backing, rim, big icon, mixed-case caption under the icon.
+-- v13: navy glass tile (calm chrome) with a soft accent rim in the icon's colour, top gloss, drop shadow and the shared
+-- hover 1.05 / press 0.94 juice (Theme.Press). accent = rim colour (default the SFA green).
+local function squareButton(parent, name, caption, glyph, size, onClick, accent: Color3?)
 	local holder = New("Frame", { Name = name, BackgroundColor3 = Theme.Ink, BorderSizePixel = 0, Size = UDim2.fromOffset(size, size),
 		ZIndex = 2, Parent = parent })
 	Theme.Corner(holder, 14)
+	local sh = Theme.Shadow(holder, UDim2.new(1, 0, 1, 0), UDim2.new(), nil, 1, UDim.new(0, 14), 0.55, 4)
+	sh.Name = "Shadow"
 	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), ZIndex = 3, Parent = holder })
 	Theme.Corner(btn, 11)
-	Theme.Stroke(btn, 2.5, Color3.fromHex("43d65a"), true)
-	Theme.Gradient(btn, Color3.fromHex("2f4a3a"), Color3.fromHex("16201c"), 90)
+	local ac = accent or Color3.fromHex("43d65a")
+	local rim = Theme.Stroke(btn, 2.5, ac:Lerp(Color3.new(1, 1, 1), 0.15), true)
+	rim.Transparency = 0.1
+	Theme.Gradient(btn, Color3.fromHex("343c5c"):Lerp(ac, 0.12), Color3.fromHex("141826"), 90)
+	Theme.Gloss(btn, 3, UDim.new(0, 11), 0.42, 0.72)
 	local isz = math.floor(size * 0.74)
 	Widgets.Icon(glyph, btn, UDim2.fromOffset(isz, math.floor(isz * 40 / 44)), UDim2.new(0.5, 0, 0, math.floor(size * 0.0)), Vector2.new(0.5, 0), 4)
 	Theme.Text({ Name = "Caption", Text = caption, Size = UDim2.new(1, 6, 0, math.floor(size * 0.32)), Position = UDim2.new(0.5, 0, 1, 1),
 		AnchorPoint = Vector2.new(0.5, 1), Max = 24, Stroke = 3, ZIndex = 8, Parent = btn })
-	pressFx(btn, holder)
+	Theme.Press(btn, holder)
 	btn.Activated:Connect(function()
 		Theme.Sound("click")
 		task.spawn(onClick)
@@ -128,14 +135,50 @@ local function squareButton(parent, name, caption, glyph, size, onClick)
 	return holder
 end
 
+-- v13: dark glass pill behind a HUD readout (range / cash / weather). Grows to the text in fitPill().
+local function glassPill(parent: Instance, name: string, z: number): Frame
+	local f = New("Frame", { Name = name, BackgroundColor3 = Color3.fromHex("0e1120"), BackgroundTransparency = 0.38, BorderSizePixel = 0,
+		ZIndex = z, Parent = parent })
+	Theme.Corner(f, UDim.new(1, 0))
+	local st = Theme.Stroke(f, 1.5, Color3.new(1, 1, 1), true)
+	st.Transparency = 0.82
+	noInput(f)
+	return f
+end
+
 ----------------------------------------------------------------------------
 -- builders
 ----------------------------------------------------------------------------
 -- BASE: tutorial objective (big white caps, thick dark stroke)
 local function buildObjective(hud)
+	-- v13: dark glass pill behind the objective (readable over bright sky) with a red target glyph; the pill follows the
+	-- label's visibility and is sized to the text. The text gets a white -> warm cream gradient (the lobby's "look here").
+	local pill = glassPill(hud, "ObjectivePill", 2)
+	pill.AnchorPoint = Vector2.new(0.5, 0.5)
+	pill.Visible = false
+	pill.BackgroundTransparency = 0.3
+	E.objPill = pill
+	E.objPillScale = Theme.ScaleOf(pill)
+	local ic = Widgets.Icon("crosshair", pill, UDim2.fromOffset(30, 27), UDim2.new(0, 10, 0.5, 0), Vector2.new(0, 0.5), 3)
+	ic.Name = "Target"
 	E.objective = Theme.Text({ Name = "Objective", Text = "", Size = UDim2.fromOffset(640, 40), AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 56), Max = 36, Stroke = 4, ZIndex = 3, Visible = false, Parent = hud })
+	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHex("fff0c2")), Parent = E.objective })
 	noInput(E.objective)
+	E.objective:GetPropertyChangedSignal("Visible"):Connect(function()
+		pill.Visible = E.objective.Visible and E.objective.Text ~= ""
+	end)
+end
+
+-- size / place the objective pill around the current text (called on text change and on layout)
+local function fitObjectivePill()
+	local l, pill = E.objective, E.objPill
+	if not l or not pill then return end
+	local ts = math.min(36, l.Size.Y.Offset)
+	local tw = math.min(l.Size.X.Offset, Theme.TextWidth(l.Text, ts))
+	pill.Size = UDim2.fromOffset(tw + 92, ts + 12)
+	pill.Position = UDim2.new(0.5, -4, 0, l.Position.Y.Offset + l.Size.Y.Offset / 2)
+	pill.Visible = l.Visible and l.Text ~= ""
 end
 
 -- TRAIN: RANGE / NEXT / bar
@@ -312,6 +355,17 @@ local function buildLucky(hud)
 	E.luckyRing = Widgets.Icon("ring", inner, UDim2.fromOffset(16, 15), nil, nil, 4)
 	E.luckyRing.LayoutOrder = 1
 	E.luckyCount = autoText({ Name = "Count", Text = "0", TextSize = 16, Height = 20, Stroke = 1.5, ZIndex = 5, LayoutOrder = 2, Parent = inner })
+	-- v13: thin progress line under the counter (catches toward the next free Lucky Snipe); gold glow ring when ready
+	local track = New("Frame", { Name = "Progress", BackgroundColor3 = Color3.fromHex("0b0c12"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -1), Size = UDim2.new(1, -16, 0, 3), ZIndex = 5, Parent = pill })
+	Theme.Corner(track, UDim.new(1, 0))
+	local pf = New("Frame", { Name = "Fill", BackgroundColor3 = Theme.Role.Premium, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1), ZIndex = 6, Parent = track })
+	Theme.Corner(pf, UDim.new(1, 0))
+	E.luckyProg = pf
+	E.luckyProgTrack = track
+	local glow = Theme.Stroke(pill, 2, Theme.Role.Premium, true)
+	glow.Transparency = 1
+	E.luckyGlow = glow
 
 	Widgets.Button({ Parent = card, Name = "Details", Color = "index", Text = "DETAILS", Max = 15, Radius = 9,
 		Size = UDim2.fromOffset(92, 26), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(122, 78), ZIndex = 3,
@@ -324,9 +378,9 @@ local function buildSides(hud)
 		Size = UDim2.fromOffset(74, 156), ZIndex = 2, Parent = hud })
 	E.left = left
 	E.leftScale = Theme.ScaleOf(left)
-	local shop = squareButton(left, "Shop", "Shop", "basketred", 74, function() ctx.OpenPanel("Shop") end)
+	local shop = squareButton(left, "Shop", "Shop", "basketred", 74, function() ctx.OpenPanel("Shop") end, Color3.fromHex("ff6b6b"))
 	shop.Position = UDim2.fromOffset(0, 0)
-	local idx = squareButton(left, "Index", "Index", "bookblue", 74, function() ctx.OpenPanel("Index") end)
+	local idx = squareButton(left, "Index", "Index", "bookblue", 74, function() ctx.OpenPanel("Index") end, Color3.fromHex("4fb2ff"))
 	idx.Position = UDim2.fromOffset(0, 82)
 
 	-- right: My Animals (gold square, blue paw). Quests are opened at the Bounty Hunter in the world.
@@ -334,10 +388,9 @@ local function buildSides(hud)
 		Size = UDim2.fromOffset(60, 60), ZIndex = 2, Parent = hud })
 	E.right = right
 	E.rightScale = Theme.ScaleOf(right)
-	local ani = Widgets.Button({ Parent = right, Name = "Animals", Color = "gold", Text = "", Size = UDim2.fromOffset(60, 60), Radius = 12,
-		ZIndex = 2, OnClick = function() ctx.OpenPanel("Animals") end })
-	ani.Label.Visible = false
-	Widgets.Icon("pawblue", ani.Btn, UDim2.fromOffset(40, 36), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 5)
+	-- v13: same navy glass tile as Shop / Index (gold is reserved for luck / premium), blue paw, "Pets" caption
+	local ani = squareButton(right, "Animals", "Pets", "pawblue", 60, function() ctx.OpenPanel("Animals") end, Color3.fromHex("4fb2ff"))
+	ani.Position = UDim2.fromOffset(0, 0)
 end
 
 -- bottom left: red crosshair + red range (x2) + grey gear / green money stack + cash (x2)
@@ -352,6 +405,11 @@ local function buildBottomLeft(hud)
 			Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = r })
 		return r
 	end
+	-- v13: glass pills behind both readouts (sized in fitBottomLeft)
+	E.blRangeBack = glassPill(bl, "RangeBack", 1)
+	E.blRangeBack.Position = UDim2.fromOffset(-4, -1)
+	E.blCashBack = glassPill(bl, "CashBack", 1)
+	E.blCashBack.Position = UDim2.fromOffset(-4, 33)
 	local r1 = row("RangeRow", 0)
 	E.blRangeRow = r1
 	local ic = Widgets.Icon("crosshair", r1, UDim2.fromOffset(30, 27), nil, nil, 3)
@@ -371,16 +429,182 @@ local function buildBottomLeft(hud)
 	mi.LayoutOrder = 1
 	E.blCash = autoText({ Name = "Cash", Text = "0", TextSize = 24, Height = 30, Stroke = 3, Color = Theme.HudCash, ZIndex = 3, LayoutOrder = 2, Parent = r2 })
 	E.blRangeScale = Theme.ScaleOf(r1)
+	E.blCashRow = r2
+	E.blCashScale = Theme.ScaleOf(r2)
+	E.blMoneyIcon = mi
+end
+
+local function fitBottomLeft()
+	if not E.blRangeBack then return end
+	local rw = 30 + 5 + Theme.TextWidth(E.blRange.Text, 24) + 5 + 24 + 12
+	local cw = 32 + 5 + Theme.TextWidth(E.blCash.Text, 24) + 14
+	E.blRangeBack.Size = UDim2.fromOffset(rw, 32)
+	E.blCashBack.Size = UDim2.fromOffset(cw, 32)
 end
 
 -- bottom right: small white weather line (+ red "2X TRAIN 4:32" above it while running)
 local function buildBottomRight(hud)
+	-- v13: glass pill + coloured status dot (event colour while a weather event runs, white countdown otherwise)
+	E.weatherPill = glassPill(hud, "WeatherPill", 2)
+	E.weatherPill.AnchorPoint = Vector2.new(1, 1)
+	local dot = New("Frame", { Name = "Dot", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 3, Parent = E.weatherPill })
+	Theme.Corner(dot, UDim.new(1, 0))
+	E.weatherDot = dot
 	E.weather = Theme.Text({ Name = "Weather", Text = "", Size = UDim2.fromOffset(320, 16), AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -8, 1, -4), Max = 15, Stroke = 2, XAlign = "Right", ZIndex = 3, Parent = hud })
 	noInput(E.weather)
+	E.weather:GetPropertyChangedSignal("Visible"):Connect(function()
+		E.weatherPill.Visible = E.weather.Visible and E.weather.Text ~= ""
+	end)
 	E.t2Line = Theme.Text({ Name = "Train2xLine", Text = "", Size = UDim2.fromOffset(320, 16), AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -8, 1, -22), Max = 15, Stroke = 2, Color = RED, XAlign = "Right", ZIndex = 3, Visible = false, Parent = hud })
 	noInput(E.t2Line)
+end
+
+----------------------------------------------------------------------------
+-- v13 cash juice (LIVING_WORLD WP4, PS99 style): lump gains roll the counter up over 0.4 s with a 1.15 pop, a "+$X"
+-- floater rises 40 px and fades, and coins fly from the source to the money icon. Pooled (<= 12 labels / 12 coins),
+-- driven by Hud.Step (no extra loops); passive income keeps ticking normally.
+----------------------------------------------------------------------------
+local FLOAT_POOL = 6
+local COIN_POOL = 12
+local floatPool: { TextLabel } = {}
+local coinPool: { Frame } = {}
+local floatIdx, coinIdx = 0, 0
+local cashShown: number? = nil -- value on the counter while rolling
+local roll: { from: number, to: number, t: number }? = nil
+local lastCashSeen: number? = nil
+local pendingSrc: { p: Vector2, t: number }? = nil
+
+-- public: where the next detected cash gain comes from (design units, e.g. the sell booth on screen); optional
+function Hud.CashSource(p: Vector2)
+	if typeof(p) == "Vector2" then pendingSrc = { p = p, t = os.clock() } end
+end
+local lastCashClock = 0
+
+local function cashIconPos(): Vector2
+	-- money icon centre in design units (E.bl anchored bottom-left at (10, H - 4), cash row at y 34..64 of 66)
+	local p = E.blPos or Vector2.new(10, 556)
+	return Vector2.new(p.X + 16, p.Y - 66 + 49)
+end
+
+local function getFloater(): TextLabel
+	floatIdx = floatIdx % FLOAT_POOL + 1
+	local l = floatPool[floatIdx]
+	if not l then
+		l = Theme.Text({ Name = "CashFloat", Text = "", Size = UDim2.fromOffset(220, 30), AnchorPoint = Vector2.new(0, 0.5), Max = 26, Stroke = 3,
+			Color = Theme.HudCash, XAlign = "Left", ZIndex = 9, Visible = false, Parent = E.hud })
+		noInput(l)
+		floatPool[floatIdx] = l
+	end
+	return l
+end
+
+local function getCoin(): Frame
+	coinIdx = coinIdx % COIN_POOL + 1
+	local c = coinPool[coinIdx]
+	if not c then
+		c = Widgets.Icon("coin", E.hud, UDim2.fromOffset(32, 29), UDim2.new(), Vector2.new(0.5, 0.5), 10)
+		c.Name = "FlyCoin"
+		c.Visible = false
+		noInput(c)
+		coinPool[coinIdx] = c
+	end
+	return c
+end
+
+-- public: show a cash gain of `amount`. from = design-unit point the coins fly from (default: screen centre).
+-- Safe to call from anywhere (Effects / ModeController can pass the world-to-screen point of a sale or chest).
+function Hud.CashGain(amount: number, from: Vector2?)
+	if not E.hud or not E.blCash or type(amount) ~= "number" or amount <= 0 then return end
+	if mode == "snipe" or cine or not E.bl.Visible then return end -- counter hidden: nothing to fly to
+	local target = cashIconPos()
+	-- counter: roll from what is shown now, pop the row
+	local now = Store.Cash()
+	roll = { from = math.max(0, (cashShown or now) - (if cashShown then 0 else amount)), to = now, t = 0 }
+	E.blCashScale.Scale = 1.15
+	Theme.Tween(E.blCashScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	-- "+$X" floater next to the counter
+	local fl = getFloater()
+	local fx = target.X + 22 + Theme.TextWidth(E.blCash.Text, 24) + 10
+	fl.Text = "+" .. Config.Money(amount)
+	fl.Position = UDim2.fromOffset(fx, target.Y)
+	fl.TextTransparency = 0
+	local st = fl:FindFirstChildOfClass("UIStroke")
+	if st then st.Transparency = 0 end
+	fl.Visible = true
+	if Hud.PreviewT then
+		fl.Position = UDim2.fromOffset(fx, target.Y - 40 * Hud.PreviewT)
+	else
+		Theme.Tween(fl, 0.9, { Position = UDim2.fromOffset(fx, target.Y - 40), TextTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		if st then Theme.Tween(st, 0.9, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
+		task.delay(0.92, function() fl.Visible = false end)
+	end
+	-- coins: 4-7 by size of the gain (log scale), staggered, arcing to the money icon
+	local W, H = (ctx and ctx.W) or 1000, (ctx and ctx.H) or 560
+	local src = from or Vector2.new(W * 0.5, H * 0.5)
+	local n = math.clamp(math.floor(math.log10(math.max(10, amount))) - 1, 4, 7)
+	for i = 1, n do
+		local c = getCoin()
+		local a = (i / n) * math.pi * 2
+		local spread = Vector2.new(math.cos(a), math.sin(a)) * (18 + (i % 3) * 10)
+		local p0 = src + spread
+		c.Position = UDim2.fromOffset(p0.X, p0.Y)
+		local sc = Theme.ScaleOf(c)
+		sc.Scale = 0.4
+		c.Visible = true
+		if Hud.PreviewT then
+			-- renderer: freeze the flight at t
+			local k = math.clamp(Hud.PreviewT - (i - 1) * 0.06, 0, 1)
+			local mid = (p0 + target) / 2 + Vector2.new(0, -60)
+			local q = (1 - k) * (1 - k) * p0 + 2 * (1 - k) * k * mid + k * k * target
+			c.Position = UDim2.fromOffset(q.X, q.Y)
+			sc.Scale = 1.1 - 0.4 * k
+		else
+			task.delay((i - 1) * 0.05, function()
+				Theme.Tween(sc, 0.15, { Scale = 1.1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+				local tw = Theme.Tween(c, 0.55, { Position = UDim2.fromOffset(target.X, target.Y) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+				tw.Completed:Connect(function()
+					c.Visible = false
+					if i == n then Theme.Bounce(E.blMoneyIcon, 1.25) end
+				end)
+			end)
+		end
+	end
+end
+
+-- per-frame counter roll (0.4 s, ease out)
+local function stepCashRoll(dt: number)
+	if not roll then return end
+	roll.t += dt
+	local k = math.clamp(roll.t / 0.4, 0, 1)
+	k = 1 - (1 - k) * (1 - k)
+	local live = Store.Cash()
+	local to = math.max(roll.to, live)
+	cashShown = roll.from + (to - roll.from) * k
+	if roll.t >= 0.4 then
+		roll = nil
+		cashShown = nil
+	end
+end
+
+-- lump detection from the predicted cash (sale, chest, quest, code...): anything well above passive income
+local function watchCash(snap: any)
+	local now = Store.Cash()
+	local clock = os.clock()
+	if lastCashSeen then
+		local inc = math.max(0, tonumber(snap and snap.income) or 0)
+		local dtc = math.max(0.05, clock - lastCashClock)
+		local delta = now - lastCashSeen
+		if delta > 1 and delta > inc * (dtc * 1.5 + 2) then
+			local src = if pendingSrc and os.clock() - pendingSrc.t < 2 then pendingSrc.p else nil
+			pendingSrc = nil
+			Hud.CashGain(delta, src)
+		end
+	end
+	lastCashSeen = now
+	lastCashClock = clock
 end
 
 ----------------------------------------------------------------------------
@@ -669,6 +893,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	E.objective.Size = UDim2.fromOffset(objW, 40)
 	E.objective.Position = UDim2.new(0.5, 0, 0, objY)
 	E.objY = objY
+	fitObjectivePill()
 
 	-- "+15 ⊕ / shot": top left, fully on-screen just BELOW the Roblox top-bar row (never under its buttons)
 	E.perShot.Position = UDim2.fromOffset(14, math.max(8, topInset + 2))
@@ -684,8 +909,13 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 
 	-- bottom rows
 	E.bl.Position = UDim2.new(0, 10, 0, H - 4)
-	E.weather.Position = UDim2.new(1, -8, 0, H - 4)
-	E.t2Line.Position = UDim2.new(1, -8, 0, H - 21)
+	E.blPos = Vector2.new(10, H - 4)
+	E.weather.Position = UDim2.new(1, -14, 0, H - 5)
+	if E.weatherPill then
+		E.weatherPill.Position = UDim2.new(1, -4, 0, H - 2)
+		-- the red "2X TRAIN 4:32" line sits above the pill
+	end
+	E.t2Line.Position = UDim2.new(1, -8, 0, H - 26)
 	Hotbar.Layout(W, H, H - 6)
 
 	-- LEAVE
@@ -915,6 +1145,15 @@ function Hud.Step(dt: number)
 	clockT += dt
 	Hotbar.Step(dt)
 	local snap = Store.Get()
+	-- v13: cash roll-up (per frame only while rolling) + gentle objective bob
+	if roll then
+		stepCashRoll(dt)
+		local cm0 = tonumber(snap and snap.cashMul) or 1
+		E.blCash.Text = Config.Format(cashShown or Store.Cash()) .. (if cm0 >= 2 then " (x" .. Config.Format(cm0) .. ")" else "")
+	end
+	if E.objPill and E.objPill.Visible and clockT > (E.objPopUntil or 0) then
+		E.objPillScale.Scale = 1 + 0.015 * math.sin(clockT * 3)
+	end
 
 	local charges = if snap then tonumber(snap.luckyCharges) else nil
 	local ready = charges ~= nil and charges > 0
@@ -967,9 +1206,14 @@ function Hud.Step(dt: number)
 		end
 		objSeen = true
 		E.objective.Text = objText
-		if objText ~= "" then Theme.Pop(E.objective, 0.35, 0.6) end
+		if objText ~= "" then
+			Theme.Pop(E.objective, 0.35, 0.6)
+			Theme.Pop(E.objPill, 0.35, 0.6)
+			E.objPopUntil = clockT + 0.4
+		end
 	end
 	E.objective.Visible = mode == "base" and not topHidden() and objText ~= ""
+	fitObjectivePill()
 
 	-- range lines
 	local range = snap.range or 0
@@ -1000,7 +1244,14 @@ function Hud.Step(dt: number)
 
 	-- cash (predicted between snapshots)
 	local cm = tonumber(snap.cashMul) or 1
-	E.blCash.Text = Config.Format(Store.Cash()) .. (if cm >= 2 then " (x" .. Config.Format(cm) .. ")" else "")
+	watchCash(snap)
+	if not roll then
+		E.blCash.Text = Config.Format(Store.Cash()) .. (if cm >= 2 then " (x" .. Config.Format(cm) .. ")" else "")
+	end
+	if E.blRange.Text ~= E.lastBlR or E.blCash.Text ~= E.lastBlC then
+		E.lastBlR, E.lastBlC = E.blRange.Text, E.blCash.Text
+		fitBottomLeft()
+	end
 
 	-- "+15 ⊕ / shot"
 	local dm = Config.Dummies[tonumber(snap.dum) or 1] or Config.Dummies[1]
@@ -1047,7 +1298,16 @@ function Hud.Step(dt: number)
 		E.luckyCount.Text = tostring(left)
 		E.luckyCount.TextColor3 = Theme.White
 	end
-	E.luckyPill.Size = UDim2.fromOffset(math.max(56, E.luckyCount.TextBounds.X + (if ready then 18 else 38)), 22)
+	local tbx = E.luckyCount.TextBounds.X
+	if tbx <= 0 then tbx = Theme.TextWidth(E.luckyCount.Text, 16) end
+	E.luckyPill.Size = UDim2.fromOffset(math.max(56, tbx + (if ready then 18 else 38)), 22)
+	-- v13: progress toward the next free charge (full + gold glow ring while charges are banked)
+	do
+		local luckyN = math.max(1, tonumber(snap.luckyN) or tonumber(Config.LuckyN) or 1)
+		local frac = if ready then 1 else math.clamp((tonumber(snap.lucky) or 0) / luckyN, 0, 1)
+		E.luckyProg.Size = UDim2.fromScale(frac, 1)
+		E.luckyGlow.Transparency = if ready then 0.25 + 0.25 * math.sin(clockT * 4) else 1
+	end
 
 	-- weather (bottom right)
 	local ev = snap.event
@@ -1060,6 +1320,16 @@ function Hud.Step(dt: number)
 		E.weather.TextColor3 = Theme.White
 	else
 		E.weather.Text = ""
+	end
+	-- v13: weather pill around the text, dot in the event colour
+	if E.weatherPill then
+		local wt = E.weather.Text
+		E.weatherPill.Visible = E.weather.Visible and wt ~= ""
+		if wt ~= E.lastWeatherText then
+			E.lastWeatherText = wt
+			E.weatherPill.Size = UDim2.fromOffset(Theme.TextWidth(wt, 15) + 30, 22)
+		end
+		E.weatherDot.BackgroundColor3 = E.weather.TextColor3
 	end
 end
 

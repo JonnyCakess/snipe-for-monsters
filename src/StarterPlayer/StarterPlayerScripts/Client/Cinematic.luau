@@ -5,11 +5,11 @@
 -- three cracks EggShow.HatchTiming(rarity) apart, then "hatch"; UI/Card sends "reveal"; init.luau sends "done").
 -- v9 egg: the scene itself (monster plops the egg out, pedestal, cracks, burst, pop-up reveal) lives in EggShow.
 -- Every exit path (done, error, death / respawn, ModeController.ReturnToPlot, watchdog) runs Stop() -> clearAll().
+-- v12: "start" first takes the camera over from the bullet cam (BulletCam.TakeHandoff): after a successful shot the
+-- vortex shot glides in from the bullet cam's last pose instead of cutting; any other running bullet cam just ends.
 -- API: Init(), Active(), Stop()
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -18,6 +18,34 @@ local Client = script.Parent
 local Effects = require(Client:WaitForChild("Effects"))
 local ModeController = require(Client:WaitForChild("ModeController"))
 local EggShow = require(Client:WaitForChild("EggShow"))
+-- v13: colour grade beats / target rim (Client/Grade.luau). Optional and loaded on first use (Grade reads
+-- ModeController lazily, so there is no require cycle); every call is a silent no-op without it.
+local gradeMod: any = nil
+local gradeTried = false
+local function grade(fn: string, ...: any)
+	if not gradeTried then
+		gradeTried = true
+		local ok, m = pcall(function()
+			return require(Client:WaitForChild("Grade", 5))
+		end)
+		if ok and type(m) == "table" then
+			gradeMod = m
+		end
+	end
+	if gradeMod and type(gradeMod[fn]) == "function" then
+		pcall(gradeMod[fn], ...)
+	end
+end
+-- v12: the bullet cam hands its camera over to the vortex shot (no jump cut); optional
+local BulletCam: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(Client:WaitForChild("BulletCam", 10))
+	end)
+	if ok and type(mod) == "table" then
+		BulletCam = mod
+	end
+end
 
 local UI = {}
 do
@@ -47,7 +75,6 @@ local started = false
 local active = false
 local lastStageAt = 0
 local folder: Folder? = nil
-local cc: ColorCorrectionEffect? = nil
 
 local saved = nil -- { type, subject, cframe, fov }
 local center = Vector3.zero -- ground point of the action
@@ -69,6 +96,13 @@ local camBase: CFrame? = nil -- camera frame before the shake offset
 local aborted = false -- stopped by death / respawn / ReturnToPlot / error: ignore stages until the next "start"
 local cinSeen = false -- ModeController reported cinematic = true at least once since begin()
 local diedConn: RBXScriptConnection? = nil
+-- v12 bullet cam hand-off: the camera ORBITS round the hit monster from the bullet cam's last pose to the vortex
+-- shot (a straight glide would fly through the monster: the vortex shot looks back up the valley).
+-- { t0, dur, c (orbit centre), a0, da (angle round c), r0, r1 (horizontal radius), h0, h1 (height over c),
+--   l0, l1 (look points), roll (bullet cam roll, faded out), f0, f1 (FOV) }
+local handOrbit: any = nil
+local HAND_ORBIT_TIME = 1.1
+local HAND_ORBIT_RARE = 1.8
 
 ----------------------------------------------------------------------------
 -- helpers
@@ -409,18 +443,33 @@ local function clearAll()
 	end
 end
 
+-- v13: the catch mood is a Grade beat (one ColorCorrection for the whole game, no second effect stacked on it)
+local darkOn = false
 local function setDark(on: boolean)
-	pcall(function()
-		if not cc or not cc.Parent then
-			local e = Instance.new("ColorCorrectionEffect")
-			e.Name = "SFM_CineCC"
-			e.Parent = Lighting
-			cc = e
+	if on == darkOn then
+		return
+	end
+	darkOn = on
+	grade(if on then "Push" else "Pop", "catch")
+end
+
+-- v13: Legendary+ reveal: the world dims, the monster gets a rarity rim + light, and the stinger plays
+local LEGENDARY = 5
+local revealOn = false
+local function setRevealMood(model: Model?, rarity: number?)
+	if model and (rarity or 0) >= LEGENDARY then
+		local r = Config.Rarities[rarity :: number]
+		if not revealOn then
+			revealOn = true
+			grade("Push", "reveal")
+			Effects.Stinger()
 		end
-		local goal = on and { Brightness = -0.08, Contrast = 0.08, Saturation = -0.1 }
-			or { Brightness = 0, Contrast = 0, Saturation = 0 }
-		TweenService:Create(cc :: ColorCorrectionEffect, TweenInfo.new(0.4), goal):Play()
-	end)
+		grade("Spotlight", model, (r and (r.stroke or r.color)) or nil)
+	elseif revealOn then
+		revealOn = false
+		grade("Pop", "reveal")
+		grade("Spotlight", nil)
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -456,7 +505,25 @@ local function onRender(dt: number)
 		if show then
 			goal, fov, shake = show:Camera(now)
 		end
-		if goal then
+		if handOrbit and show then
+			handOrbit = nil -- the egg scene takes over: glide on from wherever the orbit is
+			camBase = cam.CFrame
+		end
+		if handOrbit then
+			local o = handOrbit
+			local k = math.clamp((now - o.t0) / o.dur, 0, 1)
+			local e = k * k * k * (k * (k * 6 - 15) + 10) -- smootherstep: starts and ends at rest
+			local ang = o.a0 + o.da * e
+			local r = o.r0 + (o.r1 - o.r0) * e
+			local pos = o.c + Vector3.new(math.sin(ang) * r, o.h0 + (o.h1 - o.h0) * e, math.cos(ang) * r)
+			local base = CFrame.lookAt(pos, o.l0:Lerp(o.l1, e)) * CFrame.Angles(0, 0, o.roll * (1 - e))
+			camBase = base
+			cam.CFrame = base
+			cam.FieldOfView = o.f0 + (o.f1 - o.f0) * e
+			if k >= 1 then
+				handOrbit = nil
+			end
+		elseif goal then
 			local a = 1 - math.exp(-dt * camSpeed)
 			local base = (camBase or cam.CFrame):Lerp(goal, a)
 			camBase = base
@@ -589,12 +656,22 @@ end
 
 local function begin(result)
 	if active then
+		setRevealMood(nil)
 		clearAll()
+	end
+	-- v12: end the bullet cam (if any) BEFORE touching the camera; its last pose when the shot caught something
+	local handCF, handFov = nil, nil
+	if BulletCam then
+		local okH, cf, fov = pcall(BulletCam.TakeHandoff)
+		if okH and typeof(cf) == "CFrame" then
+			handCF, handFov = cf, tonumber(fov)
+		end
 	end
 	active = true
 	aborted = false
 	cinSeen = false
 	camBase = nil
+	handOrbit = nil
 	lastStageAt = os.clock()
 	t0 = os.clock()
 	pcall(ModeController.SetCinematic, true)
@@ -631,7 +708,38 @@ local function begin(result)
 		camSpeed = 5
 		camGoal = CFrame.lookAt(camPos, lookAt)
 		local odds = type(result) == "table" and tonumber(result.odds) or nil
-		if cam and odds and odds >= RARE_FLY_ODDS then
+		if cam and handCF then
+			-- v12: seamless hand-off from the bullet cam (it ended right at the monster): orbit from its last pose
+			-- round the monster into the vortex shot (a rare catch orbits slower, like the swoop below)
+			cam.CameraType = Enum.CameraType.Scriptable
+			cam.CFrame = handCF
+			cam.FieldOfView = handFov or cam.FieldOfView
+			camBase = handCF
+			local p0 = handCF.Position
+			local rel0 = Vector3.new(p0.X - center.X, 0, p0.Z - center.Z)
+			local rel1 = Vector3.new(camPos.X - center.X, 0, camPos.Z - center.Z)
+			local a0 = math.atan2(rel0.X, rel0.Z)
+			local a1 = math.atan2(rel1.X, rel1.Z)
+			local l0 = p0 + handCF.LookVector * math.max(4, (lookAt - p0).Magnitude)
+			-- the bullet cam's roll relative to an upright frame with the same look direction (faded out)
+			local rel = CFrame.lookAt(p0, l0):ToObjectSpace(handCF)
+			handOrbit = {
+				t0 = os.clock(),
+				dur = if odds and odds >= RARE_FLY_ODDS then HAND_ORBIT_RARE else HAND_ORBIT_TIME,
+				c = center,
+				a0 = a0,
+				da = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi, -- the short way round
+				r0 = math.max(rel0.Magnitude, 2),
+				r1 = rel1.Magnitude,
+				h0 = p0.Y - center.Y,
+				h1 = camPos.Y - center.Y,
+				l0 = l0,
+				l1 = lookAt,
+				roll = math.atan2(rel.RightVector.Y, rel.RightVector.X),
+				f0 = cam.FieldOfView,
+				f1 = fovGoal,
+			}
+		elseif cam and odds and odds >= RARE_FLY_ODDS then
 			-- rare catch: swoop down from high above the scope cam (or the player) toward the monster (world)
 			local start = center + Vector3.new(0, 45, 140)
 			if camW then
@@ -829,6 +937,7 @@ end
 
 local function stageHatch()
 	lastStageAt = os.clock()
+	grade("Flash", "hatch")
 	if show then
 		show:Hatch(os.clock())
 		camSpeed = 5
@@ -867,6 +976,7 @@ local function stageReveal(result)
 	end
 	if show then
 		show:Reveal(model, os.clock())
+		setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
 		local h = show:RevealHeight()
 		buildRays(h, show.pedH)
 		camSpeed = 4
@@ -886,6 +996,7 @@ local function stageReveal(result)
 		return
 	end
 	reveal = { model = model, base = base, rel = rel, born = os.clock() }
+	setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
 	local h = (typeof(size) == "Vector3" and size.Y) or 7 * sizeScale
 	buildRays(h)
 	camSpeed = 5
@@ -908,6 +1019,7 @@ function Cinematic.Stop()
 	pcall(function()
 		RunService:UnbindFromRenderStep(RENDER_NAME)
 	end)
+	setRevealMood(nil)
 	clearAll()
 	setDark(false)
 	pcall(ModeController.SetCinematic, false)
@@ -915,6 +1027,7 @@ function Cinematic.Stop()
 	saved = nil
 	camGoal = nil
 	camBase = nil
+	handOrbit = nil
 	cinSeen = false
 end
 

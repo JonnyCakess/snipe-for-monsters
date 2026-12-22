@@ -19,6 +19,12 @@
 -- every part is placed each frame from its bone (Root / Body / each Leg) with one workspace:BulkMoveTo, so parking
 -- outside the workspace can no longer leave stale WeldConstraint offsets. Gait: planted feet stay on the ground,
 -- the recovery step lifts the foot (no moonwalk). No rarity Aura disc under wilds (user request).
+-- v12 STATIC 3D MESHES (MonsterBuilder model with IsMesh = true: one Body mesh, no legs): procedural walk =
+-- hop / bob synced to the distance walked + forward lean + side waddle + squash on landing / stretch in the air
+-- (scale about the feet, volume kept), floaters hover; idle = breathing + look-around yaw wiggle. The body is lifted
+-- by the exact lowest corner of its tilted (and squashed) footprint, so feet never go below the floor; the yaw
+-- wiggle fades out while walking, so the head always looks along the travel direction. Same anchored rig /
+-- BulkMoveTo / LOD / parking as the voxel monsters; squash writes Size only on animated wilds and only on change.
 -- API: Init(), GetFolder(), Remove(id, burst?), Get(id) -> { s, b, model, ... }?, SetMode(m),
 -- SetTutorialArrows(on)
 local Players = game:GetService("Players")
@@ -54,6 +60,16 @@ local LOD_BEHIND_DIST = 60 -- wilds this far behind the camera only update every
 local CULL_DIST = 450 -- beyond this: no animation, position refreshed every CULL_EVERY frames
 local CULL_EVERY = 12
 local BURST_VIS_DIST = 900 -- WildRemove bursts only when the wild is on screen and within this distance
+-- v12 static-mesh gait (per gait kind): roll = side waddle (rad), lean = forward lean (rad), squash on landing /
+-- stretch in the air (fraction of the height)
+local MESH_GAIT = {
+	hop = { roll = 0.06, lean = 0.06, leanOsc = 0.04, squash = 0.12, stretch = 0.07 },
+	waddle = { roll = 0.13, lean = 0.03, leanOsc = 0.02, squash = 0.05, stretch = 0.02 },
+	float = { roll = 0.04, lean = 0.05, leanOsc = 0, squash = 0, stretch = 0 },
+}
+local MESH_BREATH = 0.03 -- idle breathing (scale Y)
+local MESH_LOOK = 0.22 -- idle look-around yaw wiggle amplitude (rad)
+local MESH_SQUASH_SCREEN = 0.04 -- squash / stretch (Size writes) only when the monster is >= 4 % of the screen height
 
 local folder: Folder? = nil
 local entries = {} -- id -> entry
@@ -375,6 +391,69 @@ local function maxLift(legs, gait): number
 	return m
 end
 
+-- v12 static mesh: gait parameters from the model (MonsterMeshes attributes + its visible bounds)
+local function meshParams(model: Model)
+	local _, maxY, hw, hd = visibleBounds(model)
+	local h = math.max(0.5, maxY)
+	local gait = model:GetAttribute("MeshGait")
+	if not MESH_GAIT[gait] then
+		gait = "hop"
+	end
+	return {
+		gait = gait,
+		g = MESH_GAIT[gait],
+		h = h,
+		hw = hw,
+		hd = hd,
+		hopH = if gait == "hop" then math.clamp(0.1 * h, 0.15, 1.1) elseif gait == "waddle" then math.clamp(0.05 * h, 0.08, 0.5) else 0,
+		stride = math.clamp(0.55 * h, 1.6, 8), -- studs per hop
+		hover = if gait == "float" then math.clamp(0.06 * h, 0.2, 0.8) else 0, -- floaters hover this high
+	}
+end
+
+-- highest lift a static mesh needs (hop + tilt compensation + hover), for the tunnel fit
+local function meshMaxLift(mg): number
+	local g = mg.g
+	local comp = mg.hw * math.sin(g.roll) + mg.hd * math.sin(g.lean + g.leanOsc)
+	return mg.hopH + comp + (if mg.gait == "float" then mg.hover + 2 * HOVER_BOB + 0.12 else 0)
+end
+
+-- v12 static-mesh pose: returns body lift (feet stay >= 0), tilt (rotation about the feet centre, model frame)
+-- and the squash factor sy (scale Y about the feet; X / Z = 1 / sqrt(sy), volume kept)
+local function meshPose(e, walked: number, clock: number, squash: boolean): (number, CFrame, number)
+	local mg = e.mg
+	local g = mg.g
+	local amp = e.amp
+	local idle = 1 - amp
+	local u = walked / mg.stride
+	local hp = u % 1
+	local sn = math.sin(math.pi * hp) -- 0 at each landing, 1 at the top of the hop
+	local lift, pitch, sy
+	if mg.gait == "float" then
+		-- hover above the floor (the mesh's own bottom is on it) with a slow bob, never below
+		lift = mg.hover + (math.sin(walked * 0.9) * 0.5 + 0.5) * 2 * HOVER_BOB * amp + (math.sin(clock * 2.2 + e.off) * 0.5 + 0.5) * 0.12 * idle
+		pitch = -g.lean * amp
+		sy = 1
+	else
+		local contact = math.max(0, 1 - sn / 0.3)
+		contact *= contact
+		lift = mg.hopH * sn * amp
+		pitch = -(g.lean + g.leanOsc * math.cos(2 * math.pi * hp)) * amp
+		sy = 1 + (g.stretch * sn - g.squash * contact) * amp
+	end
+	sy += MESH_BREATH * math.sin(clock * 2.2 + e.off) * idle
+	if not squash then
+		sy = 1
+	end
+	local roll = g.roll * math.sin(math.pi * u) * amp -- leans to alternate sides on every hop
+	local look = MESH_LOOK * math.sin(clock * 0.55 + e.off) * math.sin(clock * 0.21 + e.off * 1.7) * idle
+	local tilt = CFrame.Angles(pitch, look, roll)
+	-- lowest corner of the (squashed) footprint after the tilt: y = Rx.Y * x + Rz.Y * z over x = +-hw, z = +-hd
+	local sxz = 1 / math.sqrt(sy)
+	lift += sxz * (mg.hw * math.abs(tilt.RightVector.Y) + mg.hd * math.abs(tilt.LookVector.Y))
+	return lift, tilt, sy
+end
+
 -- v9b ANCHORED MANUAL RIG. Roblox joints are not reliable for client-moved models: while a wild is parked outside
 -- the workspace only the Root moves, and on re-entry WeldConstraints keep the stale offsets -> monsters in pieces /
 -- bodies facing backwards. So every part of a wild is ANCHORED, all joints are removed, and each frame every part
@@ -441,15 +520,57 @@ local function bakeRig(model: Model, legs)
 	for _, p in ipairs(rig.parts) do
 		p.Anchored = true
 	end
+	-- v12 static meshes: per body-bone part the rest position / rotation (squash scales the position about the
+	-- feet) and its size + the squared Y component of each local axis (size factor per axis under the squash)
+	if model:GetAttribute("IsMesh") == true then
+		rig.restPos, rig.restRot, rig.size0, rig.ry2 = {}, {}, {}, {}
+		for j = 1, rig.n do
+			local r: CFrame = rig.rest[j]
+			rig.restPos[j] = r.Position
+			rig.restRot[j] = r.Rotation
+			rig.size0[j] = rig.parts[j].Size
+			local x, y, z = r.RightVector.Y, r.UpVector.Y, r.LookVector.Y
+			rig.ry2[j] = Vector3.new(x * x, y * y, z * z)
+		end
+	end
 	return rig
+end
+
+-- v12 static meshes: squash / stretch by part Size (only when it changed; sy = 1 restores the rest sizes)
+local function meshSizes(e, sy: number)
+	local cur = e.curSy or 1
+	if math.abs(sy - cur) < 0.002 and (sy ~= 1 or cur == 1) then
+		return
+	end
+	e.curSy = sy
+	local rig = e.rig
+	local s2, y2 = 1 / sy, sy * sy
+	for j = 1, rig.n do
+		if rig.bone[j] == -1 then
+			local r = rig.ry2[j]
+			rig.parts[j].Size = rig.size0[j] * Vector3.new(
+				math.sqrt((1 - r.X) * s2 + r.X * y2),
+				math.sqrt((1 - r.Y) * s2 + r.Y * y2),
+				math.sqrt((1 - r.Z) * s2 + r.Z * y2)
+			)
+		end
+	end
 end
 
 -- pose of every part: P = model frame (feet centre, yaw), lift = body lift, phase / A / h = stride (A = 0: rest).
 -- Appends to the out arrays (for one workspace:BulkMoveTo per frame) or, without them, writes CFrames directly.
 local legT = {}
-local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: number, outParts, outCFs)
+local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: number, outParts, outCFs, tilt: CFrame?, sy: number?)
 	local rig = e.rig
 	local Tb = if lift ~= 0 then P * CFrame.new(0, lift, 0) else P
+	if tilt then
+		Tb *= tilt -- v12 static mesh: lean / waddle / look-around about the feet centre
+	end
+	local sq: Vector3? = nil
+	if sy and sy ~= 1 and rig.restPos then
+		local sxz = 1 / math.sqrt(sy)
+		sq = Vector3.new(sxz, sy, sxz)
+	end
 	for i, leg in ipairs(e.legs) do
 		if A ~= 0 or h ~= 0 then
 			local a, up = legPose(phase + leg.phase, A, h)
@@ -464,7 +585,7 @@ local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: 
 	for j = 1, rig.n do
 		local b = bone[j]
 		local T = if b == 0 then P elseif b == -1 then Tb else legT[b]
-		local cf = T * rest[j]
+		local cf = if sq and b == -1 then T * CFrame.new(rig.restPos[j] * sq) * rig.restRot[j] else T * rest[j]
 		if outParts then
 			n += 1
 			outParts[n] = parts[j]
@@ -956,10 +1077,13 @@ local function buildEntry(d)
 	-- few very tall / very wide (winged) high-rarity species are shown slightly smaller in the wild (same factor
 	-- on every client); the rig is re-read after scaling
 	local mb = getBuilder()
-	local k = fitScale(model, maxLift(legs, gait))
+	local isMesh = model:GetAttribute("IsMesh") == true
+	local k = fitScale(model, if isMesh then meshMaxLift(meshParams(model)) else maxLift(legs, gait))
 	if k < 0.999 and mb and mb.Scale and pcall(mb.Scale, model, k) then
 		legs, body, gait = collectRig(model)
 	end
+	-- v12 static mesh: hop / waddle / float parameters from the (possibly shrunk) model
+	local mg = if isMesh then meshParams(model) else nil
 	-- v9b: anchor everything, drop the joints, keep per-part rest offsets per bone (see bakeRig)
 	local rig = bakeRig(model, legs)
 
@@ -974,6 +1098,8 @@ local function buildEntry(d)
 		body = body, -- Body part (nil for a fallback model without one)
 		rig = rig,
 		gait = gait,
+		mg = mg, -- v12 static-mesh gait (nil = voxel rig)
+		curSy = 1,
 		lastNow = nil :: number?,
 		pos = Vector3.zero,
 		yaw = 0,
@@ -1048,6 +1174,20 @@ function WildRenderer.Get(id)
 		return e
 	end
 	return nil
+end
+
+-- v13 hooks for Ambience: every live wild (tunnel eyes) and a small startled hop when a shot lands nearby
+function WildRenderer.All()
+	return entries
+end
+
+local FLINCH_T, FLINCH_H = 0.24, 1.1 -- seconds, studs at amount 1
+function WildRenderer.Flinch(id, amount: number?)
+	local e = entries[id]
+	if e and not e.removed then
+		e.flinchAt = os.clock()
+		e.flinchAmt = math.clamp(tonumber(amount) or 1, 0, 1)
+	end
 end
 
 local function isVisible(pos: Vector3): boolean
@@ -1244,11 +1384,16 @@ local function updateWilds(dt: number)
 		-- stride: only when near, in front of the camera, out in the lane and big enough on screen; otherwise
 		-- the rest pose (every part is still placed exactly, nothing is left mid-stride)
 		local animate = false
+		local screenFrac = 0
 		if not far and ahead > 0 and math.abs(pos.X) - (e.half or 3) < LANE_HALF then
-			animate = (e.h or 7) / (2 * dist * tanHalf + 1e-3) > 0.012
+			screenFrac = (e.h or 7) / (2 * dist * tanHalf + 1e-3)
+			animate = screenFrac > 0.012
 		end
 		local lift, phase, A, h = 0, 0, 0, 0
-		if animate then
+		local tilt: CFrame?, sy = nil, 1
+		if animate and e.mg then
+			lift, tilt, sy = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+		elseif animate then
 			local g = e.gait
 			if #e.legs > 0 and g then
 				if e.amp > 0.01 then
@@ -1265,6 +1410,15 @@ local function updateWilds(dt: number)
 			end
 		end
 
+		if e.flinchAt then
+			local f = (os.clock() - e.flinchAt) / FLINCH_T
+			if f >= 1 then
+				e.flinchAt = nil
+			elseif animate then
+				lift += math.sin(f * math.pi) * FLINCH_H * e.flinchAmt -- only ever up: feet never go into the floor
+			end
+		end
+
 		local parked = isParked(pos, e.half)
 		if parked then
 			if not e.parked then
@@ -1274,11 +1428,17 @@ local function updateWilds(dt: number)
 			-- hidden: nothing to write; the full pose is written right before it comes out again
 		elseif e.parked then
 			-- un-parking: place every part first (directly, the model is outside the workspace), then show it
-			poseRig(e, P, lift, phase, A, h, nil, nil)
+			if e.mg then
+				meshSizes(e, sy)
+			end
+			poseRig(e, P, lift, phase, A, h, nil, nil, tilt, sy)
 			e.parked = false
 			e.model.Parent = WildRenderer.GetFolder()
 		else
-			poseRig(e, P, lift, phase, A, h, bulkParts, bulkCFs)
+			if e.mg then
+				meshSizes(e, sy)
+			end
+			poseRig(e, P, lift, phase, A, h, bulkParts, bulkCFs, tilt, sy)
 		end
 	end
 	if #bulkParts > 0 then

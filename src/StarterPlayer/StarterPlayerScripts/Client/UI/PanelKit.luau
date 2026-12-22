@@ -735,9 +735,23 @@ end
 -- legacy list helpers (restyled)
 ----------------------------------------------------------------------------
 -- dark rounded row (list entries)
+-- v13: calm navy glass rows (chrome S <= 35 %, V <= 25 %); a tint becomes a muted wash of that hue so the row's
+-- buttons stay the brightest thing on it. Inner top highlight line for depth.
+function Kit.RowColors(tint: Color3?): (Color3, Color3)
+	if tint then
+		local h, sat = tint:ToHSV()
+		return Color3.fromHSV(h, math.min(sat, 0.55), 0.5), Color3.fromHSV(h, math.min(sat, 0.6), 0.3)
+	end
+	return hex("343a52"), hex("232739")
+end
+
 function Kit.Row(parent: Instance, order: number, height: number, z: number, tint: Color3?): Frame
+	local top, bottom = Kit.RowColors(tint)
 	local row = Kit.Box(parent, UDim2.new(1, -8, 0, height), nil, z, { Name = "Row", Radius = 12, Stroke = 3,
-		Top = if tint then tint else Kit.RowBg[1], Bottom = if tint then Theme.Darker(tint, 0.6) else Kit.RowBg[2], Order = order })
+		Top = top, Bottom = bottom, Order = order })
+	local hl = New("Frame", { Name = "Highlight", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.86, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 2), ZIndex = z, Parent = row })
+	Theme.Corner(hl, UDim.new(1, 0))
 	return row
 end
 
@@ -755,8 +769,11 @@ end
 -- progress bar: returns frame, fill, label
 function Kit.Bar(parent: Instance, pos: UDim2, size: UDim2, frac: number, text: string, colorName: string?, z: number): (Frame, Frame, TextLabel)
 	local pair = Theme.Pair(colorName or "green")
-	local bg = Kit.Box(parent, size, pos, z, { Name = "Bar", Radius = UDim.new(1, 0), Stroke = 2.5, Color = hex("1c1e24") })
+	local bg = Kit.Box(parent, size, pos, z, { Name = "Bar", Radius = UDim.new(1, 0), Stroke = 2.5, Top = hex("0f111a"), Bottom = hex("1d2030") })
 	local fill = Kit.Box(bg, UDim2.fromScale(math.clamp(frac, 0, 1), 1), nil, z + 1, { Name = "Fill", Radius = UDim.new(1, 0), Top = pair[1], Bottom = pair[2] })
+	local fg = fill:FindFirstChildOfClass("UIGradient")
+	if fg then fg.Color = Theme.GlossSeq(Theme.Lighter(pair[1], 0.15), pair[2]) end
+	Theme.Gloss(fill, z + 1, UDim.new(0, 10), 0.5, 0.55)
 	fill.Visible = frac > 0.001
 	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -10, 1, -4), Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5), Max = 20, Stroke = 2, ZIndex = z + 2, Parent = bg })
@@ -796,6 +813,19 @@ end
 ----------------------------------------------------------------------------
 Kit.HEADER_H = 54
 
+-- v13: header glyph per window (Widgets.Icon names), chosen from the title
+local TITLE_ICONS = {
+	{ "gun", "rifle" }, { "animal index", "bookblue" }, { "index", "bookblue" }, { "animals", "pawblue" }, { "monster", "pawblue" },
+	{ "sell", "coin" }, { "quest", "scroll" }, { "lucky", "clover" }, { "how to", "help" },
+}
+function Kit.TitleIcon(title: string?): string?
+	local t = string.lower(tostring(title or ""))
+	for _, e in ipairs(TITLE_ICONS) do
+		if string.find(t, e[1], 1, true) then return e[2] end
+	end
+	return nil
+end
+
 -- opts: title, header (colour name), w, h, onClose, side (right-docked, no dim), gift (fn), z
 function Kit.Window(parent: Instance, opts: { [string]: any })
 	local Z = 1
@@ -816,20 +846,55 @@ function Kit.Window(parent: Instance, opts: { [string]: any })
 		holder.AnchorPoint = Vector2.new(0.5, 0.5)
 		holder.Position = UDim2.new(0.5, 0, 0.5, 6)
 	end
+	-- v13: soft drop shadow under the whole window (depth, separates it from the world)
+	Theme.Shadow(holder, UDim2.fromScale(1, 1), UDim2.new(), nil, Z, UDim.new(0, 18), 0.55, 7)
 	local main = Kit.Box(holder, UDim2.fromScale(1, 1), nil, Z + 1, { Name = "Main", Radius = 18, Stroke = 5, StrokeColor = Kit.Ink,
 		Top = Kit.Body[1], Bottom = Kit.Body[2] })
+	local premium = not opts.gift -- the Robux shop polishes its own header (ShopArt.PolishHeader) and draws its own backdrop
 
 	local pair = Kit.Headers[opts.header or "green"] or Kit.Headers.green
 	local header = Kit.Box(main, UDim2.new(1, 0, 0, HEADER_H), nil, Z + 2, { Name = "Header", Radius = 16, Top = pair[1], Bottom = pair[2] })
 	New("Frame", { Name = "Filler", BackgroundColor3 = pair[2], BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 16), ZIndex = Z + 2, Parent = header })
 	Kit.Stripes(header, Z + 3, 16)
+	if premium then
+		-- glossy 3-stop header (light top band, deep bottom) like the shop header
+		local hg = header:FindFirstChildOfClass("UIGradient")
+		if hg then
+			hg.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Theme.Lighter(pair[1], 0.22)),
+				ColorSequenceKeypoint.new(0.55, pair[1]:Lerp(pair[2], 0.55)),
+				ColorSequenceKeypoint.new(1, Theme.Darker(pair[2], 0.92)),
+			})
+		end
+		local fl = header:FindFirstChild("Filler")
+		if fl and fl:IsA("Frame") then fl.BackgroundColor3 = Theme.Darker(pair[2], 0.92) end
+		local hgl = Theme.Gloss(header, Z + 3, UDim.new(0, 16), 0.48, 0.58)
+		hgl.Name = "HeaderGloss"
+		-- navy content well (calm chrome: S <= 35 %, V <= 25 %), faintly tinted by the header hue
+		local well = Kit.Box(main, UDim2.new(1, -14, 1, -(HEADER_H + 10)), UDim2.fromOffset(7, HEADER_H + 4), Z + 1, { Name = "Well", Radius = 13,
+			Top = hex("252a40"):Lerp(pair[2], 0.06), Bottom = hex("141726"):Lerp(pair[2], 0.04) })
+		local wst = Theme.Stroke(well, 2, Color3.new(0, 0, 0), true)
+		wst.Transparency = 0.55
+	end
 	-- dark rule under the header
 	New("Frame", { Name = "Rule", BackgroundColor3 = Kit.Ink, BorderSizePixel = 0, Position = UDim2.fromOffset(0, HEADER_H - 1),
 		Size = UDim2.new(1, 0, 0, 4), ZIndex = Z + 4, Parent = main })
-	local titleW = w - 90 - (if opts.gift then 130 else 0)
-	local titleLabel = Theme.Text({ Name = "Title", Text = opts.title or "", Size = UDim2.new(0, titleW, 0, HEADER_H - 14), Position = UDim2.fromOffset(18, 6),
-		XAlign = "Left", Max = opts.titleMax or 34, Stroke = 3.5, StrokeColor = Kit.Ink, ZIndex = Z + 5, Parent = header })
+	local icon = if premium then (opts.icon or Kit.TitleIcon(opts.title)) else nil
+	local tx = if icon then 60 else 18
+	local titleW = w - 72 - tx - (if opts.gift then 130 else 0)
+	local titleLabel = Theme.Text({ Name = "Title", Text = opts.title or "", Size = UDim2.new(0, titleW, 0, HEADER_H - 14), Position = UDim2.fromOffset(tx, 6),
+		XAlign = "Left", Max = opts.titleMax or 34, Stroke = if premium then 4 else 3.5, StrokeColor = Kit.Ink, ZIndex = Z + 5, Parent = header })
+	if premium then
+		New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Theme.Lighter(pair[1], 0.55)), Parent = titleLabel })
+	end
+	if icon then
+		-- round badge with the panel glyph, tilted like the shop's title icon
+		local badge = Kit.Box(header, UDim2.fromOffset(42, 42), UDim2.new(0, 12, 0.5, -1), Z + 5, { Name = "TitleIcon", Anchor = Vector2.new(0, 0.5),
+			Radius = UDim.new(1, 0), Stroke = 3, Top = Color3.new(1, 1, 1), Bottom = hex("d6dae6") })
+		badge.Rotation = -8
+		Widgets.Icon(icon, badge, UDim2.fromOffset(32, 29), UDim2.fromScale(0.5, 0.52), Vector2.new(0.5, 0.5), Z + 6)
+	end
 
 	local xs = math.min(44, HEADER_H - 12)
 	local closeBtn = Widgets.Button({ Name = "Close", Parent = holder, Color = "red", Text = "X", Max = math.floor(xs * 0.62), Size = UDim2.fromOffset(xs, xs),
@@ -854,7 +919,11 @@ function Kit.Window(parent: Instance, opts: { [string]: any })
 		holder.Position = UDim2.new(1, w + 20, 0.5, opts.sideY or 0)
 		Theme.Tween(holder, 0.25, { Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	else
-		Theme.Pop(holder, 0.3, 0.5)
+		-- v13: dim fades in, window eases in from 0.82 with a soft Back overshoot
+		local target = overlay.BackgroundTransparency
+		overlay.BackgroundTransparency = 1
+		Theme.Tween(overlay, 0.2, { BackgroundTransparency = target })
+		Theme.Pop(holder, 0.32, 0.82)
 	end
 	return { Overlay = overlay, Holder = holder, Main = main, Content = content, Title = titleLabel, Header = header, Side = opts.side == true }
 end

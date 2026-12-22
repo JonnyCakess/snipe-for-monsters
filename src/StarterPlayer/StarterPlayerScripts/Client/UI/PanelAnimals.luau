@@ -2,6 +2,7 @@
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Art = require(script.Parent:WaitForChild("ShopArt"))
 
 local Config = Kit.Config
 local New = Theme.New
@@ -42,15 +43,25 @@ local function petRow(scroll: Instance, order: number, p: any, cw: number, butto
 	if r == 7 then rcol = Color3.fromHex("3a3a44") end
 	local h = 74
 	local row = Kit.Row(scroll, order, h, Z)
-	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 8, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
-		Stroke = 2.5, Top = Theme.Lighter(rcol, 0.25), Bottom = Theme.Darker(rcol, 0.7) })
+	-- v13: rarity accent strip on the left edge (rarity colour language) + toned-down rarity tile behind the thumb
+	local strip = Kit.Box(row, UDim2.fromOffset(5, h - 18), UDim2.new(0, 3, 0.5, 0), Z + 1, { Name = "RarityStrip", Anchor = Vector2.new(0, 0.5),
+		Radius = UDim.new(1, 0), Color = rcol })
+	local rr = Kit.Rarity(r)
+	if rr.rainbow or rr.color2 then
+		strip.BackgroundColor3 = Color3.new(1, 1, 1)
+		New("UIGradient", { Rotation = 90, Color = if rr.rainbow then Theme.RainbowSeq() else ColorSequence.new(rr.color, rr.color2), Parent = strip })
+	end
+	local tTop, tBot = Theme.CardTint(rcol, 0.55)
+	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 12, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
+		Stroke = 2.5, Top = tTop, Bottom = tBot })
+	Theme.Gloss(sq, Z + 1, UDim.new(0, 10), 0.45, 0.6)
 	Thumbs.Make({ Parent = sq, s = p.s, m = tonumber(p.m) or 1, Size = UDim2.fromScale(1.08, 1.08), Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2 })
 
 	local nb = #buttons
 	local bw = 86
-	local tx = 74
-	local tw = math.max(60, cw - 8 - tx - bw - 16)
+	local tx = 78
+	local tw = math.max(60, cw - 8 - tx - bw - 38) -- clear of the scrollbar + buttons
 	local col = New("Frame", { Name = "Info", BackgroundTransparency = 1, Position = UDim2.new(0, tx, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
 		Size = UDim2.fromOffset(tw, h - 8), ZIndex = Z + 1, Parent = row })
 	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 1), Parent = col })
@@ -69,9 +80,10 @@ local function petRow(scroll: Instance, order: number, p: any, cw: number, butto
 		XAlign = "Left", Max = 14, Stroke = 2, Color = Theme.CashGreen, LayoutOrder = 4, ZIndex = Z + 2, Parent = col })
 
 	local bh = if nb >= 2 then 28 else 36
+	local ROLE = { blue = "info", red = "cant", green = "buy" }
 	for i, b in ipairs(buttons) do
 		local y = if nb >= 2 then (if i == 1 then -16 else 16) else 0
-		Kit.Button({ Parent = row, Name = "Btn" .. i, Color = b[2], Text = b[1], Max = 15, Size = UDim2.fromOffset(bw, bh), Radius = 8,
+		Kit.Button({ Parent = row, Name = "Btn" .. i, Color = ROLE[b[2]] or b[2], Text = b[1], Max = 15, Size = UDim2.fromOffset(bw, bh), Radius = 8,
 			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, y - 2), ZIndex = Z + 1, OnClick = b[3] })
 	end
 	return row
@@ -89,6 +101,12 @@ local function capsHeader(scroll: Instance, text: string, count: string, order: 
 	b.TextScaled = false
 	b.TextSize = 15
 	b.AutomaticSize = Enum.AutomaticSize.X
+	-- v13: fading rule to the right of the caps (section divider)
+	local tw = Theme.TextWidth(text .. "  " .. count, 15) + 16
+	local rule = New("Frame", { Name = "Rule", BackgroundColor3 = Color3.fromHex("8a93b8"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, tw, 0.5, 1), Size = UDim2.new(1, -tw - 6, 0, 2), ZIndex = Z, Parent = f })
+	Theme.Corner(rule, UDim.new(1, 0))
+	New("UIGradient", { Transparency = NumberSequence.new(0.3, 1), Parent = rule })
 end
 
 ----------------------------------------------------------------------------
@@ -114,8 +132,13 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 	local cap = tonumber(snap.cap) or #pen
 	local list = Kit.SortedBag(snap, true)
 
-	-- "ON YOUR PLOT 10/10"
+	-- "ON YOUR PLOT 10/10" (v13: on a dark glass chip with a fill bar showing how full the pen is)
 	local top = New("Frame", { Name = "Top", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), ZIndex = Z, Parent = content })
+	local penFrac = if cap > 0 then math.clamp(filled / cap, 0, 1) else 0
+	local penBar = Kit.Box(content, UDim2.new(1, -4, 0, 4), UDim2.new(0.5, 0, 0, 23), Z, { Name = "PenFill", Anchor = Vector2.new(0.5, 0),
+		Radius = UDim.new(1, 0), Color = Color3.fromHex("0d0f18") })
+	Kit.Box(penBar, UDim2.fromScale(penFrac, 1), nil, Z + 1, { Name = "Fill", Radius = UDim.new(1, 0),
+		Color = if filled >= cap then Theme.Role.Premium else Theme.Role.Info }).Visible = penFrac > 0
 	local hl = Kit.HList(top, UDim2.fromOffset(2, 0), UDim2.fromScale(1, 1), 6, Z, "Left")
 	local a = Theme.Text({ Text = "ON YOUR PLOT", Size = UDim2.fromOffset(0, 20), Max = 16, Stroke = 2, LayoutOrder = 1, ZIndex = Z, Parent = hl })
 	a.TextScaled = false
@@ -178,9 +201,11 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 		end
 	end
 
-	Kit.Button({ Parent = content, Name = "EquipBest", Color = "green", Text = "EQUIP BEST", Max = 28,
+	local eb = Kit.Button({ Parent = content, Name = "EquipBest", Color = "buy", Text = "EQUIP BEST", Max = 28,
 		Size = UDim2.new(1, -4, 0, 50), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Radius = 12,
 		ZIndex = Z + 1, OnClick = function() api.Action("EquipBest") end })
+	-- the panel's one CTA: slow shine sweep
+	Art.Shine(eb.Btn, UDim.new(0, 12), Z + 2, Art.Animator(eb.Btn), { Alpha = 0.55, Period = 3.6, Sweep = 0.9 })
 	return scroll
 end
 
@@ -207,7 +232,7 @@ function M.Sell(content: Frame, snap: any, c: any, api: any)
 		Stroke = 2, Color = Kit.Dark, ZIndex = Z + 1, Parent = top })
 	Theme.Text({ Text = Kit.Money(total), Size = UDim2.new(1, -bw - 40, 0, 38), Position = UDim2.fromOffset(14, 26), XAlign = "Left", Max = 36,
 		Stroke = 3.5, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = top })
-	Kit.Button({ Parent = top, Name = "SellAll", Color = if #list > 0 then "green" else "grey", Text = "SELL ALL (" .. #list .. ")", Max = 26,
+	Kit.Button({ Parent = top, Name = "SellAll", Color = if #list > 0 then "buy" else "grey", Text = "SELL ALL (" .. #list .. ")", Max = 26,
 		Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, -2), ZIndex = Z + 1,
 		OnClick = function()
 			if #list > 0 then
@@ -252,9 +277,10 @@ function M.Pet(content: Frame, snap: any, c: any, api: any)
 	local rcol = Kit.RarityColor(r)
 	local ch = c.ch
 	local ts = math.clamp(ch - 230, 100, 170)
-	local disc = Kit.Card(content, UDim2.fromOffset(ts, ts), UDim2.new(0.5, 0, 0, 6), Z, { Name = "Disc", Anchor = Vector2.new(0.5, 0),
-		Top = Theme.Lighter(rcol, 0.25), Bottom = Theme.Darker(rcol, 0.65), Rays = true })
-	local _ = disc
+	-- v13: premium rarity-tinted shell with a slowly turning sunburst behind the spinning thumbnail
+	local dTop, dBot = Theme.CardTint(rcol, 0.5)
+	local _disc = Art.CardShell(content, UDim2.fromOffset(ts, ts), UDim2.new(0.5, -ts / 2, 0, 6), Z, { Name = "Disc", Top = dTop, Bottom = dBot,
+		Anim = Art.Animator(content), RayAlpha = 0.72, RayCY = 0.5, Hover = false, Radius = 16 })
 	Thumbs.Make({ Parent = content, s = p.s, m = tonumber(p.m) or 1, spin = true, Size = UDim2.fromOffset(ts + 20, ts + 20),
 		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -4), ZIndex = Z + 1 })
 	local y = ts + 12
@@ -270,7 +296,7 @@ function M.Pet(content: Frame, snap: any, c: any, api: any)
 	y += 24
 	Theme.Text({ Text = "+" .. Kit.Money(Kit.Income(p)) .. "/s", Size = UDim2.new(1, -8, 0, 30), Position = UDim2.new(0.5, 0, 0, y),
 		AnchorPoint = Vector2.new(0.5, 0), Max = 28, Stroke = 3, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = content })
-	Kit.Button({ Parent = content, Name = "PickUp", Color = "blue", Text = "PICK UP", Max = 26, Size = UDim2.new(1, -30, 0, 54),
+	Kit.Button({ Parent = content, Name = "PickUp", Color = "info", Text = "PICK UP", Max = 26, Size = UDim2.new(1, -30, 0, 54),
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), ZIndex = Z + 1, OnClick = function()
 			api.Action("PickUp", slot)
 			api.Close()

@@ -31,6 +31,7 @@ local function init(name: string, mod)
 	return true
 end
 
+init("FxTier", load("FxTier")) -- v13 WP1: FULL / LITE / OFF effects tier (read by Audio, Ambience ...)
 local Store = load("Store") -- connects the State listener as early as possible
 local UI = load("UI")
 local Effects = load("Effects")
@@ -49,6 +50,8 @@ init("Cinematic", Cinematic) -- binds UI "RollStage" (in-world catch sequence)
 init("PromptUI", load("PromptUI")) -- v9e: small fixed-size custom prompt pills
 init("HunterMark", load("HunterMark")) -- v9e: red "!" over the Monster Hunter while a quest reward is waiting
 init("TagDisplay", load("TagDisplay")) -- v11: player tags above heads + before names in chat
+init("Ambience", load("Ambience")) -- v13 WP1: living world (decor motion, particles, critters, tunnel eyes)
+init("Grade", load("Grade")) -- v13 WP3: colour grade (lobby / per-biome / beats), target rim, figure-ground pass
 
 if not Store then
 	warn("[SFM] Store failed to load; HUD will not update")

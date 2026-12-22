@@ -29,6 +29,38 @@ local ANG = CFrame.Angles
 local HALF_PI = math.pi / 2
 
 local Extra = { Props = {}, Small = {}, Lights = {}, Themes = {}, Curb = {} }
+
+-- v13 WP1 (living world): CollectionService tags + a few attributes on existing prop parts. The CLIENT animates
+-- them (Client/Ambience.luau: sway / bob / spin / pulse / flicker / bounce near the camera); nothing moves here.
+-- Tags: AmbSway (AmbPivot, AmbAmp deg, AmbFreq Hz), AmbBob (AmbPivot, AmbAmp studs, AmbFreq), AmbSpin (AmbPivot,
+-- AmbAxis, AmbSpeed deg/s), AmbPulse (AmbColor, AmbFreq), AmbFlicker, AmbBounce (AmbBase = ground pivot),
+-- AmbTree (canopy part: bird perch / falling leaves). Parts sharing a pivot move as one rigid group.
+local CS: any = nil
+pcall(function()
+	CS = game:GetService("CollectionService")
+end)
+function Extra.Tag(p: any, tag: string, attrs: { [string]: any }?): any
+	if typeof(p) ~= "Instance" then
+		return p
+	end
+	-- attributes first: a client's "tag added" signal must already see them
+	if attrs then
+		for k, v in pairs(attrs) do
+			pcall(p.SetAttribute, p, k, v)
+		end
+	end
+	if CS then
+		pcall(CS.AddTag, CS, p, tag)
+	end
+	return p
+end
+local Tag = Extra.Tag
+-- tag every part of a list with the same tag / attrs
+local function tagAll(list: { any }, tag: string, attrs: { [string]: any }?)
+	for _, p in ipairs(list) do
+		Tag(p, tag, attrs)
+	end
+end
 local Props, Small = Extra.Props, Extra.Small
 
 local ST = { studs = "all" } -- big studded block
@@ -74,11 +106,14 @@ function V.tree(par, cf, r, s, leafA: any, leafB: any, trunk: any)
 	B(par, V3(1.8 * s, h, 1.8 * s), cf * CN(0, h / 2, 0), trunk or "9a5f33")
 	local w = rnd(r, 7, 9) * s
 	local c1 = cf * CN(jit(r, 0.6) * s, h + 1.2 * s, jit(r, 0.6) * s)
-	B(par, V3(w, 2.6 * s, w * rnd(r, 0.75, 0.95)), c1, leafB)
-	B(par, V3(w * 0.62, 2.2 * s, w * 0.56), c1 * CN(jit(r, 1) * s, 2.4 * s, jit(r, 0.8) * s), leafA)
+	local k1 = B(par, V3(w, 2.6 * s, w * rnd(r, 0.75, 0.95)), c1, leafB)
+	local k2 = B(par, V3(w * 0.62, 2.2 * s, w * 0.56), c1 * CN(jit(r, 1) * s, 2.4 * s, jit(r, 0.8) * s), leafA)
+	local sway = { AmbPivot = (cf * CN(0, h, 0)).Position }
+	tagAll({ k1, k2 }, "AmbSway", sway)
+	Tag(k1, "AmbTree")
 	if r:NextNumber() < 0.35 then
 		local bx = if r:NextNumber() < 0.5 then -1 else 1
-		B(par, V3(3.4 * s, 2 * s, 3 * s), cf * CN(bx * 3.4 * s, h * 0.62, 0), leafA, SS)
+		Tag(B(par, V3(3.4 * s, 2 * s, 3 * s), cf * CN(bx * 3.4 * s, h * 0.62, 0), leafA, SS), "AmbSway", sway)
 	end
 end
 
@@ -90,21 +125,29 @@ function V.palm(par, cf, r, s, leaf: any, trunk: any)
 	B(par, V3(1.4 * s, 4.2 * s, 1.4 * s), cf * CN(0, 2.1 * s, 0), trunk)
 	B(par, V3(1.3 * s, 4.2 * s, 1.3 * s), cf * CN(lean, 6.2 * s, 0), shade(trunk, 0.12))
 	local top = cf * CN(lean * 1.5, 8.6 * s, 0)
-	B(par, V3(9 * s, 0.8 * s, 2 * s), top, leaf, SS)
-	B(par, V3(2 * s, 0.8 * s, 9 * s), top, shade(leaf, -0.08), SS)
-	B(par, V3(2.6 * s, 1.2 * s, 2.6 * s), top * CN(0, 0.8 * s, 0), shade(leaf, 0.1), SS)
+	local sway = { AmbPivot = (cf * CN(lean, 8.3 * s, 0)).Position, AmbAmp = 3 }
+	local crown = B(par, V3(2.6 * s, 1.2 * s, 2.6 * s), top * CN(0, 0.8 * s, 0), shade(leaf, 0.1), SS)
+	tagAll({ B(par, V3(9 * s, 0.8 * s, 2 * s), top, leaf, SS), B(par, V3(2 * s, 0.8 * s, 9 * s), top, shade(leaf, -0.08), SS), crown }, "AmbSway", sway)
+	Tag(crown, "AmbTree")
 end
 
 -- mushroom tree: cream stem, wide cap, smaller cap top, one white spot block
 function V.shroom(par, cf, r, s, cap: any, stem: any)
 	cf = cf * yaw(r)
 	local h = rnd(r, 4, 6.5) * s
-	B(par, V3(1.8 * s, h, 1.8 * s), cf * CN(0, h / 2, 0), stem or "f6ecd8")
+	local stemP = B(par, V3(1.8 * s, h, 1.8 * s), cf * CN(0, h / 2, 0), stem or "f6ecd8")
 	local w = rnd(r, 7, 9) * s
 	local c = cf * CN(0, h + 1 * s, 0)
-	B(par, V3(w, 2 * s, w), c, cap)
-	B(par, V3(w * 0.6, 1.4 * s, w * 0.6), c * CN(0, 1.7 * s, 0), shade(cap, 0.08))
-	B(par, V3(1.4 * s, 1.4 * s, 1.4 * s), c * CN(w * 0.32, 1 * s, -w * 0.2), "ffffff", SS)
+	local caps = {
+		B(par, V3(w, 2 * s, w), c, cap),
+		B(par, V3(w * 0.6, 1.4 * s, w * 0.6), c * CN(0, 1.7 * s, 0), shade(cap, 0.08)),
+		B(par, V3(1.4 * s, 1.4 * s, 1.4 * s), c * CN(w * 0.32, 1 * s, -w * 0.2), "ffffff", SS),
+	}
+	-- caps bob 0.15 studs (Mushroom Woods), the whole shroom squashes when a player / bullet comes near
+	tagAll(caps, "AmbBob", { AmbPivot = c.Position, AmbAmp = 0.15 * s, AmbFreq = 0.45 })
+	tagAll(caps, "AmbBounce", { AmbBase = cf.Position })
+	Tag(stemP, "AmbBounce", { AmbBase = cf.Position })
+	Tag(caps[1], "AmbTree")
 end
 
 -- snowy pine: trunk + 3 shrinking tiers + snow cap
@@ -113,11 +156,15 @@ function V.pine(par, cf, r, s, green: any)
 	green = green or "2f8a4e"
 	B(par, V3(1.4 * s, 2.2 * s, 1.4 * s), cf * CN(0, 1.1 * s, 0), "7a4e2c")
 	local y = 2.2 * s
+	local sway = { AmbPivot = (cf * CN(0, 2.2 * s, 0)).Position, AmbAmp = 1 }
 	for k, w in ipairs({ 7, 5, 3 }) do
-		B(par, V3(w * s, 2.2 * s, w * s), cf * CN(0, y + 1.1 * s, 0), if k == 2 then shade(green, 0.08) else green)
+		local t = Tag(B(par, V3(w * s, 2.2 * s, w * s), cf * CN(0, y + 1.1 * s, 0), if k == 2 then shade(green, 0.08) else green), "AmbSway", sway)
+		if k == 1 then
+			Tag(t, "AmbTree")
+		end
 		y += 2.2 * s
 	end
-	B(par, V3(2 * s, 1 * s, 2 * s), cf * CN(0, y + 0.5 * s, 0), "ffffff", SS)
+	Tag(B(par, V3(2 * s, 1 * s, 2 * s), cf * CN(0, y + 0.5 * s, 0), "ffffff", SS), "AmbSway", sway)
 end
 
 -- candy cane: red/white stacked blocks + hook
@@ -136,27 +183,35 @@ end
 function V.lolly(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
 	B(par, V3(0.8 * s, 6 * s, 0.8 * s), cf * CN(0, 3 * s, 0), "ffffff", SS)
-	B(par, V3(4.4 * s, 4.4 * s, 1.2 * s), cf * CN(0, 7.6 * s, 0), col)
-	B(par, V3(2.2 * s, 2.2 * s, 1.4 * s), cf * CN(0, 7.6 * s, 0), "ffffff", SS)
+	local head = cf * CN(0, 7.6 * s, 0)
+	-- the lollipop head turns slowly about its stick-facing axis (Candy Canyon, 20 deg/s)
+	local spin = { AmbPivot = head.Position, AmbAxis = head.LookVector, AmbSpeed = 20 }
+	Tag(B(par, V3(4.4 * s, 4.4 * s, 1.2 * s), head, col), "AmbSpin", spin)
+	Tag(B(par, V3(2.2 * s, 2.2 * s, 1.4 * s), head, "ffffff", SS), "AmbSpin", spin)
 end
 
 -- coral: 3 upright blocks of different heights + a side branch
 function V.coral(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
 	local h1, h2, h3 = rnd(r, 4, 6.5) * s, rnd(r, 2.5, 4) * s, rnd(r, 3, 5) * s
-	B(par, V3(1.4 * s, h1, 1.4 * s), cf * CN(0, h1 / 2, 0), col)
-	B(par, V3(1.2 * s, h2, 1.2 * s), cf * CN(1.8 * s, h2 / 2, 0.6 * s), shade(col, 0.1), SS)
-	B(par, V3(1.2 * s, h3, 1.2 * s), cf * CN(-1.6 * s, h3 / 2, -0.8 * s), shade(col, -0.08), SS)
-	B(par, V3(3.2 * s, 1 * s, 1 * s), cf * CN(0.9 * s, h1 * 0.7, 0), col, SS)
+	local main = B(par, V3(1.4 * s, h1, 1.4 * s), cf * CN(0, h1 / 2, 0), col)
+	Tag(main, "SFMAudioSpot", { SFMSound = "spot_water" }) -- WP2 audio: water lapping by the reef
+	tagAll({
+		main,
+		B(par, V3(1.2 * s, h2, 1.2 * s), cf * CN(1.8 * s, h2 / 2, 0.6 * s), shade(col, 0.1), SS),
+		B(par, V3(1.2 * s, h3, 1.2 * s), cf * CN(-1.6 * s, h3 / 2, -0.8 * s), shade(col, -0.08), SS),
+		B(par, V3(3.2 * s, 1 * s, 1 * s), cf * CN(0.9 * s, h1 * 0.7, 0), col, SS),
+	}, "AmbSway", { AmbPivot = cf.Position, AmbAmp = 2, AmbFreq = 0.2 })
 end
 
 -- kelp: 3 staggered tall thin blocks
 function V.kelp(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
 	local y = 0
+	local sway = { AmbPivot = cf.Position, AmbAmp = 5, AmbFreq = 0.15 }
 	for k = 1, 3 do
 		local h = rnd(r, 3, 4.5) * s
-		B(par, V3(1.2 * s, h, 1.2 * s), cf * CN(if k % 2 == 0 then 0.6 * s else 0, y + h / 2, 0), if k % 2 == 0 then shade(col, 0.12) else col, SS)
+		Tag(B(par, V3(1.2 * s, h, 1.2 * s), cf * CN(if k % 2 == 0 then 0.6 * s else 0, y + h / 2, 0), if k % 2 == 0 then shade(col, 0.12) else col, SS), "AmbSway", sway)
 		y += h
 	end
 end
@@ -172,14 +227,20 @@ function V.crystal(par, cf, r, s, col: any, ctx: any)
 			if k == 1 then { shadow = false } else { shadow = false, transparency = 0.2, studs = "all" })
 		if k == 1 then
 			light(p, ctx, col, 16, 1.4)
+			-- glowing core pulses toward white (Crystal Caverns, 0.25 Hz)
+			Tag(p, "AmbPulse", { AmbColor = Build.color(col):Lerp(Color3.new(1, 1, 1), 0.55), AmbFreq = 0.25 })
 		end
 	end
 end
 
 function V.bush(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
-	B(par, V3(4 * s, 2.4 * s, 3 * s), cf * CN(0, 1.2 * s, 0), col)
-	B(par, V3(2.4 * s, 1.6 * s, 2.4 * s), cf * CN(1.4 * s, 2.8 * s, 0.2 * s), shade(col, 0.1), SS)
+	local parts = {
+		B(par, V3(4 * s, 2.4 * s, 3 * s), cf * CN(0, 1.2 * s, 0), col),
+		B(par, V3(2.4 * s, 1.6 * s, 2.4 * s), cf * CN(1.4 * s, 2.8 * s, 0.2 * s), shade(col, 0.1), SS),
+	}
+	tagAll(parts, "AmbSway", { AmbPivot = cf.Position, AmbAmp = 1.2, AmbFreq = 0.35 })
+	tagAll(parts, "AmbBounce", { AmbBase = cf.Position })
 end
 
 function V.rock(par, cf, r, s, col: any)
@@ -202,8 +263,12 @@ end
 
 function V.tuft(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
-	B(par, V3(1.6 * s, 1 * s, 1.2 * s), cf * CN(0, 0.5 * s, 0), col, SS)
-	B(par, V3(0.8 * s, 1.6 * s, 0.8 * s), cf * CN(0.6 * s, 0.8 * s, 0.4 * s), shade(col, 0.12), SS)
+	local parts = {
+		B(par, V3(1.6 * s, 1 * s, 1.2 * s), cf * CN(0, 0.5 * s, 0), col, SS),
+		B(par, V3(0.8 * s, 1.6 * s, 0.8 * s), cf * CN(0.6 * s, 0.8 * s, 0.4 * s), shade(col, 0.12), SS),
+	}
+	tagAll(parts, "AmbSway", { AmbPivot = cf.Position, AmbAmp = 3, AmbFreq = 0.5 })
+	tagAll(parts, "AmbBounce", { AmbBase = cf.Position })
 end
 
 -- single studded block (hay bale, ice block, gift ...)
@@ -253,9 +318,14 @@ end
 function V.balloons(par, cf, r, s, cols: { string })
 	cf = cf * yaw(r)
 	B(par, V3(0.3 * s, 6 * s, 0.3 * s), cf * CN(0, 3 * s, 0), "ffffff", SS)
-	B(par, V3(2 * s, 2.4 * s, 2 * s), cf * CN(0, 7 * s, 0), pick(r, cols), SS)
-	B(par, V3(1.8 * s, 2.2 * s, 1.8 * s), cf * CN(1.8 * s, 6.2 * s, 0.4 * s), pick(r, cols), SS)
-	B(par, V3(1.8 * s, 2.2 * s, 1.8 * s), cf * CN(-1.6 * s, 6.4 * s, -0.4 * s), pick(r, cols), SS)
+	-- each balloon bobs on its own (own pivot = own phase)
+	for _, b in ipairs({
+		B(par, V3(2 * s, 2.4 * s, 2 * s), cf * CN(0, 7 * s, 0), pick(r, cols), SS),
+		B(par, V3(1.8 * s, 2.2 * s, 1.8 * s), cf * CN(1.8 * s, 6.2 * s, 0.4 * s), pick(r, cols), SS),
+		B(par, V3(1.8 * s, 2.2 * s, 1.8 * s), cf * CN(-1.6 * s, 6.4 * s, -0.4 * s), pick(r, cols), SS),
+	}) do
+		Tag(b, "AmbBob", { AmbPivot = b.Position, AmbAmp = 0.35 * s, AmbFreq = 0.35 })
+	end
 end
 
 -- volcanic spire: stacked dark blocks + glowing top
@@ -266,12 +336,15 @@ function V.spire(par, cf, r, s, ctx: any)
 	B(par, V3(2.4 * s, 2 * s, 2.4 * s), cf * CN(0, 7 * s, 0), "523830", SS)
 	local top = P(par, V3(1.8 * s, 0.6 * s, 1.8 * s), cf * CN(0, 8.2 * s, 0), "ff6a1a", M.Neon, NS)
 	light(top, ctx, "ff7a2e", 18, 1.5)
+	Tag(top, "AmbPulse", { AmbColor = Color3.fromHex("ffc12e"), AmbFreq = 0.45 })
+	Tag(top, "SFMAudioSpot", { SFMSound = "spot_lava" }) -- WP2 audio: 3D lava bubbling (nearest 6 play)
 end
 
 function V.lavarock(par, cf, r, s)
 	cf = cf * yaw(r)
 	B(par, V3(2.6 * s, 1.6 * s, 2.2 * s), cf * CN(0, 0.8 * s, 0), "2f2523", SS)
-	P(par, V3(1 * s, 0.6 * s, 1 * s), cf * CN(1.2 * s, 0.3 * s, 1 * s), "ff6a1a", M.Neon, NS)
+	Tag(P(par, V3(1 * s, 0.6 * s, 1 * s), cf * CN(1.2 * s, 0.3 * s, 1 * s), "ff6a1a", M.Neon, NS), "AmbPulse",
+		{ AmbColor = Color3.fromHex("ffc12e"), AmbFreq = 0.5 })
 end
 
 function V.tower(par, cf, r, s, col: any, ctx: any)
@@ -279,15 +352,20 @@ function V.tower(par, cf, r, s, col: any, ctx: any)
 	local h = rnd(r, 9, 14) * s
 	B(par, V3(4 * s, h, 4 * s), cf * CN(0, h / 2, 0), pick(r, { "242238", "2b2944", "1e2a3a" }))
 	local stripe = P(par, V3(4.2 * s, 0.6 * s, 4.2 * s), cf * CN(0, h * 0.6, 0), col, M.Neon, NS)
-	P(par, V3(4.2 * s, 0.6 * s, 4.2 * s), cf * CN(0, h + 0.3 * s, 0), col, M.Neon, NS)
+	-- neon signs flicker now and then (Neon City)
+	Tag(stripe, "AmbFlicker")
+	Tag(P(par, V3(4.2 * s, 0.6 * s, 4.2 * s), cf * CN(0, h + 0.3 * s, 0), col, M.Neon, NS), "AmbFlicker")
+	Tag(stripe, "SFMAudioSpot", { SFMSound = "spot_neon" }) -- WP2 audio: neon hum
 	light(stripe, ctx, col, 16, 1.3)
 end
 
 function V.puff(par, cf, r, s)
 	cf = cf * yaw(r)
-	B(par, V3(5 * s, 2.4 * s, 4 * s), cf * CN(0, 1.2 * s, 0), "ffffff")
-	B(par, V3(3 * s, 2 * s, 3 * s), cf * CN(1 * s, 3.2 * s, 0), "f4f8ff", SS)
-	B(par, V3(2.6 * s, 1.6 * s, 2.6 * s), cf * CN(-2.4 * s, 1.6 * s, 0.6 * s), "eef4ff", SS)
+	tagAll({
+		B(par, V3(5 * s, 2.4 * s, 4 * s), cf * CN(0, 1.2 * s, 0), "ffffff"),
+		B(par, V3(3 * s, 2 * s, 3 * s), cf * CN(1 * s, 3.2 * s, 0), "f4f8ff", SS),
+		B(par, V3(2.6 * s, 1.6 * s, 2.6 * s), cf * CN(-2.4 * s, 1.6 * s, 0.6 * s), "eef4ff", SS),
+	}, "AmbBob", { AmbPivot = cf.Position, AmbAmp = 0.5 * s, AmbFreq = 0.2 })
 end
 
 function V.pillar(par, cf, r, s, stone: any, cap: any)
@@ -302,32 +380,43 @@ function V.runestone(par, cf, r, s, stone: any, glow: any)
 	cf = cf * yaw(r)
 	local h = rnd(r, 5, 7) * s
 	B(par, V3(3 * s, h, 1.4 * s), cf * CN(0, h / 2, 0), stone)
-	P(par, V3(0.6 * s, h * 0.6, 1.5 * s), cf * CN(0, h * 0.5, 0), glow, M.Neon, NS)
+	Tag(P(par, V3(0.6 * s, h * 0.6, 1.5 * s), cf * CN(0, h * 0.5, 0), glow, M.Neon, NS), "AmbPulse",
+		{ AmbColor = Color3.fromHex("3fd9a8"), AmbFreq = 0.2 })
 end
 
 function V.voidrocks(par, cf, r, s, col: any, ctx: any)
 	cf = cf * yaw(r)
-	B(par, V3(4 * s, 2.4 * s, 3.4 * s), cf * CN(0, rnd(r, 5, 8) * s, 0), "3b2a5c")
-	B(par, V3(2.4 * s, 1.8 * s, 2.4 * s), cf * CN(2.8 * s, rnd(r, 9, 12) * s, 1 * s), "4a3570", SS)
+	-- floating void rocks drift up and down (each on its own phase)
+	for _, rk in ipairs({
+		B(par, V3(4 * s, 2.4 * s, 3.4 * s), cf * CN(0, rnd(r, 5, 8) * s, 0), "3b2a5c"),
+		B(par, V3(2.4 * s, 1.8 * s, 2.4 * s), cf * CN(2.8 * s, rnd(r, 9, 12) * s, 1 * s), "4a3570", SS),
+	}) do
+		Tag(rk, "AmbBob", { AmbPivot = rk.Position, AmbAmp = 0.6 * s, AmbFreq = 0.22 })
+	end
 	local star = P(par, V3(1.2 * s, 1.2 * s, 1.2 * s), cf * CN(-2.2 * s, rnd(r, 3, 6) * s, -1 * s), col, M.Neon, NS)
 	light(star, ctx, col, 14, 1.2)
+	Tag(star, "AmbSpin", { AmbPivot = star.Position, AmbAxis = Vector3.new(0, 1, 0), AmbSpeed = 40 })
 end
 
 function V.star(par, cf, r, s, col: any)
-	P(par, V3(1 * s, 1 * s, 1 * s), cf * CN(0, rnd(r, 1, 3) * s, 0) * ANG(0, 0.4, 0), col, M.Neon, NS)
+	local st = P(par, V3(1 * s, 1 * s, 1 * s), cf * CN(0, rnd(r, 1, 3) * s, 0) * ANG(0, 0.4, 0), col, M.Neon, NS)
+	Tag(st, "AmbSpin", { AmbPivot = st.Position, AmbAxis = Vector3.new(0, 1, 0), AmbSpeed = 45 })
 end
 
 function V.reeds(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
 	for k = 1, 3 do
 		local h = rnd(r, 2.5, 4.5) * s
-		B(par, V3(0.5 * s, h, 0.5 * s), cf * CN((k - 2) * 0.8 * s, h / 2, jit(r, 0.6) * s), if k == 2 then "6b4226" else col, SS)
+		local rd = B(par, V3(0.5 * s, h, 0.5 * s), cf * CN((k - 2) * 0.8 * s, h / 2, jit(r, 0.6) * s), if k == 2 then "6b4226" else col, SS)
+		Tag(rd, "AmbSway", { AmbPivot = (cf * CN((k - 2) * 0.8 * s, 0, 0)).Position, AmbAmp = 4, AmbFreq = 0.4 })
+		Tag(rd, "AmbBounce", { AmbBase = cf.Position })
 	end
 end
 
 function V.pad(par, cf, r, s, col: any)
 	cf = cf * yaw(r)
-	B(par, V3(3 * s, 0.4 * s, 3 * s), cf * CN(0, 0.2 * s, 0), col, SS)
+	local pd = B(par, V3(3 * s, 0.4 * s, 3 * s), cf * CN(0, 0.2 * s, 0), col, SS)
+	Tag(pd, "AmbBob", { AmbPivot = pd.Position, AmbAmp = 0.08, AmbFreq = 0.3 })
 end
 
 ----------------------------------------------------------------------------

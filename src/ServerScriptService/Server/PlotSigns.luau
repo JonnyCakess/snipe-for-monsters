@@ -490,7 +490,7 @@ function Signs.SellBooth(par: Instance, C: CFrame, plotIndex: number): BasePart
 	Signs.Npc(f, C * CN(0, 0.6, 1), { head = "f5d23a", torso = "1e6fd9", arms = "f5d23a", legs = "4cb848" }, "Noob")
 	local holder = Build.anchor(f, "SignHolder", C * CN(0, 12.5, 0))
 	bigText(holder, "SELL", "ff3b3b", 11, 4.2, 1.5)
-	Build.prompt(f, C * CN(0, 3, -d / 2 - 1.5), "Sell", plotIndex, "Sell", "Sell Animals", nil, 12)
+	Build.prompt(f, C * CN(0, 3, -d / 2 - 1.5), "Sell", plotIndex, "Sell", "Sell Monsters", nil, 12)
 	f.Parent = par
 	return holder
 end

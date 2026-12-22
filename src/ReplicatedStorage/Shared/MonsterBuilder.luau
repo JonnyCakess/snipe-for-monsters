@@ -41,6 +41,12 @@
 --   8 Ancient bronze belt, 9 Divine square golden halo + light, 10 Ethereal translucent + cyan glow,
 --   11 Cosmic neon purple/pink accents + stars, 12 Eternal big crown + rainbow aura (tag "Rainbow").
 -- Mutation: 1 Normal, 2 Silver, 3 Gold, 4 Ruby, 5 Rainbow (tag "Rainbow"), 6 Frost (ice + frost spikes + snow).
+--
+-- v12 3D MESHES: Build(s, m) first asks Shared/MonsterMeshes for an imported mesh of species s
+-- (ReplicatedStorage.MonsterMeshes). A mesh model keeps this convention (Root PrimaryPart anchored + invisible,
+-- pivot = feet centre on Y = 0, head along -Z, Weld "BodyWeld" Root -> Body, all else WeldConstraint'ed to Body)
+-- but has NO LegWelds / eyes; it carries the attribute IsMesh = true (+ MeshGait, MeshW / MeshH / MeshD). Code
+-- that animates legs must use the static-mesh path for it (see WildRenderer). BuildVoxel(s, m) = always voxel.
 
 local CollectionService = game:GetService("CollectionService")
 local Config = require(script.Parent:WaitForChild("Config"))
@@ -218,6 +224,60 @@ local function smoothFace(p: BasePart): BasePart
 	return p
 end
 
+-- Rarity particles / lights (one emitter per tier) + mutation extras (Gold light, Frost snow, sparkles).
+-- Shared by the voxel models and the 3D meshes (MonsterMeshes): root = Root, body = Body.
+local function addTierFx(root: BasePart, body: BasePart, rarity: number, mut: number)
+	local rc = rarityColor(rarity)
+	local isSecret, isAncient, isDivine = rarity == 7, rarity == 8, rarity == 9
+	local isEthereal, isCosmic, isEternal = rarity == 10, rarity == 11, rarity == 12
+	local isFrost = mut == 6
+	------------------------------------------------------------------
+	-- Rarity particles / lights (one emitter per tier)
+	------------------------------------------------------------------
+	if rarity == 6 then
+		emitter("MythicSparkles", root, ColorSequence.new(rc, rarityColor(5)), 8, { speed = NumberRange.new(2, 4), spread = Vector2.new(20, 20), accel = Vector3.zero })
+	elseif isSecret then
+		emitter("SecretEmbers", root, ColorSequence.new(SECRET_EYE, Color3.fromHex("2a0008")), 7, { speed = NumberRange.new(1, 2.5), size = 0.35 })
+	elseif isAncient then
+		emitter("AncientDust", root, ColorSequence.new(BRONZE, Color3.fromHex("ffd9a0")), 5, { speed = NumberRange.new(0.5, 1.2), spread = Vector2.new(60, 60), size = 0.35 })
+	elseif isDivine then
+		emitter("DivineSparkles", root, ColorSequence.new(HALO_GOLD, WHITE), 9, { speed = NumberRange.new(2, 4), size = 0.5 })
+	elseif isEthereal then
+		emitter("EtherealGlow", body, ColorSequence.new(ETHEREAL_CYAN, WHITE), 8, {
+			speed = NumberRange.new(0.3, 0.9), spread = Vector2.new(180, 180), lifetime = NumberRange.new(1.4, 2.2), size = 0.6, accel = Vector3.new(0, 0.6, 0),
+		})
+		light(body, ETHEREAL_CYAN, 10, 1)
+	elseif isCosmic then
+		emitter("CosmicStars", body, ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.5, COSMIC_B),
+			ColorSequenceKeypoint.new(1, COSMIC_A),
+		}), 9, { speed = NumberRange.new(0.3, 0.9), spread = Vector2.new(180, 180), lifetime = NumberRange.new(1.5, 2.5), size = 0.4, accel = Vector3.zero })
+		light(body, COSMIC_A, 9, 0.9)
+	elseif isEternal then
+		emitter("EternalSparkles", root, RAINBOW_SEQ, 12, { speed = NumberRange.new(2.5, 4.5), size = 0.55 })
+		light(body, WHITE, 12, 1.2)
+	end
+
+	------------------------------------------------------------------
+	-- Mutation extras
+	------------------------------------------------------------------
+	if mut == 3 then
+		light(body, mutationColor(3), 10, 1.2)
+	elseif isFrost then
+		emitter("Snowflakes", root, ColorSequence.new(WHITE, Color3.fromHex("bfeaff")), 7, {
+			speed = NumberRange.new(0.4, 1), spread = Vector2.new(70, 70), lifetime = NumberRange.new(1.8, 2.8),
+			accel = Vector3.new(0, -0.6, 0), size = 0.4,
+		})
+		light(body, Color3.fromHex("9fe4ff"), 9, 0.8)
+	end
+	if mut >= 3 and mut <= 5 then
+		emitter("MutationSparkles", root, if mut == 5 then RAINBOW_SEQ else ColorSequence.new(mutationColor(mut)), 4, {
+			lifetime = NumberRange.new(1.2, 2), speed = NumberRange.new(1.5, 3), size = 0.5,
+		})
+	end
+end
+
 ------------------------------------------------------------------------
 -- Axis-aligned voxel boxes. p = bevel step (0 = plain block).
 ------------------------------------------------------------------------
@@ -247,7 +307,7 @@ local function id(B: Box): number
 	return math.max(0.2, B.s.Z / 2 - B.p)
 end
 
-function MonsterBuilder.Build(s: number, m: number?): Model
+local function buildVoxel(s: number, m: number?): Model
 	local species = type(Config.Species) == "table" and Config.Species or {}
 	local si = int(s, 1)
 	local sp = species[si] or species[1] or {}
@@ -1223,52 +1283,8 @@ function MonsterBuilder.Build(s: number, m: number?): Model
 		CollectionService:AddTag(p, "Rainbow")
 	end
 
-	------------------------------------------------------------------
-	-- Rarity particles / lights (one emitter per tier)
-	------------------------------------------------------------------
-	local rc = rarityColor(rarity)
-	if rarity == 6 then
-		emitter("MythicSparkles", root, ColorSequence.new(rc, rarityColor(5)), 8, { speed = NumberRange.new(2, 4), spread = Vector2.new(20, 20), accel = Vector3.zero })
-	elseif isSecret then
-		emitter("SecretEmbers", root, ColorSequence.new(SECRET_EYE, Color3.fromHex("2a0008")), 7, { speed = NumberRange.new(1, 2.5), size = 0.35 })
-	elseif isAncient then
-		emitter("AncientDust", root, ColorSequence.new(BRONZE, Color3.fromHex("ffd9a0")), 5, { speed = NumberRange.new(0.5, 1.2), spread = Vector2.new(60, 60), size = 0.35 })
-	elseif isDivine then
-		emitter("DivineSparkles", root, ColorSequence.new(HALO_GOLD, WHITE), 9, { speed = NumberRange.new(2, 4), size = 0.5 })
-	elseif isEthereal then
-		emitter("EtherealGlow", body, ColorSequence.new(ETHEREAL_CYAN, WHITE), 8, {
-			speed = NumberRange.new(0.3, 0.9), spread = Vector2.new(180, 180), lifetime = NumberRange.new(1.4, 2.2), size = 0.6, accel = Vector3.new(0, 0.6, 0),
-		})
-		light(body, ETHEREAL_CYAN, 10, 1)
-	elseif isCosmic then
-		emitter("CosmicStars", body, ColorSequence.new({
-			ColorSequenceKeypoint.new(0, WHITE),
-			ColorSequenceKeypoint.new(0.5, COSMIC_B),
-			ColorSequenceKeypoint.new(1, COSMIC_A),
-		}), 9, { speed = NumberRange.new(0.3, 0.9), spread = Vector2.new(180, 180), lifetime = NumberRange.new(1.5, 2.5), size = 0.4, accel = Vector3.zero })
-		light(body, COSMIC_A, 9, 0.9)
-	elseif isEternal then
-		emitter("EternalSparkles", root, RAINBOW_SEQ, 12, { speed = NumberRange.new(2.5, 4.5), size = 0.55 })
-		light(body, WHITE, 12, 1.2)
-	end
-
-	------------------------------------------------------------------
-	-- Mutation extras
-	------------------------------------------------------------------
-	if mut == 3 then
-		light(body, mutationColor(3), 10, 1.2)
-	elseif isFrost then
-		emitter("Snowflakes", root, ColorSequence.new(WHITE, Color3.fromHex("bfeaff")), 7, {
-			speed = NumberRange.new(0.4, 1), spread = Vector2.new(70, 70), lifetime = NumberRange.new(1.8, 2.8),
-			accel = Vector3.new(0, -0.6, 0), size = 0.4,
-		})
-		light(body, Color3.fromHex("9fe4ff"), 9, 0.8)
-	end
-	if mut >= 3 and mut <= 5 then
-		emitter("MutationSparkles", root, if mut == 5 then RAINBOW_SEQ else ColorSequence.new(mutationColor(mut)), 4, {
-			lifetime = NumberRange.new(1.2, 2), speed = NumberRange.new(1.5, 3), size = 0.5,
-		})
-	end
+	-- rarity particles / lights + mutation extras (shared with 3D meshes, see addTierFx)
+	addTierFx(root, body, rarity, mut)
 
 	------------------------------------------------------------------
 	-- Joints
@@ -1326,6 +1342,94 @@ function MonsterBuilder.Build(s: number, m: number?): Model
 	end
 
 	return model
+end
+
+------------------------------------------------------------------------
+-- v12 3D MESHES: Build returns the imported Meshy mesh of a species when ReplicatedStorage.MonsterMeshes has one
+-- (Shared/MonsterMeshes.luau: same Root / Body / pivot / facing convention, attribute IsMesh = true, no legs),
+-- otherwise the voxel model above. BuildVoxel always builds the voxel model.
+------------------------------------------------------------------------
+MonsterBuilder.BuildVoxel = buildVoxel
+
+-- size of the voxel model (mutation 1, rarity size baked in) without Root / aura / crown / halo: the 3D mesh of
+-- the species is scaled to the same height (and at most 1.25 x the footprint). Cached per species.
+local dimsCache: { [number]: { h: number, w: number, d: number } } = {}
+local DIMS_SKIP = { Root = true, Aura = true, CrownBand = true, CrownProng = true, CrownGem = true, Halo = true }
+function MonsterBuilder.VoxelDims(s: number): { h: number, w: number, d: number }
+	local si = int(s, 1)
+	local c = dimsCache[si]
+	if c then
+		return c
+	end
+	local model = buildVoxel(si, 1)
+	local pivot = model:GetPivot()
+	local lo = Vector3.new(math.huge, math.huge, math.huge)
+	local hi = Vector3.new(-math.huge, -math.huge, -math.huge)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and not DIMS_SKIP[d.Name] and d.Transparency < 0.99 then
+			local cf = pivot:ToObjectSpace(d.CFrame)
+			local hx, hy, hz = d.Size.X / 2, d.Size.Y / 2, d.Size.Z / 2
+			for _, sx in ipairs({ -1, 1 }) do
+				for _, sy in ipairs({ -1, 1 }) do
+					for _, sz in ipairs({ -1, 1 }) do
+						local p = cf * Vector3.new(sx * hx, sy * hy, sz * hz)
+						lo = Vector3.new(math.min(lo.X, p.X), math.min(lo.Y, p.Y), math.min(lo.Z, p.Z))
+						hi = Vector3.new(math.max(hi.X, p.X), math.max(hi.Y, p.Y), math.max(hi.Z, p.Z))
+					end
+				end
+			end
+		end
+	end
+	model:Destroy()
+	c = if lo.X <= hi.X then { h = math.max(0.5, hi.Y), w = hi.X - lo.X, d = hi.Z - lo.Z } else { h = 7, w = 4, d = 4 }
+	dimsCache[si] = c
+	return c
+end
+
+local MESH_HELPERS = {
+	dims = MonsterBuilder.VoxelDims,
+	fx = addTierFx,
+	mut = function(m: number)
+		return MUT[m]
+	end,
+	rarityColor = rarityColor,
+	mutationColor = mutationColor,
+}
+MonsterBuilder.MeshHelpers = MESH_HELPERS
+
+local Meshes: any = nil -- nil = not tried, false = unavailable
+local meshWarned = false
+local function getMeshes(): any
+	if Meshes == nil then
+		local mod = script.Parent:FindFirstChild("MonsterMeshes")
+		local ok, res = false, nil
+		if mod then
+			ok, res = pcall(require, mod)
+		end
+		Meshes = if ok and type(res) == "table" then res else false
+	end
+	return Meshes or nil
+end
+
+function MonsterBuilder.HasMesh(s: number): boolean
+	local mm = getMeshes()
+	return mm ~= nil and Config.UseMeshes ~= false and mm.Has(int(s, 1))
+end
+
+function MonsterBuilder.Build(s: number, m: number?): Model
+	if Config.UseMeshes ~= false then
+		local mm = getMeshes()
+		if mm then
+			local ok, model = pcall(mm.Build, int(s, 1), m, MESH_HELPERS)
+			if ok and typeof(model) == "Instance" then
+				return model
+			elseif not ok and not meshWarned then
+				meshWarned = true
+				warn("[MonsterBuilder] 3D mesh build failed, using the voxel model:", model)
+			end
+		end
+	end
+	return buildVoxel(s, m)
 end
 
 ------------------------------------------------------------------------

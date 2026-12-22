@@ -405,6 +405,27 @@ function Config.ConvertV1Species(oldS: number): number
 end
 
 ----------------------------------------------------------------------------
+-- v12 3D MONSTER MESHES (Meshy -> Studio 3D Importer -> ReplicatedStorage.MonsterMeshes). See README
+-- "3D monster meshes" and Shared/MonsterMeshes.luau. A species with an imported mesh is built from it
+-- (static mesh, animated by code); every other species keeps the LEGO voxel model.
+----------------------------------------------------------------------------
+Config.UseMeshes = true -- false = always the voxel models (quick A/B switch)
+-- The 18 hero species of the first Meshy round (one per biome: the biome's slot-8 "boss").
+Config.MeshHeroes = { 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144 }
+-- Asset ids of uploaded Models/Folders holding meshes (Studio: right-click the MonsterMeshes folder > Save to
+-- Roblox). The server loads them at start into ReplicatedStorage.MonsterMeshes, so the meshes survive a re-pack
+-- of the place file. Must be owned by the game's creator (InsertService rule). Example: { 1234567890 }.
+Config.MeshPackAssetIds = {}
+-- Default fix for EVERY mesh (e.g. yaw = 180 if all your imports walk backwards).
+Config.MeshFixDefault = { yaw = 0 }
+-- Per-species fixes, by species id: yaw (deg, turns the mesh so its face looks along -Z), pitch / roll (deg),
+-- scale (x the automatic size), y (studs up / down after grounding), gait ("hop" | "waddle" | "float"),
+-- crownZ (crown position along the body, -1 back .. 1 front, default 0.35) and crownY (fraction of the height,
+-- default 1). The same keys can also be set as ATTRIBUTES on the imported model in Studio (Yaw, Pitch, Roll,
+-- Scale, Y, Gait, CrownZ, CrownY); attributes win. Example: Config.MeshFix[8] = { yaw = 180, scale = 1.1 }
+Config.MeshFix = {} :: { [number]: { [string]: any } }
+
+----------------------------------------------------------------------------
 -- World layout (studs). Plot things use plot-local coords: origin = Config.PlotOrigin(i). The valley (lane)
 -- is ONE shared world-space valley since v4 (see LaneHalfAt).
 -- v5: plots are ROTATED (see PlotOrigin) — always use CFrame maths (origin * local). Canyon runs toward -Z.
@@ -699,10 +720,22 @@ Config.Tutorial = {
 -- the biome's top `topTiers` rarities; at most one per `gap` seconds per player.
 Config.SpawnAnnounce = { minRarity = 6, topTiers = 2, gap = 20 }
 
--- Sound overrides (client, Effects.luau). Every sound name in the bank (see README "Sounds") plays a Roblox
+-- Sound overrides (client, Client/Audio.luau). Every sound name in the bank (see README "Sounds") plays a Roblox
 -- built-in sound by default. Put a Creator Store sound here to replace one, e.g.
 --   shoot = "rbxassetid://1234567890",
 --   reveal_epic = { id = "rbxassetid://1234567890", pitch = 1, volume = 0.6 },
+-- Living-world slots (README "Sounds" has a Creator Store search term for each). Slots marked * are SILENT until
+-- you give them an id; the others play a re-pitched built-in sound until then.
+--   Beds (loops, crossfade by zone): amb_lobby amb_meadow amb_woods amb_jungle amb_swamp amb_candy amb_desert
+--     amb_snow amb_lagoon amb_deep amb_cave amb_carnival amb_haunt amb_lava amb_blossom amb_city amb_sky
+--     amb_ruins amb_void
+--   Sweeteners (random far one-shots): sw_bird sw_frog* sw_owl* sw_bat* sw_chime sw_drip sw_bubble sw_ember*
+--     sw_crackle* sw_zap* sw_whoosh_far sw_star*
+--   3D spots / one-shots: spot_chest_ready* spot_lava spot_water spot_neon* spot_tunnel_breath tunnel_peek
+--     critter_flee bounce_soft
+--   Weather + music: weather_lucky* (loop while server luck is on), music_lobby* (lobby theme), music_hunt*
+--     (layer added while scoped; same tempo/length as music_lobby), stinger_rare* (falls back to "announce")
+-- Loops (amb_*, spot_*, weather_*, music_*) must be uploaded as seamless loops; use volume to balance them.
 Config.SoundIds = {}
 
 ----------------------------------------------------------------------------

@@ -20,6 +20,91 @@ local annShowing = false
 local annY = 112
 
 ----------------------------------------------------------------------------
+-- v13 toasts (init.luau UI.Toast builds through here): colour role chip (reward = warm gold/green tick, info = cool
+-- blue "i", error = red "!"), navy glass body with a role-coloured rim, slide-down + fade in, newest at the bottom,
+-- max 3 (the oldest shrinks away), 2.6 s life.
+----------------------------------------------------------------------------
+local toastList: { Frame } = {}
+local toastOrder = 0
+
+local function toastRole(color: Color3?): (string, Color3)
+	if typeof(color) ~= "Color3" then return "info", Theme.Role.Info end
+	local h, sat, v = color:ToHSV()
+	if sat < 0.2 then return "info", Theme.Role.Info end
+	if h < 0.04 or h > 0.93 then return "error", Theme.Role.Cant end
+	if h >= 0.08 and h <= 0.45 then return "reward", color end -- yellow..green = reward
+	if h > 0.45 and h < 0.75 then return "info", color end
+	return "reward", color
+end
+
+local function toastChip(parent: Instance, role: string, col: Color3, z: number)
+	local chip = New("Frame", { Name = "Chip", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(28, 28), ZIndex = z, Parent = parent })
+	Theme.Corner(chip, UDim.new(1, 0))
+	Theme.Stroke(chip, 2, Theme.Ink, true)
+	Theme.Gradient(chip, Theme.Lighter(col, 0.3), Theme.Darker(col, 0.8), 90)
+	if role == "reward" then
+		for _, a in ipairs({ { 0.36, 0.6, 0.18, 0.42, -45 }, { 0.6, 0.48, 0.18, 0.72, 40 } }) do
+			local f = New("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(a[1], a[2]), Size = UDim2.fromScale(a[3], a[4]), Rotation = a[5], ZIndex = z + 1, Parent = chip })
+			Theme.Corner(f, UDim.new(1, 0))
+		end
+	else
+		Theme.Text({ Text = if role == "error" then "!" else "i", Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5), Max = 22, Stroke = 2, ZIndex = z + 1, Parent = chip })
+	end
+end
+
+function Popups.Toast(holder: Instance, text: string, color: Color3?, W: number?)
+	if not holder then return end
+	toastOrder += 1
+	local role, col = toastRole(color)
+	local tsz = 22
+	local w = math.min((W or 1000) - 40, 480, Theme.TextWidth(tostring(text), tsz) + 70)
+	w = math.max(w, 160)
+	local f = New("Frame", { Name = "Toast", BackgroundTransparency = 1, Size = UDim2.fromOffset(w, 40), LayoutOrder = toastOrder, ZIndex = 1 })
+	local body = New("Frame", { Name = "Body", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1),
+		ZIndex = 1, Parent = f })
+	Theme.Corner(body, 14)
+	local st = Theme.Stroke(body, 2.5, col:Lerp(Theme.Ink, 0.35), true)
+	local g = Theme.Gradient(body, Color3.fromHex("252c46"), Color3.fromHex("121626"), 90)
+	local _ = g
+	body.BackgroundTransparency = 0.08
+	Theme.Gloss(body, 1, UDim.new(0, 14), 0.45, 0.8)
+	toastChip(body, role, col, 2)
+	local lbl = Theme.Text({ Text = tostring(text), Size = UDim2.new(1, -52, 1, -10), Position = UDim2.new(0, 42, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5), Max = tsz, Stroke = 2.5, Color = if role == "info" and typeof(color) ~= "Color3" then Theme.White else col,
+		XAlign = "Left", ZIndex = 3, Parent = body })
+	if role == "error" then lbl.TextColor3 = Color3.fromHex("ff8a8f") end -- readable on navy
+	if role == "reward" then lbl.TextColor3 = Theme.White:Lerp(col, 0.75) end
+	f.Parent = holder
+	-- slide down + scale in
+	local sc = Theme.ScaleOf(f)
+	sc.Scale = 0.6
+	body.Position = UDim2.fromOffset(0, -14)
+	Theme.Tween(sc, 0.28, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	Theme.Tween(body, 0.22, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	table.insert(toastList, f)
+	while #toastList > 3 do
+		local old = table.remove(toastList, 1)
+		if old then
+			Theme.Tween(Theme.ScaleOf(old), 0.15, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			task.delay(0.16, function() old:Destroy() end)
+		end
+	end
+	task.delay(2.6, function()
+		if not f.Parent then return end
+		Theme.Tween(sc, 0.2, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		Theme.Tween(st, 0.2, { Transparency = 1 })
+		task.wait(0.2)
+		local i = table.find(toastList, f)
+		if i then table.remove(toastList, i) end
+		f:Destroy()
+	end)
+	return f
+end
+
+----------------------------------------------------------------------------
 -- unlock popups
 ----------------------------------------------------------------------------
 local function owned(kind: string, index: number): boolean
@@ -80,10 +165,12 @@ local function build(kind: string, index: number)
 		Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(W, Hh), ZIndex = Z, Parent = layer })
 	current = f
 	if ctx.SetTopHidden then ctx.SetTopHidden(true, "unlock") end
-	local body = New("Frame", { Name = "Body", BackgroundColor3 = Theme.Navy, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1),
+	Theme.Shadow(f, UDim2.fromScale(1, 1), UDim2.new(), nil, Z, UDim.new(0, 12), 0.55, 5)
+	local body = New("Frame", { Name = "Body", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1),
 		ZIndex = Z, Parent = f })
 	Theme.Corner(body, 12)
 	Theme.Stroke(body, 3, Theme.NavyDark, true)
+	Theme.Gradient(body, Color3.fromHex("262c46"), Theme.NavyDark, 90)
 
 	-- header (rounded top, square bottom)
 	local head = New("Frame", { Name = "Header", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, HEAD),
@@ -94,6 +181,7 @@ local function build(kind: string, index: number)
 		Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 12), ZIndex = Z + 1, Parent = head })
 	Theme.Gradient(sq, Color3.fromHex("9a35ec"), Color3.fromHex("8a2be2"), 90)
 	Theme.Stripes(head, Z + 2, 0.88, 3)
+	Theme.Gloss(head, Z + 2, UDim.new(0, 12), 0.5, 0.6)
 	New("Frame", { Name = "Line", BackgroundColor3 = Theme.NavyDark, BorderSizePixel = 0, Position = UDim2.new(0, 0, 1, 0),
 		Size = UDim2.new(1, 0, 0, 2), ZIndex = Z + 2, Parent = head })
 	Theme.Text({ Name = "Title", Text = if isGun then "NEW GUN UNLOCKED!" else "NEW DUMMY UNLOCKED!", Size = UDim2.new(1, -66, 1, -10),
@@ -109,6 +197,7 @@ local function build(kind: string, index: number)
 	Theme.Corner(tile, 8)
 	Theme.Stroke(tile, 2, Theme.NavyDark, true)
 	Theme.Gradient(tile, Color3.fromHex("6fc0ff"), Color3.fromHex("2a7fe0"), 90)
+	Theme.Gloss(tile, Z + 1, UDim.new(0, 8), 0.45, 0.6)
 	local name: string
 	if isGun then
 		name = tostring(item.name)
@@ -127,7 +216,7 @@ local function build(kind: string, index: number)
 	Theme.Text({ Name = "Price", Text = Config.Format(tonumber(item.cost) or 0), Size = UDim2.fromOffset(110, 22), Position = UDim2.fromOffset(116, HEAD + 55),
 		Max = 20, Stroke = 2.5, Color = Theme.HudCash, XAlign = "Left", ZIndex = Z + 3, Parent = body })
 
-	Widgets.Button({ Parent = body, Name = "Buy", Color = "green", Text = "BUY", Max = 22, Radius = 9,
+	Widgets.Button({ Parent = body, Name = "Buy", Color = "buy", Text = "BUY", Max = 22, Radius = 9,
 		Size = UDim2.fromOffset(90, 36), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, HEAD + 40), ZIndex = Z + 4,
 		OnClick = function()
 			-- success / fail sounds come from UI.Action (buy / upgrade / err)
@@ -287,6 +376,7 @@ local function showAnnounce(item)
 	})
 	g.Parent = f
 	f.BackgroundTransparency = 0.1
+	Theme.Gloss(f, 1, UDim.new(0, 12), 0.45, 0.75)
 	local l = Theme.Text({ Text = tostring(item.text), Size = UDim2.new(1, -20, 1, -6), Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5), Max = 24, Stroke = 3, Color = col, ZIndex = 2, Parent = f })
 	Theme.Sound("announce") -- server-wide banner (rare catch / weather event)
@@ -352,6 +442,22 @@ function Popups.CaughtBanner(result: any, seconds: number?)
 	Theme.Corner(main, 14)
 	Theme.Stroke(main, 4, Theme.Ink, true)
 	Theme.Gradient(main, Theme.Colors.mint[1], Theme.Colors.mint[2], 90)
+	Theme.Gloss(main, 5, UDim.new(0, 14), 0.45, 0.55)
+	-- v13: inner rim in the monster's rarity colour (rarity colour = UI colour everywhere)
+	do
+		local sp = C.Species[pet.s]
+		local _, rar = Theme.Rarity(tonumber(sp and sp.rarity) or 1)
+		local rim = New("Frame", { Name = "RarityRim", BackgroundTransparency = 1, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6),
+			ZIndex = 6, Parent = main })
+		Theme.Corner(rim, 11)
+		local rs = Theme.Stroke(rim, 3, if typeof(rar.color) == "Color3" then rar.color else Color3.new(1, 1, 1), true)
+		if rar.rainbow or rar.color2 then
+			local gg = Instance.new("UIGradient")
+			gg.Color = if rar.rainbow then Theme.RainbowSeq() else ColorSequence.new(rar.color, rar.color2)
+			gg.Parent = rs
+		end
+		pcall(function() (rim :: any).Interactable = false end)
+	end
 	Widgets.Icon("clover", f, UDim2.fromOffset(96, 87), UDim2.new(0, -48, 0.5, 0), Vector2.new(0, 0.5), 8)
 
 	Theme.Text({ Name = "Head", Text = "YOU CAUGHT", Size = UDim2.new(1, -70, 0, 20), Position = UDim2.new(0.5, 18, 0, 6), AnchorPoint = Vector2.new(0.5, 0),

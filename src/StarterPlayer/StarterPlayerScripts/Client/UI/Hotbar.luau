@@ -108,24 +108,34 @@ local function clearContent(sl)
 	end
 	sl.petId = nil
 	sl.kind = nil
+	if sl.bar then sl.bar.Visible = false end
 end
 
 local function makeSlot(i: number)
 	local holder = New("Frame", { Name = "Slot" .. i, BackgroundTransparency = 1, Size = UDim2.fromOffset(SLOT, SLOT),
 		LayoutOrder = i, ZIndex = 2, Visible = false, Parent = bar })
-	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.SlotDark,
-		BackgroundTransparency = 0.35, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = holder })
-	Theme.Corner(btn, 7)
-	local stroke = Theme.Stroke(btn, 2.5, Color3.new(1, 1, 1), true)
-	stroke.Transparency = 1
+	-- v13: navy glass slot (gradient + soft top gloss + faint rim), rarity bar along the bottom for monsters,
+	-- white rim + lift when equipped, shared hover / press juice
+	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.22, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = holder })
+	Theme.Corner(btn, 8)
+	Theme.Gradient(btn, Color3.fromHex("2b3250"), Color3.fromHex("10131f"), 90)
+	local rim = Theme.Stroke(btn, 1.5, Color3.new(1, 1, 1), true)
+	rim.Transparency = 0.8
+	local stroke = rim
+	Theme.Gloss(btn, 2, UDim.new(0, 8), 0.4, 0.82)
+	local bar = New("Frame", { Name = "RarityBar", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.new(1, -10, 0, 3), ZIndex = 6, Visible = false, Parent = btn })
+	Theme.Corner(bar, UDim.new(1, 0))
 	local content = New("Frame", { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = btn })
 	pcall(function() (content :: any).Interactable = false end)
 	local key = Theme.Text({ Name = "Key", Text = tostring(i % 10), Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(3, 2),
 		Max = 13, Stroke = 1.5, XAlign = "Left", YAlign = "Top", ZIndex = 8, Parent = btn })
+	Theme.Press(btn, holder, 1.08, 0.9)
 	btn.Activated:Connect(function()
 		press(i)
 	end)
-	slots[i] = { holder = holder, btn = btn, stroke = stroke, key = key, content = content }
+	slots[i] = { holder = holder, btn = btn, stroke = stroke, key = key, content = content, bar = bar }
 end
 
 local function buildTool(sl)
@@ -147,6 +157,21 @@ local function buildPet(sl, p: any)
 		Thumbs.Make({ Parent = sl.content, s = p.s, m = p.m, Size = UDim2.new(1, -4, 1, -6), Position = UDim2.new(0.5, 0, 0.5, 3),
 			AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 4 })
 	end)
+	-- rarity colour bar (rarity colour language)
+	if sl.bar then
+		local sp = Config.Species[p.s]
+		local _, rar = Theme.Rarity(tonumber(sp and sp.rarity) or 1)
+		sl.bar.BackgroundColor3 = if typeof(rar.color) == "Color3" then rar.color else Color3.new(1, 1, 1)
+		local og = sl.bar:FindFirstChildOfClass("UIGradient")
+		if og then og:Destroy() end
+		if rar.rainbow or rar.color2 then
+			sl.bar.BackgroundColor3 = Color3.new(1, 1, 1)
+			local g = Instance.new("UIGradient")
+			g.Color = if rar.rainbow then Theme.RainbowSeq() else ColorSequence.new(rar.color, rar.color2)
+			g.Parent = sl.bar
+		end
+		sl.bar.Visible = true
+	end
 	local okInc, inc = pcall(Config.PetIncome, p)
 	Theme.Text({ Name = "Income", Text = "$" .. Config.Format(if okInc then inc else 0) .. "/s", Size = UDim2.new(1, -14, 0, 11),
 		Position = UDim2.new(1, -2, 0, 3), AnchorPoint = Vector2.new(1, 0), Max = 10, Stroke = 1.2, Color = Theme.CashGreen,
@@ -154,7 +179,7 @@ local function buildPet(sl, p: any)
 	local m = tonumber(p.m) or 1
 	if m > 1 and Config.Mutations[m] then
 		local l = Theme.Text({ Name = "Mutation", Text = string.upper(tostring(Config.Mutations[m].name)), Size = UDim2.new(1, -4, 0, 10),
-			Position = UDim2.new(0.5, 0, 1, -2), AnchorPoint = Vector2.new(0.5, 1), Max = 9, Stroke = 1.2, Color = mutationColor(m),
+			Position = UDim2.new(0.5, 0, 1, -5), AnchorPoint = Vector2.new(0.5, 1), Max = 9, Stroke = 1.2, Color = mutationColor(m),
 			ZIndex = 7, Parent = sl.content })
 		if m == 5 then
 			Theme.ApplyMutation(l, 5)
@@ -283,8 +308,10 @@ function Hotbar.Step(dt: number)
 	local eq = isEquipped()
 	if eq ~= equipped then
 		equipped = eq
-		slots[1].stroke.Transparency = if eq then 0 else 1
-		slots[1].btn.BackgroundTransparency = if eq then 0.2 else 0.35
+		slots[1].stroke.Transparency = if eq then 0 else 0.8
+		slots[1].stroke.Thickness = if eq then 2.5 else 1.5
+		slots[1].btn.BackgroundTransparency = if eq then 0.08 else 0.22
+		Theme.Bounce(slots[1].holder, if eq then 1.12 else 0.92)
 	end
 	-- the tool can appear after the snapshot (respawn): re-check slot 1
 	local tool = hasTool()

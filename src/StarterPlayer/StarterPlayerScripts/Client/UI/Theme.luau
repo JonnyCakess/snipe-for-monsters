@@ -52,6 +52,158 @@ Theme.NameBlue = Color3.fromHex("7cb8ff")    -- "Straw Dummy" in the unlock popu
 Theme.LuckyText = Color3.fromHex("fff1a6")   -- "LUCKY SNIPE" cream-yellow
 Theme.SlotDark = Color3.fromHex("1a1e24")    -- hotbar slots
 
+-- v13 (LIVING_WORLD.md (c) "UI hierarchy"): fixed colour meanings, never mixed.
+--   Buy   green  = buy / affordable / money / claim (the CTA)     Cant  red  = can't afford / close / danger / errors
+--   Premium gold = luck / Lucky Snipe / premium only               Info  blue = info badges, neutral actions (equip, details)
+--   Rainbow      = only "Most Value" badges and Secret+ items      Reward (toasts) warm, Info (toasts) cool, Error red
+Theme.Role = {
+	Buy = Color3.fromHex("2fd64a"),
+	Cant = Color3.fromHex("c8343f"),
+	Premium = Color3.fromHex("ffc21a"),
+	Info = Color3.fromHex("3aa0ff"),
+	Reward = Color3.fromHex("ffd23a"),
+	Chrome = Color3.fromHex("1b2034"),
+	ChromeDark = Color3.fromHex("10131f"),
+}
+-- CTA button pairs (S 70-80 %, V 80-90 % at the bottom stop) for Widgets.Button Color names
+Theme.Colors.buy = { Color3.fromHex("6ff07a"), Color3.fromHex("1fae3a") }
+Theme.Colors.cant = { Color3.fromHex("ff7a7f"), Color3.fromHex("c8343f") }
+Theme.Colors.premium = { Color3.fromHex("ffe36b"), Color3.fromHex("f0a010") }
+Theme.Colors.info = { Color3.fromHex("6cc4ff"), Color3.fromHex("2a7fe0") }
+Theme.Colors.white = { Color3.fromHex("ffffff"), Color3.fromHex("cfd6de") }
+Theme.Colors.navy = { Color3.fromHex("343a55"), Color3.fromHex("1b2034") }
+Theme.Colors.slate = { Color3.fromHex("8fa3d9"), Color3.fromHex("4a5b8f") } -- calm progress fill (not a call to action)
+
+-- toned-down card background for a saturated base colour: S 30-45 %, V 85-92 % on top, a deeper tint at the bottom,
+-- so the saturated CTA button on the card is the brightest thing (Pixar "value first"). Returns top, bottom.
+function Theme.CardTint(c: Color3, depth: number?): (Color3, Color3)
+	local h, s, v = c:ToHSV()
+	if s < 0.08 then
+		-- greys (Common) / black (Secret): neutral slate
+		local top = if v < 0.3 then Color3.fromHex("5d6070") else Color3.fromHex("b9c0cc")
+		return top, Theme.Darker(top, 0.62)
+	end
+	local ts = math.clamp(s * 0.5, 0.3, 0.45)
+	local top = Color3.fromHSV(h, ts, 0.9)
+	local bottom = Color3.fromHSV(h, math.clamp(s * 0.62, 0.38, 0.6), (depth or 0.62))
+	return top, bottom
+end
+
+-- three-stop "glossy" sequence (top, mid break, bottom) used by premium buttons / pills
+function Theme.GlossSeq(top: Color3, bottom: Color3): ColorSequence
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, top),
+		ColorSequenceKeypoint.new(0.5, top:Lerp(bottom, 0.45)),
+		ColorSequenceKeypoint.new(0.52, top:Lerp(bottom, 0.62)),
+		ColorSequenceKeypoint.new(1, bottom),
+	})
+end
+
+-- soft white top gloss (white -> clear) over the upper part of a rounded frame. Returns the frame.
+function Theme.Gloss(parent: Instance, z: number, radius: UDim?, height: number?, alpha: number?): Frame
+	local f = Instance.new("Frame")
+	f.Name = "Gloss"
+	f.BackgroundColor3 = Color3.new(1, 1, 1)
+	f.BorderSizePixel = 0
+	f.Size = UDim2.fromScale(1, height or 0.5)
+	f.ZIndex = z
+	if radius and radius.Scale >= 0.5 then
+		-- round badge: an inset capsule so the gloss never pokes past the circle
+		f.AnchorPoint = Vector2.new(0.5, 0)
+		f.Position = UDim2.fromScale(0.5, 0.06)
+		f.Size = UDim2.fromScale(0.7, (height or 0.5) * 0.8)
+	end
+	if radius then
+		local c = Instance.new("UICorner")
+		c.CornerRadius = radius
+		c.Parent = f
+	end
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, alpha or 0.6), NumberSequenceKeypoint.new(1, 1) })
+	g.Parent = f
+	pcall(function() (f :: any).Interactable = false end)
+	f.Parent = parent
+	return f
+end
+
+-- soft drop shadow behind a rounded frame (sibling placed under it). Returns the shadow frame.
+function Theme.Shadow(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2?, z: number, radius: UDim?, alpha: number?, dy: number?): Frame
+	local f = Instance.new("Frame")
+	f.Name = "DropShadow"
+	f.BackgroundColor3 = Color3.new(0, 0, 0)
+	f.BackgroundTransparency = alpha or 0.6
+	f.BorderSizePixel = 0
+	f.AnchorPoint = anchor or Vector2.zero
+	f.Position = pos + UDim2.fromOffset(0, dy or 6)
+	f.Size = size
+	f.ZIndex = z
+	local c = Instance.new("UICorner")
+	c.CornerRadius = radius or UDim.new(0, 14)
+	c.Parent = f
+	pcall(function() (f :: any).Interactable = false end)
+	f.Parent = parent
+	return f
+end
+
+-- standard button juice (DevForum "silky smooth buttons"): hover UIScale 1 -> 1.05 (0.12 s Quad Out),
+-- press 0.94 (0.06 s), release -> rest (0.18 s Back Out). btn = the GuiButton receiving input, scaleOf = the object whose
+-- UIScale animates (usually the holder). Hover only with a mouse.
+function Theme.Press(btn: GuiButton, scaleOf: Instance, hover: number?, down: number?)
+	local UIS = game:GetService("UserInputService")
+	local sc = Theme.ScaleOf(scaleOf)
+	local hovering, pressed = false, false
+	local up = hover or 1.05
+	local function rest(back: boolean?)
+		local target = if hovering then up else 1
+		if back then
+			Theme.Tween(sc, 0.18, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		else
+			Theme.Tween(sc, 0.12, { Scale = target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		end
+	end
+	btn.MouseEnter:Connect(function()
+		if not (UIS.MouseEnabled and not UIS.TouchEnabled) then return end
+		hovering = true
+		if not pressed then rest(false) end
+	end)
+	btn.MouseLeave:Connect(function()
+		hovering = false
+		if pressed then
+			pressed = false
+			rest(true)
+		else
+			rest(false)
+		end
+	end)
+	btn.MouseButton1Down:Connect(function()
+		pressed = true
+		Theme.Tween(sc, 0.06, { Scale = down or 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	end)
+	btn.MouseButton1Up:Connect(function()
+		if pressed then
+			pressed = false
+			rest(true)
+		end
+	end)
+	-- touch / gamepad activation without Down/Up events
+	btn.Activated:Connect(function()
+		if pressed then
+			pressed = false
+		end
+		rest(true)
+	end)
+end
+
+-- approximate text width in design units (FredokaOne caps); used to fit pills around text before TextBounds exist
+function Theme.TextWidth(text: string, size: number): number
+	local ok, v = pcall(function()
+		return game:GetService("TextService"):GetTextSize(text, size, Theme.Font, Vector2.new(4000, 4000))
+	end)
+	if ok and typeof(v) == "Vector2" and v.X > 0 then return v.X end
+	return #text * size * 0.62
+end
+
 -- light diagonal stripes over a header (SFA window/popup headers). Adds a white overlay frame with a striped
 -- transparency gradient; returns it.
 function Theme.Stripes(parent: Instance, z: number?, alpha: number?, count: number?): Frame

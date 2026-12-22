@@ -20,6 +20,11 @@
 -- with a critically damped spring. FOV ~constant (ScopeTravel.fov, tightening toward gunFovMin at full travel
 -- for better guns). Yaw/pitch are relative to straight down the lane (-Z). ModeController.ScopeCamPos() gives the
 -- current scope camera position (Cinematic uses it).
+-- v12 BULLET CAM: a shot that hits a wild starts BulletCam (the camera chases a LEGO bullet to the monster) while the
+-- Shoot RF runs in parallel; cinematic = true (bulletCine) hides the scope HUD / frees the mouse during it. The
+-- result is handled after the impact: catch -> ShowRoll (Cinematic "start" takes the camera over from the bullet
+-- cam), anything else -> feedback + fly back into the scope. Any click / tap / Space / SHOOT during the flight skips
+-- to the impact; every mode exit (leaveMode) aborts it. Misses keep the plain tracer (no camera move).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -35,6 +40,47 @@ local Client = script.Parent
 local Store = require(Client:WaitForChild("Store"))
 local Effects = require(Client:WaitForChild("Effects"))
 local WildRenderer = require(Client:WaitForChild("WildRenderer"))
+-- v12: bullet cam (camera chases the bullet to the monster); optional, the plain bullet is used without it
+local BulletCam: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(Client:WaitForChild("BulletCam", 10))
+	end)
+	if ok and type(mod) == "table" then
+		BulletCam = mod
+	else
+		warn("[ModeController] BulletCam unavailable:", mod)
+	end
+end
+-- v13: colour grade beats / target rim (Client/Grade.luau). Optional and loaded on first use (Grade reads
+-- ModeController lazily, so there is no require cycle); every call is a silent no-op without it.
+local gradeMod: any = nil
+local gradeTried = false
+local function grade(fn: string, ...: any)
+	if not gradeTried then
+		gradeTried = true
+		local ok, m = pcall(function()
+			return require(Client:WaitForChild("Grade", 5))
+		end)
+		if ok and type(m) == "table" then
+			gradeMod = m
+		end
+	end
+	if gradeMod and type(gradeMod[fn]) == "function" then
+		pcall(gradeMod[fn], ...)
+	end
+end
+local aimModel: Instance? = nil -- wild model carrying the target rim
+local function setAimModel(m: Instance?)
+	if m == aimModel then
+		return
+	end
+	if (m == nil) ~= (aimModel == nil) then
+		grade(if m then "Push" else "Clear", "target")
+	end
+	aimModel = m
+	grade("SetTarget", m)
+end
 local ModelKit: any = nil
 do
 	local ok, mod = pcall(function()
@@ -117,6 +163,7 @@ local lastScope: boolean? = nil
 local lastGun = 0
 local armed = { snipe = true, train = true } -- zone may trigger only after being outside it
 local cinematic = false -- Cinematic module owns the camera while true
+local bulletCine = false -- v12: cinematic = true was set by the bullet cam (released on its end unless handed off)
 local lastHit = nil -- { pos = ground point under the monster, hit = ray hit point, s, id, t }
 local aimTimer = 0
 local equipTimer = 0
@@ -668,10 +715,12 @@ end
 local function updateAim(cam: Camera)
 	local res = castCenter(cam)
 	local info = nil
+	local aimed: Instance? = nil
 	if res then
 		local id = wildIdFrom(res.Instance)
 		local w = id ~= nil and WildRenderer.Get(id) or nil
 		if w then
+			aimed = w.model
 			local sp = Config.Species[w.s]
 			local bi = Config.Biomes[w.b]
 			if sp and bi then
@@ -688,6 +737,7 @@ local function updateAim(cam: Camera)
 			end
 		end
 	end
+	setAimModel(aimed)
 	uiCall("SetAim", info)
 end
 
@@ -708,6 +758,7 @@ local function handleShootResult(r, id, w, hitPos: Vector3, groundAtShot: Vector
 		-- our own catch may already have removed the model)
 		local ground = groundAtShot or hitPos
 		lastHit = { pos = ground, hit = hitPos, s = (w and w.s) or r.s, id = id, t = os.clock() }
+		setAimModel(nil)
 		WildRenderer.Remove(id, true)
 		Effects.Sound("hit")
 		uiCall("HitMarker")
@@ -734,6 +785,64 @@ local function handleShootResult(r, id, w, hitPos: Vector3, groundAtShot: Vector
 	-- COOLDOWN: silently ignored
 end
 
+local BULLET_HOLD_TIMEOUT = 3 -- v12: bullet landed, no server answer after this long -> back to the scope
+
+-- v12: current scope camera pose (what onRender draws), for the bullet cam's fly-back
+local function scopeCamCF(): (CFrame, number)
+	return CFrame.new(0, camY, camZ)
+		* CFrame.Angles(0, yaw, 0)
+		* CFrame.Angles(math.clamp(pitch + kick, PITCH_MIN, PITCH_MAX + math.rad(3)), 0, 0), camFov
+end
+
+-- v12: the bullet cam set cinematic = true; give the camera / HUD / mouse back to snipe mode (no-op if not ours)
+local function releaseBulletCine()
+	if not bulletCine then
+		return
+	end
+	bulletCine = false
+	if cinematic then
+		ModeController.SetCinematic(false)
+	end
+end
+
+-- v12: start the bullet cam for a hit on wild `id`; returns its token or nil (then the plain bullet is used)
+local function startBulletCam(cam: Camera, from: Vector3, hitPos: Vector3, w: any, id: any, color: Color3): number?
+	if not BulletCam or cinematic or mode ~= "snipe" then
+		return nil
+	end
+	local ok, token = pcall(BulletCam.Start, {
+		from = from,
+		hit = hitPos,
+		wild = w,
+		id = id,
+		camCF = cam.CFrame,
+		fov = cam.FieldOfView,
+		color = color,
+		alive = function()
+			return mode == "snipe" and cinematic and bulletCine
+		end,
+		getReturn = scopeCamCF,
+		onFinish = function(reason: string)
+			if reason == "handoff" then
+				bulletCine = false -- the catch cinematic owns cinematic = true now
+			else
+				releaseBulletCine()
+			end
+		end,
+	})
+	if not ok then
+		warn("[ModeController] bullet cam failed:", token)
+		return nil
+	end
+	if type(token) ~= "number" then
+		return nil
+	end
+	-- hide the scope / HUD, free the mouse, pause the scope camera (bulletCine marks it as ours)
+	bulletCine = true
+	ModeController.SetCinematic(true)
+	return token
+end
+
 local function snipeShoot()
 	local now = os.clock()
 	if shootPending and now - pendingSince > 6 then
@@ -757,6 +866,7 @@ local function snipeShoot()
 	local color = gunColor()
 	local dur = bulletTime(from, hitPos)
 	Effects.Sound("shoot")
+	grade("Flash", "shot")
 	kick = math.rad(2.2) * (camFov / 70)
 
 	local id = res and wildIdFrom(res.Instance) or nil
@@ -781,30 +891,61 @@ local function snipeShoot()
 	shootPending = true
 	pendingSince = now
 	local myShot = pendingSince
+	-- ask the server right away (in parallel with the bullet); the answer is shown once the bullet has landed
+	local rf = { done = false, ok = false, r = nil :: any }
 	task.spawn(function()
-		-- ask the server right away; show the answer once the bullet has landed
-		local done, ok, r = false, false, nil
-		task.spawn(function()
-			ok, r = pcall(function()
-				return ShootRF:InvokeServer(id)
-			end)
-			done = true
+		rf.ok, rf.r = pcall(function()
+			return ShootRF:InvokeServer(id)
 		end)
-		Effects.Bullet(from, hitPos, color, dur)
+		rf.done = true
+	end)
+	-- v12: bullet cam (the camera chases the bullet to the monster)
+	local token = startBulletCam(cam, from, hitPos, w, id, color)
+	task.spawn(function()
+		if token then
+			while BulletCam.IsToken(token) and not BulletCam.ReadyForResult() do
+				task.wait()
+			end
+			local t1 = os.clock()
+			while BulletCam.IsToken(token) and not rf.done and os.clock() - t1 < BULLET_HOLD_TIMEOUT do
+				task.wait() -- hold on the impact until the server answers
+			end
+			if BulletCam.IsToken(token) then
+				if rf.done then
+					local r = if rf.ok then rf.r else nil
+					local good = type(r) == "table" and r.ok == true
+					local impact = BulletCam.ImpactPos() or hitPos
+					local ground = BulletCam.ImpactGround() or groundAtShot
+					if pendingSince == myShot then
+						shootPending = false
+					end
+					-- Resolve first: releases the held wild (our own WildRemove pops it now), then the usual
+					-- result handling (ok -> ShowRoll -> Cinematic "start" takes the camera over from here)
+					BulletCam.Resolve(good)
+					handleShootResult(r, id, w, impact, ground)
+					return
+				end
+				BulletCam.Resolve(false) -- no answer yet: back to the scope; a late answer is still handled below
+			end
+		else
+			Effects.Bullet(from, hitPos, color, dur)
+		end
+		-- plain bullet / bullet cam ended early (leave, death) or timed out: wait for the answer like before
 		local t0 = os.clock()
-		while not done and os.clock() - t0 < 6 do
+		while not rf.done and os.clock() - t0 < 6 do
 			task.wait()
 		end
 		if pendingSince == myShot then
 			shootPending = false
 		end
-		if not done then
+		if not rf.done then
 			return -- timed out; pending flag already released
 		end
-		if not ok then
-			r = nil
+		local ground = groundAtShot
+		if token and BulletCam then
+			ground = BulletCam.GroundOf(w) or groundAtShot -- the monster walked on meanwhile
 		end
-		handleShootResult(r, id, w, hitPos, groundAtShot)
+		handleShootResult(if rf.ok then rf.r else nil, id, w, hitPos, ground)
 	end)
 end
 
@@ -881,6 +1022,10 @@ local function trainFire(manual: boolean)
 end
 
 function tapShoot()
+	if BulletCam and BulletCam.Active() then
+		BulletCam.Skip() -- v12: Space / SHOOT button / gamepad / tap during the bullet cam skips to the impact
+		return
+	end
 	if cinematic then
 		return
 	end
@@ -1228,6 +1373,11 @@ local function leaveMode(stepBack: boolean?)
 	if mode == "base" then
 		return
 	end
+	-- v12: an in-flight bullet cam ends here (bullet, overlay, held wild, render step); camera / HUD back to us
+	if BulletCam then
+		pcall(BulletCam.Abort)
+	end
+	releaseBulletCine()
 	local was = mode
 	mode = "base"
 	equipToken += 1
@@ -1236,6 +1386,7 @@ local function leaveMode(stepBack: boolean?)
 	unhideBody()
 	clearInputs()
 	lastScope = nil
+	setAimModel(nil)
 	if was == "drop" then
 		was = "snipe" -- the drop is the start of sniping (strip re-entry rules, step-out)
 	end
@@ -1616,6 +1767,7 @@ function ModeController.SetCinematic(on: boolean)
 	if on then
 		uiCall("SetScope", false)
 		uiCall("SetAim", nil)
+		setAimModel(nil) -- updateAim is paused meanwhile: never keep the rim / "target" beat on a removed wild
 	else
 		lastScope = nil
 		if mode == "snipe" then
@@ -1805,7 +1957,9 @@ local function onInputBegan(input: InputObject, gpe: boolean)
 			-- PC snipe: a single left click shoots while the mouse is locked to the centre (the click lands on
 			-- the crosshair, which may sit over a non-interactive HUD frame, so gpe is ignored here). With the
 			-- cursor freed (Alt / RMB held, window open) clicks belong to the UI. RMB only frees the cursor.
-			if t == Enum.UserInputType.MouseButton1 and mouseLocked and not cinematic and not freeCursorHeld() then
+			if t == Enum.UserInputType.MouseButton1 and BulletCam and BulletCam.Active() then
+				BulletCam.Skip() -- v12: click during the bullet cam skips to the impact
+			elseif t == Enum.UserInputType.MouseButton1 and mouseLocked and not cinematic and not freeCursorHeld() then
 				tapShoot()
 			end
 			return
@@ -1857,7 +2011,7 @@ local function onInputChanged(input: InputObject, gpe: boolean)
 			mouseDrag.moved += Vector2.new(input.Delta.X, input.Delta.Y).Magnitude
 		end
 	elseif t == Enum.UserInputType.MouseWheel then
-		if not gpe and mode == "snipe" then
+		if not gpe and mode == "snipe" and not cinematic then
 			setTravel(tTravel + WHEEL_STEP * input.Position.Z)
 		end
 	elseif t == Enum.UserInputType.Touch then
@@ -1870,7 +2024,7 @@ local function onInputChanged(input: InputObject, gpe: boolean)
 		rec.last = pos
 		rec.moved += delta.Magnitude
 		if touchCount >= 2 then
-			if mode == "snipe" then
+			if mode == "snipe" and not cinematic then
 				local dist = twoTouchDistance()
 				if dist and pinchDist and pinchDist > 1 then
 					local cam = workspace.CurrentCamera
@@ -1879,7 +2033,7 @@ local function onInputChanged(input: InputObject, gpe: boolean)
 				end
 				pinchDist = dist
 			end
-		elseif mode == "snipe" then
+		elseif mode == "snipe" and not cinematic then
 			rotate(delta, TOUCH_SENS)
 		end
 	elseif input.KeyCode == Enum.KeyCode.Thumbstick2 then

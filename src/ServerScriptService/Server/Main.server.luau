@@ -10,6 +10,11 @@ local DataService = require(Server:WaitForChild("DataService"))
 local GameService = require(Server:WaitForChild("GameService"))
 local _ = DataService -- required here so load order is explicit; GameService initialises it
 
+-- v12: 3D monster mesh packs (Config.MeshPackAssetIds) -> ReplicatedStorage.MonsterMeshes before any monster is built
+pcall(function()
+	require(Shared:WaitForChild("MonsterMeshes")).LoadPacks()
+end)
+
 -- Build the static world (may yield). Never let a world-building error stop the game logic.
 local ok, err = pcall(PlotService.Init)
 if not ok then

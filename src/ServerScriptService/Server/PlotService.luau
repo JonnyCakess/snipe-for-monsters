@@ -36,6 +36,7 @@ local Build = require(script.Parent.Build)
 local Decor = require(script.Parent.Decor)
 local Atmosphere = require(script.Parent.Atmosphere)
 local Signs = require(script.Parent.PlotSigns)
+local DecorExtra = require(script.Parent.DecorExtra)
 
 local Layout = Config.Layout
 local P = Build.part
@@ -111,8 +112,12 @@ local PEN_GAP = 5 -- half width of the walk-in opening in the FRONT fence (local
 local DUMMY_SIGN = lv("DummySign", V3(10, BY, -20))
 local CAP_SIGN = lv("CapSign", V3(23, BY, 8))
 
-local GRASS = "55d926"
+local GRASS = "62b53e"
 local DIRT = "8a5a35"
+-- v13 WP3 (LIVING_WORLD.md c, value steps): terrace tier k = GRASS lerped 7 % x k toward sky-green 9fc9a8 with
+-- value -3 % x k; dirt lerped 6 % x k toward 7a6a60. Decor's cliff bands continue the same ramp from tier 4.
+local TIER_GRASS = { "5fae3f", "62aa46", "63a34a", "659d50", "679756" }
+local TIER_DIRT = { "895b38", "885c3a", "875d3d", "865e3f", "855f42" }
 local ORANGE1 = "ff9d1e"
 
 local function startCap(): number
@@ -159,6 +164,8 @@ type PenEntry = {
 	key: string, model: Model, root: BasePart?, rel: CFrame, phase: number, usePivot: boolean,
 	x: number, z: number, yaw: number, tx: number, tz: number, walking: boolean, waitUntil: number,
 	speed: number, rad: number, gait: number,
+	mesh: boolean?, -- v12: static 3D mesh (MonsterBuilder IsMesh): forward lean + idle look-around, lift-compensated
+	hx: number?, hz: number?, -- v12: half footprint (model x / z, unclamped) for that lift compensation
 }
 type Plot = {
 	index: number,
@@ -201,6 +208,81 @@ end
 local function box(par: Instance, F: CFrame, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: any, opts: any?): BasePart
 	local o = opts or { collide = true, studs = "all" }
 	return P(par, V3(math.abs(x1 - x0), math.abs(y1 - y0), math.abs(z1 - z0)), F * CN((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), col, M.Plastic, o)
+end
+
+----------------------------------------------------------------------------
+-- v13 WP1 (living world): CollectionService tags on existing plot decor only (Client/Ambience animates them).
+----------------------------------------------------------------------------
+local function ambTag(p: any, tag: string, attrs: { [string]: any }?)
+	pcall(DecorExtra.Tag, p, tag, attrs)
+end
+
+-- canopy of a Build.voxelTree just built into par (children that were not there before): sway about the trunk top
+local function ambTagTree(par: Instance, before: { [Instance]: boolean })
+	local new, trunk = {}, nil
+	for _, c in ipairs(par:GetChildren()) do
+		if not before[c] and c:IsA("BasePart") then
+			table.insert(new, c)
+			if not trunk or c.Position.Y < trunk.Position.Y then
+				trunk = c
+			end
+		end
+	end
+	if not trunk then
+		return
+	end
+	local pivot = trunk.Position + V3(0, trunk.Size.Y / 2, 0)
+	for _, c in ipairs(new) do
+		if c ~= trunk then
+			ambTag(c, "AmbSway", { AmbPivot = pivot })
+			if c.Position.Y < pivot.Y + trunk.Size.Y * 0.5 then
+				ambTag(c, "AmbTree")
+			end
+		end
+	end
+end
+
+local function childSet(par: Instance): { [Instance]: boolean }
+	local set = {}
+	for _, c in ipairs(par:GetChildren()) do
+		set[c] = true
+	end
+	return set
+end
+
+-- striped stall awning (PlotSigns stall(): stripes above 8.5 studs in the stall frame C + their valances): flutter
+-- about each stripe's back edge
+local function ambTagAwning(folder: Instance?, C: CFrame)
+	if not folder then
+		return
+	end
+	local stripes, valances = {}, {}
+	for _, c in ipairs(folder:GetChildren()) do
+		if c:IsA("BasePart") and c.Name ~= "SignHolder" and c.Transparency < 0.99 then
+			local lp = C:PointToObjectSpace(c.Position)
+			if lp.Y > 8.5 and c.Size.Z > 2 then
+				table.insert(stripes, { part = c, x = lp.X, pivot = (c.CFrame * CN(0, 0, c.Size.Z / 2)).Position })
+			elseif lp.Y > 7 and math.abs(c.Size.Y - 1) < 0.01 and c.Size.Z < 0.5 then
+				table.insert(valances, { part = c, x = lp.X }) -- the short valance hanging off a stripe's front edge
+			end
+		end
+	end
+	local axis = C.RightVector
+	for _, st in ipairs(stripes) do
+		ambTag(st.part, "AmbFlutter", { AmbPivot = st.pivot, AmbAxis = axis })
+	end
+	for _, v in ipairs(valances) do
+		local best, bd = nil, math.huge
+		for _, st in ipairs(stripes) do
+			local d = math.abs(st.x - v.x)
+			if d < bd then
+				best, bd = st, d
+			end
+		end
+		if best then
+			ambTag(v.part, "AmbFlutter", { AmbPivot = best.pivot, AmbAxis = axis })
+		end
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -277,16 +359,19 @@ end
 -- extends toward F +z). a0..a1 along the face.
 local function terraceCliff(par: Instance, r: Random, F: CFrame, a0: number, a1: number, tiersSpec: { { d: number, top: number } }, trees: boolean)
 	local z = 0
-	for _, t in ipairs(tiersSpec) do
+	for ti, t in ipairs(tiersSpec) do
 		local z1 = z + t.d
 		-- v8: one solid studded dirt body + one solid studded grass cap per tier (no brick / field checkers)
-		box(par, F, a0, a1, BODY_BOTTOM, t.top - CAP, z, z1, DIRT)
-		box(par, F, a0, a1, t.top - CAP, t.top, z, z1, GRASS)
+		-- v13 WP3: per-tier value step (TIER_GRASS / TIER_DIRT) so the plot floor stays the brightest green
+		box(par, F, a0, a1, BODY_BOTTOM, t.top - CAP, z, z1, TIER_DIRT[ti] or DIRT)
+		box(par, F, a0, a1, t.top - CAP, t.top, z, z1, TIER_GRASS[ti] or GRASS)
 		drips(par, r, F * CN(0, 0, z), a0, a1, t.top)
 		if trees and t.d >= 8 then
 			local a = a0 + 6 + r:NextNumber() * 10
 			while a < a1 - 6 do
+				local before = childSet(par)
 				Build.voxelTree(par, F * CN(a, t.top, z + t.d / 2 + (r:NextNumber() - 0.5) * (t.d - 8)) * ANG(0, r:NextNumber() * 6.28, 0), 0.8 + r:NextNumber() * 0.35)
+				pcall(ambTagTree, par, before)
 				a += 22 + r:NextNumber() * 26
 			end
 		end
@@ -395,7 +480,11 @@ local function buildGround(plot: Plot, par: Instance)
 	terraceCliff(par, r, O * CN(0, 0, BACK_Z), gx0, gx1, BACK_TIERS, true)
 	-- a few bushes / flower boxes along the back cliff foot (dense, lived-in look)
 	for _, x in ipairs({ -28, -12, 12, 28 }) do -- (inside x +-37, clear of the seam fences)
-		box(par, O, x - 2.2, x + 2.2, BY, BY + 2.6, BACK_Z - 4.5, BACK_Z - 0.2, "3cbf1e", { collide = true, studs = "all" })
+		local bush = box(par, O, x - 2.2, x + 2.2, BY, BY + 2.6, BACK_Z - 4.5, BACK_Z - 0.2, "3cbf1e", { collide = true, studs = "all" })
+		local base = (O * CN(x, BY, BACK_Z - 2.35)).Position
+		ambTag(bush, "AmbSway", { AmbPivot = base, AmbAmp = 1.2, AmbFreq = 0.35 })
+		ambTag(bush, "AmbBounce", { AmbBase = base })
+		ambTag(bush, "AmbFlowers") -- butterfly home (client critters)
 	end
 end
 
@@ -452,10 +541,13 @@ local function buildPen(plot: Plot, par: Instance)
 	local okC, capSign = pcall(Signs.CapSign, par, O * CFrame.lookAt(CAP_SIGN, CAP_SIGN - V3(0, 0, 1)), plot.index)
 	if okC then
 		plot.capSign = capSign
+		if type(capSign) == "table" and typeof(capSign.prompt) == "Instance" then
+			ambTag(capSign.prompt.Parent, "AmbNudge", { AmbPlot = plot.index }) -- v13 WP1: nudge when affordable
+		end
 	else
 		warn("[PlotService] cap sign error", capSign)
 	end
-	Build.prompt(par, at(O, 0, BY + 3, PEN_Z1 - 1), "Pen", plot.index, "Manage", "My Animals", nil, 10)
+	Build.prompt(par, at(O, 0, BY + 3, PEN_Z1 - 1), "Pen", plot.index, "Manage", "My Monsters", nil, 10)
 
 	local folder = Instance.new("Folder")
 	folder.Name = "PenMonsters"
@@ -517,6 +609,9 @@ local function buildTraining(plot: Plot, par: Instance)
 	local okD, dumSign = pcall(Signs.DummySign, f, O * CFrame.lookAt(DUMMY_SIGN, DUMMY_SIGN - V3(0, 0, 1)), plot.index)
 	if okD then
 		plot.dummySign = dumSign
+		if type(dumSign) == "table" and typeof(dumSign.prompt) == "Instance" then
+			ambTag(dumSign.prompt.Parent, "AmbNudge", { AmbPlot = plot.index }) -- v13 WP1: nudge when affordable
+		end
 	else
 		warn("[PlotService] dummy sign error", dumSign)
 	end
@@ -536,14 +631,26 @@ local function buildStalls(plot: Plot, par: Instance)
 	local ok1, e1 = pcall(Signs.GunShop, par, boothFrame(O, SHOP_POS), plot.index)
 	if not ok1 then
 		warn("[PlotService] gun shop error", e1)
+	elseif typeof(e1) == "Instance" then
+		pcall(ambTagAwning, e1.Parent, boothFrame(O, SHOP_POS)) -- v13 WP1: awning flutter
 	end
 	local ok2, e2 = pcall(Signs.SellBooth, par, boothFrame(O, SELL_POS), plot.index)
 	if not ok2 then
 		warn("[PlotService] sell booth error", e2)
+	elseif typeof(e2) == "Instance" then
+		pcall(ambTagAwning, e2.Parent, boothFrame(O, SELL_POS))
 	end
 	local ok3, chest = pcall(Signs.Chest, par, boothFrame(O, CHEST_POS), plot.index)
 	if ok3 then
 		plot.chest = chest
+		-- v13 WP1: the chest bobs while "Ready to claim!" (client reads its sparkle emitter's Enabled)
+		if type(chest) == "table" and typeof(chest.glow) == "Instance" then
+			ambTag(chest.glow.Parent, "AmbChest", { AmbBase = boothFrame(O, CHEST_POS).Position })
+			-- WP2 audio spot: shimmer loop while ready (client Ambience flips SFMSoundOn from the sparkle emitter)
+			if typeof(chest.light) == "Instance" then
+				ambTag(chest.light.Parent, "SFMAudioSpot", { SFMSound = "spot_chest_ready", SFMSoundOn = false })
+			end
+		end
 	else
 		warn("[PlotService] chest error", chest)
 	end
@@ -771,12 +878,14 @@ local function spawnPenMonster(plot: Plot, i: number, pet: any): PenEntry?
 	model.Name = "Pen" .. i
 	-- footprint radius from the unrotated model (built at the origin facing -Z, pivot = feet centre)
 	local rad = 3
+	local hx, hz = 3, 3
 	do
 		local okB, _, bbSize = pcall(function()
 			return model:GetBoundingBox()
 		end)
 		if okB and typeof(bbSize) == "Vector3" then
 			rad = math.clamp(math.max(bbSize.X, bbSize.Z) / 2, 1.5, 9)
+			hx, hz = bbSize.X / 2, bbSize.Z / 2
 		end
 	end
 	-- start inside the pen bounds for this size (big pets never start inside the fence)
@@ -812,7 +921,7 @@ local function spawnPenMonster(plot: Plot, i: number, pet: any): PenEntry?
 		local sp = Config.Species[pet.s]
 		local pr = Build.make("ProximityPrompt", {
 			ActionText = "Manage",
-			ObjectText = tostring(sp and sp.name or "Animal"),
+			ObjectText = tostring(sp and sp.name or "Monster"),
 			HoldDuration = 0,
 			MaxActivationDistance = 7,
 			RequiresLineOfSight = false,
@@ -830,6 +939,7 @@ local function spawnPenMonster(plot: Plot, i: number, pet: any): PenEntry?
 		x = px, z = pz, yaw = yaw0, tx = px, tz = pz, walking = false,
 		waitUntil = penClock + 0.5 + penRng:NextNumber() * 3,
 		speed = math.clamp(6.5 - rad * 0.5, 4, 6), rad = rad, gait = 0,
+		mesh = model:GetAttribute("IsMesh") == true, hx = hx, hz = hz,
 	}
 end
 
@@ -988,7 +1098,7 @@ local function stepPen(plot: Plot, dt: number)
 			plot.penSlots[i] = nil
 			continue
 		end
-		local hop, roll = 0, 0
+		local hop, roll, lean, look = 0, 0, 0, 0
 		if e.walking then
 			local dx, dz = e.tx - e.x, e.tz - e.z
 			local d = math.sqrt(dx * dx + dz * dz)
@@ -1019,6 +1129,9 @@ local function stepPen(plot: Plot, dt: number)
 						local sn = math.sin(e.gait)
 						hop = math.abs(sn) * math.clamp(e.rad * 0.08, 0.15, 0.4)
 						roll = sn * 0.06
+						if e.mesh then
+							lean = -0.07 -- v12 mesh: lean into the hop (head along the heading, -Z)
+						end
 						if moved < 1e-3 then
 							e.walking = false -- pinned against the bounds: give up this target
 							e.waitUntil = penClock + 0.5
@@ -1030,12 +1143,20 @@ local function stepPen(plot: Plot, dt: number)
 			pickTarget(plot, e)
 		else
 			hop = (math.sin(penClock * 2.2 + e.phase) + 1) * 0.03 -- idle breathing
+			if e.mesh then
+				-- v12 mesh: look around while idle (fades in / out with the sine, heading itself unchanged)
+				look = 0.22 * math.sin(penClock * 0.55 + e.phase) * math.sin(penClock * 0.21 + e.phase * 1.7)
+			end
+		end
+		if e.mesh and (roll ~= 0 or lean ~= 0) then
+			-- the tilted footprint's lowest corner must stay on the plateau (roll tips the x extent, lean the z one)
+			hop += (e.hx or e.rad) * math.abs(math.sin(roll)) + (e.hz or e.rad) * math.abs(math.sin(lean))
 		end
 		-- model frame: feet at (x, RimY + hop, z), head along the heading (lookAt), slight waddle roll while walking
 		local pos = V3(e.x, BY + hop, e.z)
 		local cf = O * CFrame.lookAt(pos, pos + V3(-math.sin(e.yaw), 0, -math.cos(e.yaw)), UP)
-		if roll ~= 0 then
-			cf *= ANG(0, 0, roll)
+		if roll ~= 0 or lean ~= 0 or look ~= 0 then
+			cf *= ANG(lean, look, roll)
 		end
 		if e.usePivot or not e.root then
 			e.model:PivotTo(cf)

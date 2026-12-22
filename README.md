@@ -97,23 +97,154 @@ tag you have handed out (saved tags use the id). In Studio, tags given from the 
 - Codes (bottom of the Shop): MONSTERS, LUCKY, BOOST.
 
 ## Sounds
-All game sounds live in one table, `SOUNDS` in `StarterPlayer/StarterPlayerScripts/Client/Effects.luau`. They use only
-Roblox's built-in sound files (the ones every Roblox client ships: `volume_slider.ogg`, `action_jump.mp3`,
+All audio lives in `StarterPlayer/StarterPlayerScripts/Client/Audio.luau` (the `SOUNDS` bank, mix, ambience, music).
+`Effects.Sound / Loop / Ambient / SetMuted` still work and simply call Audio. Built-in sounds use only Roblox's
+built-in files (the ones every Roblox client ships: `volume_slider.ogg`, `action_jump.mp3`,
 `action_jump_land.mp3`, `action_get_up.mp3`, `action_falling.ogg`, `action_swim.mp3`, `impact_water.mp3`,
 `impact_explosion_03.mp3`), re-pitched to make different sounds. Short "jingles" are the UI tick played at rising pitches.
 To use your own sounds, add Creator Store IDs to `Config.SoundIds` (ReplicatedStorage > Shared > Config), e.g.
 `Config.SoundIds = { shoot = "rbxassetid://123", reveal_epic = { id = "rbxassetid://456", volume = 0.6 } }`.
-Players can turn sound off with the SOUND button in the How to Play window (gear icon).
+Players can turn sound off with the SOUND button in the How to Play window (gear icon), and set MUSIC and SFX
+volume with the two sliders above it. The EFFECTS button next to them switches the extra eye candy: AUTO (follows the
+frame rate), FULL, LITE or OFF.
+
+Mix: `SoundService > SFMMaster` (mute) holds the groups `Music` (0.35), `Ambience`, `SFX`, `UI` and `Stinger`.
+The MUSIC slider scales Music + Stinger; the SFX slider scales SFX, UI and Ambience. Shots, dice, big reveals and
+the rare stinger duck (lower) the ambience and music for a moment, so the important sound always cuts through.
 
 Sound names:
 - UI: `click`, `hover`, `open`, `close`, `tab`, `err`, `buy`, `robux`, `equip`, `sell`, `claim`, `upgrade`, `toast`,
   `announce`, `unlock`, `quest`, `lucky_on`, `lucky_off`, `tutorial`, `bubble`, `bubble_claim`
 - Sniping: `shoot`, `hit`, `miss`, `too_far`, `too_slow`, `scope_in`, `scope_out`, `travel` (loop while the scope glides),
-  `strip_on`, `strip_off`, `teleport`, `drop_whoosh`, `drop_catch`
+  `strip_on`, `strip_off`, `teleport`, `drop_whoosh`, `drop_catch`, `bullet_whoosh` (loop), `bullet_impact`
 - Training: `train`, `pop`
-- Catch: `vortex` (loop), `vortex_hit`, `luck_tick`, `dice_roll`, `dice_land`, `dice_gold`, `dice_rainbow`, `egg_crack`,
-  `egg_hatch`, `reveal`, `reveal_rare`, `reveal_epic`, `card_close`, `caught`, `cash`, `cash_tick`
-- Ambience while sniping (quiet loops, chosen per zone): `amb_wind`, `amb_water`
+- Catch: `vortex` (loop), `vortex_hit`, `luck_tick`, `dice_roll`, `dice_land`, `dice_gold`, `dice_rainbow`,
+  `dice_toss`, `dice_bounce`, `dice_void`, `dice_glitch`, `luck_result`, `egg_crack`, `egg_hatch`, `reveal`,
+  `reveal_rare`, `reveal_epic`, `card_close`, `caught`, `cash`, `cash_tick`
+- Egg scene: `egg_land`, `egg_step`, `egg_wiggle`, `egg_strain`, `egg_hop`, `egg_plop`, `egg_bounce`, `egg_poof`,
+  `egg_pedestal`, `egg_burst`
+- Generic ambience loops: `amb_wind`, `amb_water`
+
+### Living-world slots (fill these in `Config.SoundIds`)
+How it plays: one **bed** loop per area crossfades (1.2 s) as the scope camera flies down the lane (the next zone's
+bed blends in near each border) and, in the lobby, the meadow bed fades in as you walk to the sniping ledge. Every
+4-12 s a **sweetener** (a far-off bird, drip, owl...) plays somewhere 20-40 studs around the camera. Up to 6
+**spot** loops play in 3D at the nearest tagged places. **Music** plays `music_lobby`, and while you are scoped
+`music_hunt` is layered on top (both start together, so make them the same length/tempo).
+"Built-in" = what plays until you set an id; "silent" = nothing plays until you set an id.
+
+Search the Creator Store **Audio** tab (Roblox-uploaded results are free and licensed). Loops must loop seamlessly.
+
+| Slot | What it is | Until you set an id | Creator Store search terms |
+|---|---|---|---|
+| `amb_lobby` | lobby / plots bed | built-in (soft wind) | "meadow ambience", "countryside birds loop", "summer day ambience" |
+| `amb_meadow` | Mossy Meadow bed | built-in | "forest birds ambience", "spring meadow" |
+| `amb_woods` | Mushroom Woods bed | built-in | "mystical forest ambience", "enchanted forest loop" |
+| `amb_jungle` | Jelly Jungle bed | built-in (water) | "jungle ambience", "rainforest loop" |
+| `amb_swamp` | Slime Swamp bed | built-in (water) | "swamp ambience frogs", "bog night" |
+| `amb_candy` | Candy Canyon bed | built-in (soft breeze) | "whimsical ambience", "music box ambience" |
+| `amb_desert` | Dusty Dunes bed | built-in | "desert wind loop", "sandstorm light" |
+| `amb_snow` | Frostbite Peaks bed | built-in | "arctic wind loop", "snowstorm ambience" |
+| `amb_lagoon` | Bubble Lagoon bed | built-in (water) | "beach waves loop", "tropical shore ambience" |
+| `amb_deep` | Abyssal Trench bed | built-in (water) | "underwater ambience", "deep sea drone" |
+| `amb_cave` | Crystal Caverns bed | built-in | "cave ambience drips", "crystal cave" |
+| `amb_carnival` | Toybox Carnival bed | built-in (soft breeze) | "carnival ambience", "fairground distant" |
+| `amb_haunt` | Haunted Hollow bed | built-in | "haunted forest ambience", "spooky wind loop" |
+| `amb_lava` | Lava Lands bed | built-in | "lava ambience", "volcano rumble loop" |
+| `amb_blossom` | Blossom Bluffs bed | built-in | "japanese garden ambience", "zen garden wind chimes" |
+| `amb_city` | Neon City bed | built-in (soft breeze) | "cyberpunk city ambience", "neon hum loop" |
+| `amb_sky` | Cloud Kingdom bed | built-in | "high altitude wind", "heavenly ambience" |
+| `amb_ruins` | Rune Ruins bed | built-in | "ancient temple ambience", "ruins wind" |
+| `amb_void` | Cosmic Void bed | built-in (low wind) | "space ambience drone", "cosmic ambience" |
+| `sw_bird` | sweetener: bird chirp | built-in (tick chirp) | "bird chirp", "songbird" |
+| `sw_frog` | sweetener (jungle, swamp) | silent | "frog croak" |
+| `sw_owl` | sweetener (woods, haunted) | silent | "owl hoot" |
+| `sw_bat` | sweetener (haunted) | silent | "bat squeak" |
+| `sw_chime` | sweetener (woods, candy, caverns, blossom...) | built-in | "wind chime single" |
+| `sw_drip` | sweetener (jungle, swamp, trench, caverns) | built-in (splash) | "water drip cave" |
+| `sw_bubble` | sweetener (swamp, candy, lagoon, trench) | built-in | "bubble pop" |
+| `sw_ember` | sweetener (lava) | silent | "fire crackle", "ember pop" |
+| `sw_crackle` | sweetener (lava) | silent | "fire crackle" |
+| `sw_zap` | sweetener (neon city) | silent | "electric buzz short" |
+| `sw_whoosh_far` | sweetener (open zones) | built-in | "distant whoosh" |
+| `sw_star` | sweetener (carnival, sky, void) | silent | "magic shimmer" |
+| `spot_chest_ready` | 3D loop at the FREE chest when ready | silent | "magic sparkle loop", "treasure shimmer" |
+| `spot_lava` | 3D loop at lava pools | built-in (low wind) | "lava bubbling" |
+| `spot_water` | 3D loop at water | built-in (water) | "stream loop" |
+| `spot_neon` | 3D loop at neon signs | silent | "neon buzz" |
+| `spot_tunnel_breath` | 3D one-shot: Legendary+ in a tunnel | built-in (low thud) | "monster breath", "creature growl low" |
+| `tunnel_peek` | 3D one-shot: eyes in a tunnel | built-in (rustle) | "creature rustle", "bush rustle" |
+| `critter_flee` | birds scatter on a shot | built-in (whoosh) | "birds flying away", "wings flap" |
+| `bounce_soft` | bush/shroom squash | built-in (thud) | "boing soft", "jelly wobble" |
+| `weather_lucky` | loop while SERVER LUCK is on | silent | "magical aura loop", "lucky sparkle ambience" |
+| `music_lobby` | lobby music loop | silent | "happy adventure loop", "simulator game music" |
+| `music_hunt` | layer added while scoped | silent | "tense adventure loop", "hunting music" |
+| `stinger_rare` | short fanfare for Legendary+ | plays `announce` | "epic reveal stinger", "legendary item fanfare" |
+
+Spot sounds are placed by tagging a part, attachment or model with the CollectionService tag `SFMAudioSpot` and the
+attribute `SFMSound = "spot_lava"` (optional `SFMSoundOn = false` to silence it, e.g. the chest when not ready).
+
+## 3D monster meshes
+Monsters can use real 3D models made with Meshy instead of the LEGO blocks. A species with a mesh uses it
+everywhere (wild herd, pens, egg reveal, catch cinematic, Index / backpack thumbnails); every species without one
+keeps its block model. The meshes are not rigged: the game animates the whole model (hop, lean into the walk, side
+waddle, squash on landing, floaters hover, idle breathing and looking around).
+
+The first round is 18 heroes, one per biome. Their prompts are in `research/MESHY_HEROES.md`.
+
+**1. Generate** (on a computer with internet, Node.js 22.12+ and a Meshy account with credits):
+```
+tools/meshy_batch.sh --dry-run     # plan + credit estimate, spends nothing
+tools/meshy_batch.sh               # all 18 (asks before spending); --only 8,16 for some
+```
+You get `meshy_output/<Species_Name>.glb` (+ `.fbx` and `.preview.png`). Look at the previews first. If you run
+the script again, it carries on where it stopped and doesn't pay twice for a finished step.
+
+**2. Import into Studio**, once per file:
+1. In the Explorer, check that `ReplicatedStorage` has a Folder called `MonsterMeshes` (it comes with the place;
+   if it's missing, create it).
+2. Avatar tab (or Home) > **Import 3D**, pick the `.glb`. In the importer: Rig General > Rig Type **No Rig**,
+   keep "Import Only As Model" on, Anchored doesn't matter. Import.
+3. Drag the new model into `ReplicatedStorage > MonsterMeshes`.
+4. **Name** the model like the species: `Clovergeist`, `S008_Clovergeist` or `Swamp_Sovereign` (case, spaces and
+   `_` don't matter). The file name already is the right name. A model can also carry a `Species` attribute (the
+   number or the name) instead.
+5. Select every MeshPart in it and set **CollisionFidelity = Box** and **RenderFidelity = Automatic**. Box gives
+   cheap physics and easy-to-hit scope shots. Scripts can't change these, so you have to set them here.
+
+Recommended budget: 3-8K triangles (the script remeshes to 5-8K), 1024-2048 px textures (the script uses 2K PBR).
+More than 10K triangles per monster will hurt full pens on phones.
+
+**3. Check it**:
+- Command bar: `print(require(game.ReplicatedStorage.Shared.MonsterMeshes).Report())` lists every species that
+  found a mesh (and the heroes still missing one). It shows the size after the first time the monster was built.
+- Press Play. The game sizes the mesh to the height of its block version and puts its feet on the ground.
+  Walk to the lane and watch the hero's biome. In Studio you can also give yourself the monster from the admin
+  menu (GIVE > monster) to see it in your pen and in the egg reveal.
+- **Walks backwards or sideways?** Add an attribute on the imported model: `Yaw` (number) = `180` (or `90` / `-90`).
+  Other attributes: `Scale` (e.g. `1.1` = 10 % bigger), `Y` (studs up / down), `Pitch` / `Roll` (degrees, for a
+  tilted import), `Gait` (`hop`, `waddle` or `float`), `CrownZ` / `CrownY` (where the Legendary+ crown floats).
+  The same keys also work in `Config.MeshFix[speciesId]`. If ALL your imports face the same wrong way, set
+  `Config.MeshFixDefault = { yaw = 180 }` once.
+- `Config.UseMeshes = false` turns every mesh off (quick before / after comparison).
+
+**4. Keep them when the place file is rebuilt.** `pack.py` makes a fresh place without your imports. Save them once
+as an asset: right-click `MonsterMeshes` > **Save to Roblox**. If Studio only offers that for models: select the
+meshes, group them (Ctrl+G), name the group `MonsterMeshes`, save the group, then ungroup it (Ctrl+U). Then put the
+asset id in `Config.MeshPackAssetIds = { 1234567890 }`. The server loads it on start into
+`ReplicatedStorage.MonsterMeshes`. The asset must belong to the same account or group as the game. A wild monster
+that was already on screen before the pack arrived keeps its blocks until it respawns. Or keep a local copy with
+right-click > Save to File and insert it again after a rebuild.
+
+How the game uses a mesh (`src/ReplicatedStorage/Shared/MonsterMeshes.luau`):
+- The mesh is made the same height as the block version (rarity size included). Its footprint is kept to at most
+  1.25x the block version's, so it still fits the lane tunnels.
+- Mutations: PBR meshes (SurfaceAppearance) get a colour tint (Silver, Gold, Ruby, Frost). Meshes with a plain
+  texture get a see-through coloured shell. Rainbow always uses a shell that cycles colours. Sparkles and lights
+  are the same as before.
+- Rarity: the gold crown (Legendary+) floats above the head, Divine adds the halo, Mythic+ the aura and particles,
+  and Ethereal makes the mesh see-through.
 
 ## Editing the code
 All scripts live in `src/` (Rojo layout, `default.project.json`). Rebuild the place with `python3 pack.py`.
+Mesh tests (mock Roblox, no Studio): `tests/mesh/run.sh`.

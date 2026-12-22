@@ -121,10 +121,27 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local rays = {}
 	local nRays = if huge then 12 else 9
 	local rayLen = math.floor(math.max(W, H) * 1.1)
+	-- v13 (VFX colour language): Epic+ rays take the rarity colour ("withhold, then spend"); commons stay white.
+	-- The glow discs are only for the 2D card: with the monster staged in the world this overlay is IN FRONT of it, so
+	-- discs would wash it out (Grade.Spotlight lights it instead) and the rays keep the middle clear.
+	local rayCol = if rIdx >= 4 then rcolor:Lerp(Color3.new(1, 1, 1), 0.45) else Color3.new(1, 1, 1)
+	if rIdx >= 4 and not staged then
+		-- radial falloff faked with 3 stacked discs (UIGradient is linear only)
+		local base = if huge then 0.8 else 0.86
+		for k, f in ipairs({ 0.66, 0.46, 0.28 }) do
+			local d = math.floor(H * f)
+			local glow = New("Frame", { Name = "Glow" .. k, BackgroundColor3 = rcolor:Lerp(Color3.new(1, 1, 1), 0.25 + 0.15 * k),
+				BackgroundTransparency = base - 0.04 * k, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(d, d), ZIndex = 2, Parent = overlay })
+			Theme.Corner(glow, UDim.new(1, 0))
+			Theme.Pop(glow, 0.45 + 0.08 * k, 0.2)
+		end
+	end
 	for i = 1, nRays do
 		local r = New("Frame", {
 			Name = "Ray",
-			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundColor3 = rayCol,
+			Rotation = (i - 1) * (180 / nRays),
 			BackgroundTransparency = if big then 0.7 else 0.82,
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -135,7 +152,14 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 		})
 		local g = Instance.new("UIGradient")
 		g.Rotation = 90
-		g.Transparency = NumberSequence.new({
+		g.Transparency = NumberSequence.new(if staged then {
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.3, 0.25),
+			NumberSequenceKeypoint.new(0.4, 1),
+			NumberSequenceKeypoint.new(0.6, 1),
+			NumberSequenceKeypoint.new(0.7, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		} else {
 			NumberSequenceKeypoint.new(0, 1),
 			NumberSequenceKeypoint.new(0.4, 0.2),
 			NumberSequenceKeypoint.new(0.5, 0.6),
@@ -175,6 +199,19 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local rarMax = math.floor(nameMax * 0.5)
 	local rarL = line(overlay, "Rarity", tostring(rar and rar.name or "Common"), tw, rarMax + 8, nameY + nameMax * 0.5 + rarMax * 0.7, rarMax, rcolor, nil, nil, 6)
 	pcall(Theme.ApplyRarity, rarL, rIdx)
+	-- v13: "1 in 48,200" chip under the rarity word (dark glass pill; gold text from 1 in 1,000 up = a lucky catch)
+	local oddsTxt = "1 in " .. (if odds < 1e9 then Theme.Commas(odds) else Config.Format(odds))
+	local oSize = math.floor(rarMax * 0.8)
+	local oW = Theme.TextWidth(oddsTxt, oSize) + 28
+	local oy = nameY + nameMax * 0.5 + rarMax * 0.7 + rarMax * 0.5 + oSize * 0.5 + 10
+	local chip = New("Frame", { Name = "OddsChip", BackgroundColor3 = Color3.fromHex("0e1120"), BackgroundTransparency = 0.3, BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, oy), Size = UDim2.fromOffset(oW, oSize + 10), ZIndex = 5, Parent = overlay })
+	Theme.Corner(chip, UDim.new(1, 0))
+	local cs = Theme.Stroke(chip, 1.5, Color3.new(1, 1, 1), true)
+	cs.Transparency = 0.75
+	Theme.Text({ Name = "Odds", Text = oddsTxt, Size = UDim2.new(1, -14, 1, -6), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+		Max = oSize, Stroke = 2, Color = if odds >= 1000 then Theme.GoldText else Theme.White, ZIndex = 6, Parent = chip })
+	Theme.Pop(chip, 0.4, 0.3)
 	-- bottom: size word above the bar, income above it
 	local bottomY = H - barBotH - 6
 	local sizeL: TextLabel? = nil

@@ -27,10 +27,10 @@ local codeBox: TextBox? = nil
 local REG: { [string]: any } = {
 	Shop = { title = "Shop", header = "purple", size = "shop", build = PanelRobux.Shop, sig = PanelRobux.ShopSig, gift = true },
 	Guns = { title = "Gun Shop", header = "green", size = "guns", build = PanelShop.Guns, sig = PanelShop.GunsSig },
-	Animals = { title = "My Animals", header = "gold", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
+	Animals = { title = "My Monsters", header = "gold", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
 	Sell = { title = "Sell", header = "red", size = "mid", build = PanelAnimals.Sell, sig = PanelAnimals.SellSig },
 	Pet = { title = "Your Monster", header = "gold", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
-	Index = { title = "Animal Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
+	Index = { title = "Monster Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
 	Quests = { title = "Daily Quests", header = "orange", size = "mid", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
 	Lucky = { title = "Lucky Snipe", header = "purple", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
 	Help = { title = "How to Play", header = "blue", size = "help", build = PanelQuests.Help, sig = PanelQuests.HelpSig, noSnap = true },
@@ -305,7 +305,8 @@ function Panels.Close()
 		local hp = c.win.Holder.Position
 		Theme.Tween(c.win.Holder, 0.14, { Position = UDim2.new(1, c.w + 20, hp.Y.Scale, hp.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	else
-		Theme.Tween(Theme.ScaleOf(c.win.Holder), 0.14, { Scale = 0.6 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		-- v13: quick anticipation-free ease out (Back In to 0.8) while the dim fades
+		Theme.Tween(Theme.ScaleOf(c.win.Holder), 0.14, { Scale = 0.8 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		Theme.Tween(overlay, 0.14, { BackgroundTransparency = 1 })
 	end
 	task.delay(0.15, function()

@@ -143,9 +143,9 @@ local function clover(parent: Instance, size: number, order: number, z: number):
 end
 
 ----------------------------------------------------------------------------
--- one chunky pixel-style die
+-- 2D fallback die (old chunky pixel die) — only used if UI/Dice3D cannot be loaded
 ----------------------------------------------------------------------------
-local function makeDie(parent: Instance, diceType: number, size: number, anim: { any })
+local function makeDie2D(parent: Instance, diceType: number, size: number, anim: { any })
 	local die, face, setFace = Kit.DieArt(parent, diceType, size, nil, Vector2.new(0.5, 0.5), 4, { Value = math.random(1, 6) })
 	local grad = face:FindFirstChildOfClass("UIGradient")
 	if diceType == 3 and grad then
@@ -178,10 +178,58 @@ local function makeDie(parent: Instance, diceType: number, size: number, anim: {
 	return die, Theme.ScaleOf(die), setFace
 end
 
--- "x5" pop label coloured by die type
+----------------------------------------------------------------------------
+-- HD 3D dice: UI/Dice3D (rounded, bevelled cube with inset pips in a ViewportFrame) + 2D dressing
+-- (drop shadow, glow ring, motion after-images, landing dust / tier bursts)
+----------------------------------------------------------------------------
+local Dice3D: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(script.Parent:WaitForChild("Dice3D") :: any)
+	end)
+	if ok and type(mod) == "table" then
+		Dice3D = mod
+	else
+		warn("[UI] Dice3D unavailable, using 2D dice:", mod)
+	end
+end
+Dice.Use3D = true -- tests / low-end toggle
+
+local FLIGHT = 0.32 -- toss in (same length as v3)
+local SETTLE = 0.22 -- bounce hop after the first impact (plays inside the existing gap before the next die)
+
+-- accent per tier (glow ring, trails, sparks) — same family as Kit.DiceTint / ShopArt die skins
+local GLOW = { hex("ffffff"), hex("ffd23a"), hex("ff8ad8"), hex("9b4dff"), hex("5ff0c0") }
+local function tierGlow(t: number): Color3
+	return GLOW[t] or Kit.DiceTint[t] or Color3.new(1, 1, 1)
+end
+
+local function circle(parent: Instance, color: Color3, tr: number, z: number, name: string?): Frame
+	local f = New("Frame", { Name = name or "Circle", BackgroundColor3 = color, BackgroundTransparency = tr, BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0), ZIndex = z, Parent = parent })
+	Theme.Corner(f, UDim.new(1, 0))
+	return f
+end
+
+-- 4-point twinkle star (two crossed rounded bars) centred at (sx, sy) scale coords of parent
+local function star(parent: Instance, sx: number, sy: number, px: number, color: Color3, z: number): (Frame, UIScale)
+	local f = New("Frame", { Name = "Twinkle", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(sx, sy),
+		Size = UDim2.fromOffset(px, px), Rotation = 45, ZIndex = z, Parent = parent })
+	for _, sz in ipairs({ { 0.2, 1 }, { 1, 0.2 } }) do
+		local b = New("Frame", { BackgroundColor3 = color, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(sz[1], sz[2]), ZIndex = z, Parent = f })
+		Theme.Corner(b, UDim.new(1, 0))
+	end
+	local dot = circle(f, Color3.new(1, 1, 1), 0, z + 1)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromScale(0.3, 0.3)
+	return f, Theme.ScaleOf(f)
+end
+
+-- "x5" pop label coloured by die type (big, punchy, dark stroke)
 local function popLabel(layer: Instance, text: string, diceType: number, size: number, x: number, y: number): TextLabel
-	local lbl = Theme.Text({ Name = "DieValue", Text = text, Size = UDim2.fromOffset(size * 1.4, size * 0.62), AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromOffset(x, y), Max = math.floor(size * 0.6), Stroke = 4, StrokeColor = hex("1a1020"), Color = Color3.new(1, 1, 1), ZIndex = 9,
+	local lbl = Theme.Text({ Name = "DieValue", Text = text, Size = UDim2.fromOffset(size * 1.5, size * 0.72), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromOffset(x, y), Max = math.floor(size * 0.68), Stroke = 4.5, StrokeColor = hex("1a1020"), Color = Color3.new(1, 1, 1), ZIndex = 9,
 		Parent = layer })
 	if diceType == 3 then
 		local g = Instance.new("UIGradient")
@@ -195,7 +243,9 @@ local function popLabel(layer: Instance, text: string, diceType: number, size: n
 			Theme.Gradient(lbl, Theme.Lighter(c, 0.45), c, 90)
 		end
 	end
-	Theme.Pop(lbl, 0.3, 0.3)
+	lbl.Rotation = math.random(-8, 8)
+	Theme.Pop(lbl, 0.3, 1.9)
+	Theme.Tween(lbl, 0.3, { Rotation = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	return lbl
 end
 
@@ -319,6 +369,25 @@ local function stage(ctx: any, name: string, result: any): boolean
 	return false
 end
 
+-- v13: colour grade beats / target rim (Client/Grade.luau). Optional and loaded on first use (Grade reads
+-- ModeController lazily, so there is no require cycle); every call is a silent no-op without it.
+local gradeMod: any = nil
+local gradeTried = false
+local function grade(fn: string, ...: any)
+	if not gradeTried then
+		gradeTried = true
+		local ok, m = pcall(function()
+			return require(script.Parent.Parent:WaitForChild("Grade", 5))
+		end)
+		if ok and type(m) == "table" then
+			gradeMod = m
+		end
+	end
+	if gradeMod and type(gradeMod[fn]) == "function" then
+		pcall(gradeMod[fn], ...)
+	end
+end
+
 function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 	if type(result) ~= "table" then return end
 	local ctx = ctxArg or context
@@ -357,14 +426,38 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 		end
 	end
 
-	local anim: { (number) -> () } = {}
+	-- per-frame animators; one that returns true is finished and dropped (short-lived landing effects)
+	local anim: { (number) -> any } = {}
 	local t0 = os.clock()
 	local conn = RunService.RenderStepped:Connect(function()
 		local t = os.clock() - t0
-		for _, fn in ipairs(anim) do
-			pcall(fn, t)
+		local i = 1
+		while i <= #anim do
+			local ok, done = pcall(anim[i], t)
+			if ok and done == true then
+				table.remove(anim, i)
+			else
+				i += 1
+			end
 		end
 	end)
+	-- short effect: step(u 0..1) every frame for `life` seconds, then destroy `objs` (+ onDone)
+	local function fx(life: number, step: (number) -> (), objs: { Instance }, onDone: (() -> ())?)
+		local s0 = os.clock()
+		pcall(step, 0)
+		table.insert(anim, function()
+			local u = (os.clock() - s0) / life
+			if u >= 1 or not layer.Parent then
+				for _, o in ipairs(objs) do
+					o:Destroy()
+				end
+				if onDone then pcall(onDone) end
+				return true
+			end
+			step(u)
+			return false
+		end)
+	end
 
 	local topInset = (ctx and tonumber(ctx.topInset)) or 0
 	local barTopH = math.floor(math.max(topInset, math.clamp(H * 0.08, 34, 70)))
@@ -414,6 +507,181 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 		local size = math.floor(math.clamp((math.min(W - 40, 980) - gap * (perRow - 1)) / perRow, 50, 96))
 		local rowY = math.floor(H * (if rows > 1 then 0.44 else 0.52))
 		local _ = barBotH
+
+		-- ground height under a die centre (contact shadow / dust line)
+		local GROUND = 0.52
+		local function easeBack(u: number): number
+			u = math.clamp(u, 0, 1)
+			local c1 = 1.70158
+			return 1 + (c1 + 1) * (u - 1) ^ 3 + c1 * (u - 1) ^ 2
+		end
+		local function shadowAt(e, h: number, s: number)
+			local k = math.clamp(1 - h / (H * 0.45), 0, 1) -- 1 = on the ground
+			local w = e.size * (0.5 + 0.75 * k) * s
+			e.shadow.Size = UDim2.fromOffset(w, w * 0.22)
+			e.shadow.BackgroundTransparency = 1 - 0.6 * k * k
+		end
+		local function flyPos(e, u: number): (number, number, number)
+			u = math.clamp(u, 0, 1)
+			-- sideways drift + gravity (quad in) + coming toward the camera (scale)
+			return e.x0 + (e.x - e.x0) * (1 - (1 - u) ^ 2), e.y0 + (e.y - e.y0) * u * u, 0.6 + 0.4 * u
+		end
+
+		local function stepDie(e, now: number): boolean
+			if not e.die.Parent then return true end
+			local d3 = e.d3
+			if e.phase == "fly" then
+				local u = (now - e.ft) / FLIGHT
+				local x, y, s = flyPos(e, u)
+				e.die.Position = UDim2.fromOffset(x, y)
+				e.scale.Scale = s
+				d3:Update(now, 1)
+				-- after-images trail the spinning die
+				local spin = d3:SpinSpeed(now)
+				for k, g in ipairs(e.trail) do
+					local uk = u - k * 0.1
+					if uk > 0 then
+						local gx, gy, gs = flyPos(e, uk)
+						g.f.Visible = true
+						g.f.Position = UDim2.fromOffset(gx, gy)
+						g.s.Scale = gs * (1 - 0.07 * k)
+						g.f.Rotation = e.rot2D * (1 - math.clamp(uk, 0, 1)) ^ 2
+						g.f.BackgroundTransparency = math.clamp(0.3 + 0.16 * k + (1 - spin) * 0.3, 0, 1)
+					else
+						g.f.Visible = false
+					end
+				end
+				shadowAt(e, e.y - y, s)
+			elseif e.phase == "bounce" then
+				local tb = now - e.lt
+				local hop = 0
+				if tb < SETTLE then
+					local s = tb / SETTLE
+					hop = 4 * s * (1 - s) * e.size * 0.17
+				end
+				-- squash on the first impact, a smaller one on the second touch-down
+				local k1 = 0.2 * math.max(0, 1 - tb / 0.1) ^ 2
+				local k2 = if tb >= SETTLE then 0.07 * math.max(0, 1 - (tb - SETTLE) / 0.08) ^ 2 else 0
+				if tb >= SETTLE and not e.bounced then
+					e.bounced = true
+					Theme.Sound("dice_bounce", 0.95 + math.random() * 0.15)
+				end
+				e.die.Position = UDim2.fromOffset(e.x, e.y - hop)
+				d3:Update(now, 1 - k1 - k2)
+				shadowAt(e, hop, 1)
+				-- trails fade out behind the landed die
+				for k, g in ipairs(e.trail) do
+					if g.f.Visible then
+						local tr = g.f.BackgroundTransparency + 0.12
+						g.f.BackgroundTransparency = tr
+						g.f.Visible = tr < 1
+					end
+				end
+				if tb >= SETTLE + 0.1 then
+					e.phase = "rest"
+					d3:Snap()
+					e.die.Position = UDim2.fromOffset(e.x, e.y)
+					shadowAt(e, 0, 1)
+				end
+			elseif e.phase == "rest" and e.t == 5 then
+				-- glitch: a nervous one-frame jitter now and then
+				if math.random() < 0.05 then
+					e.die.Position = UDim2.fromOffset(e.x + math.random(-3, 3), e.y + math.random(-2, 2))
+				else
+					e.die.Position = UDim2.fromOffset(e.x, e.y)
+				end
+			end
+			if e.phase ~= "idle" then
+				d3:Tick(now)
+			end
+			if e.glow.Visible then
+				local pop = if e.gt then math.max(0.05, easeBack((now - e.gt) / 0.3)) else 1
+				e.glowScale.Scale = pop * (1 + 0.05 * math.sin(now * 4 + e.x * 0.02))
+				if e.t == 3 then
+					local h = (now * 0.35) % 1
+					for k, c in ipairs(e.glowRings) do
+						c.BackgroundColor3 = Color3.fromHSV((h + k * 0.12) % 1, 0.6, 1)
+					end
+				end
+			end
+			if e.twinkles and e.landed then
+				for _, tw in ipairs(e.twinkles) do
+					local s = math.sin(now * 5 + tw.ph)
+					tw.f.Visible = s > 0
+					tw.s.Scale = math.max(0, s)
+					tw.f.Rotation = 45 + now * 90
+				end
+			end
+			return false
+		end
+
+		local function buildDie3D(e)
+			local sz = e.size
+			local holder = New("Frame", { Name = "Die", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(e.x, e.y), Size = UDim2.fromOffset(sz, sz), ZIndex = 5, Visible = false, Parent = layer })
+			e.die = holder
+			e.scale = Theme.ScaleOf(holder)
+			-- soft glow ring behind (shown once landed)
+			local gc = tierGlow(e.t)
+			local glow = New("Frame", { Name = "Glow", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false, Parent = holder })
+			e.glowRings = {}
+			local soft = if e.t == 1 then 0.08 else 0
+			for k, spec in ipairs({ { 1.95, 0.9 }, { 1.6, 0.83 }, { 1.28, 0.75 } }) do
+				local c = circle(glow, gc, spec[2] + soft, 3, "Ring")
+				c.Position = UDim2.fromScale(0.5, 0.5)
+				c.Size = UDim2.fromScale(spec[1], spec[1])
+				e.glowRings[k] = c
+			end
+			e.glow = glow
+			e.glowScale = Theme.ScaleOf(glow)
+			-- the 3D die itself
+			e.d3 = Dice3D.new(holder, e.t, sz)
+			-- contact shadow on the ground (stays put while the die flies / hops)
+			e.shadow = circle(layer, hex("0c0a14"), 1, 4, "DieShadow")
+			e.shadow.Position = UDim2.fromOffset(e.x, e.y + sz * GROUND)
+			New("UIGradient", { Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.22, 0.55),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(0.78, 0.55),
+				NumberSequenceKeypoint.new(1, 1),
+			}), Parent = e.shadow })
+			e.shadow.Visible = false
+			shadowAt(e, 0, 1)
+			-- motion after-images
+			e.trail = {}
+			for k = 1, 3 do
+				local g = New("Frame", { Name = "DieTrail", BackgroundColor3 = if e.t == 1 then hex("eef1f8") else gc, BackgroundTransparency = 1,
+					BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(sz * 0.86, sz * 0.86), ZIndex = 4, Visible = false,
+					Parent = layer })
+				Theme.Corner(g, UDim.new(0.24, 0))
+				if e.t == 3 then
+					local gr = Instance.new("UIGradient")
+					gr.Color = Theme.RainbowSeq()
+					gr.Rotation = 45
+					gr.Parent = g
+				end
+				e.trail[k] = { f = g, s = Theme.ScaleOf(g) }
+			end
+			-- gold glints / void sparkles around the settled die
+			if e.t == 2 or e.t == 4 then
+				e.twinkles = {}
+				local col = if e.t == 2 then hex("fff4b8") else hex("e2c8ff")
+				for k, p in ipairs({ { 0.04, 0.1 }, { 1.0, 0.28 }, { 0.92, 1.0 } }) do
+					local f, sc = star(holder, p[1], p[2], sz * 0.3, col, 7)
+					f.Visible = false
+					e.twinkles[k] = { f = f, s = sc, ph = k * 2.1 }
+				end
+			end
+			e.rot2D = (if math.random() < 0.5 then -1 else 1) * math.random(260, 420)
+			e.phase = "idle"
+			table.insert(anim, function()
+				return stepDie(e, os.clock())
+			end)
+		end
+
+		local use3D = Dice3D ~= nil and Dice.Use3D ~= false
 		local ds = {}
 		for i, d in ipairs(dice) do
 			local r = (i - 1) // perRow
@@ -421,17 +689,40 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 			local k = (i - 1) % perRow
 			local x = W * 0.5 + (k - (inRow - 1) / 2) * (size + gap)
 			local y = rowY + r * (size + gap + 40)
-			local die, scale, setFace = makeDie(layer, d.t, size, anim)
-			die.Position = UDim2.fromOffset(x, y)
-			die.Visible = false
-			ds[i] = { die = die, scale = scale, setFace = setFace, v = d.v, t = d.t, x = x, y = y, landed = false, size = size }
+			local e: any = { v = d.v, t = d.t, x = x, y = y, landed = false, size = size }
+			local built = false
+			if use3D then
+				local ok, err = pcall(buildDie3D, e)
+				built = ok
+				if not ok then
+					warn("[UI] 3D die failed, 2D fallback:", err)
+					for _, o in ipairs({ e.die, e.shadow }) do
+						if o then o:Destroy() end
+					end
+					for _, g in ipairs(e.trail or {}) do
+						g.f:Destroy()
+					end
+					e.d3 = nil
+				end
+			end
+			if not built then
+				local die, scale, setFace = makeDie2D(layer, d.t, size, anim)
+				die.Position = UDim2.fromOffset(x, y)
+				die.Visible = false
+				e.die, e.scale, e.setFace = die, scale, setFace
+			end
+			ds[i] = e
 		end
 
-		local shown = 1
+		-- luck counter: counts up (log scale) to each new product with ticks + a scale punch
+		local shown = 1 -- target value (last setValue)
+		local disp = 1 -- value on screen
+		local cFrom, cT0 = 1, 0
+		local COUNT = 0.26
 		local valueGrad: UIGradient? = nil
 		local tier = 0
-		local function setValue(v: number, pop: number)
-			shown = v
+		local rainbowAnim = false
+		local function paint(v: number)
 			value.Text = "x" .. numText(v)
 			-- small values white; big values coloured (lavender -> gold -> rainbow)
 			local want = if v >= 10000 then 3 elseif v >= 1000 then 2 elseif v >= 50 then 1 else 0
@@ -442,9 +733,12 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 				g.Rotation = if want == 3 then 0 else 90
 				if want == 3 then
 					g.Color = Theme.RainbowSeq()
-					table.insert(anim, function(t)
-						if g.Parent then g.Offset = Vector2.new(math.sin(t * 2) * 0.3, 0) end
-					end)
+					if not rainbowAnim then
+						rainbowAnim = true
+						table.insert(anim, function(t)
+							if valueGrad and tier == 3 then valueGrad.Offset = Vector2.new(math.sin(t * 2) * 0.3, 0) end
+						end)
+					end
 				elseif want == 2 then
 					g.Color = ColorSequence.new(hex("fff27a"), hex("ffb21a"))
 				else
@@ -453,31 +747,257 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 				g.Parent = value
 				valueGrad = g
 			end
+		end
+		local function setValue(v: number, pop: number)
+			shown = v
+			cFrom = disp
+			cT0 = os.clock()
 			valueScale.Scale = pop
-			-- luck counter tick: higher pitch for bigger luck
-			Theme.Sound("luck_tick", 1 + math.clamp(math.log10(math.max(v, 1)) * 0.18, 0, 1.2))
 			Theme.Tween(valueScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end
+		table.insert(anim, function()
+			if disp == shown then return false end
+			local u = math.clamp((os.clock() - cT0) / COUNT, 0, 1)
+			local e = 1 - (1 - u) ^ 2
+			local a, b = math.log(math.max(cFrom, 1)), math.log(math.max(shown, 1))
+			local nv = if u >= 1 then shown else math.floor(math.exp(a + (b - a) * e) + 0.5)
+			if nv ~= disp then
+				disp = nv
+				paint(nv)
+				-- luck counter tick: higher pitch for bigger luck
+				Theme.Sound("luck_tick", 1 + math.clamp(math.log10(math.max(nv, 1)) * 0.18, 0, 1.2))
+			end
+			return false
+		end)
+
+		------------------------------------------------ landing effects (layer coords)
+		local function sparks(x: number, y: number, sz: number, color: Color3, count: number)
+			local objs, list = {}, {}
+			for k = 1, count do
+				local f, sc = star(layer, 0, 0, sz * 0.26, color, 8)
+				local a = math.rad(200 + (k - 1) * (140 / math.max(1, count - 1)) + math.random(-8, 8))
+				list[k] = { f = f, s = sc, dx = math.cos(a), dy = math.sin(a), sp = sz * (0.75 + math.random() * 0.4) }
+				table.insert(objs, f)
+			end
+			fx(0.42, function(u)
+				local e = 1 - (1 - u) ^ 3
+				for _, p in ipairs(list) do
+					p.f.Position = UDim2.fromOffset(x + p.dx * p.sp * e, y + p.dy * p.sp * e)
+					p.s.Scale = math.sin(math.min(u * 1.3, 1) * math.pi) + 0.01
+				end
+			end, objs)
+		end
+		local function dust(x: number, gy: number, sz: number, color: Color3)
+			local objs, list = {}, {}
+			for k = 1, 7 do
+				local a = math.pi * (k - 1) / 6
+				local c = circle(layer, color, 0.3, 4, "Dust")
+				list[k] = { c = c, dx = -math.cos(a), dy = -math.sin(a) * 0.3, r0 = sz * (0.1 + math.random() * 0.06), sp = sz * (0.5 + math.random() * 0.3) }
+				table.insert(objs, c)
+			end
+			fx(0.4, function(u)
+				local e = 1 - (1 - u) ^ 2
+				for _, p in ipairs(list) do
+					local r = p.r0 * (1 + 1.4 * u)
+					p.c.Size = UDim2.fromOffset(r * 2, r * 1.6)
+					p.c.Position = UDim2.fromOffset(x + p.dx * p.sp * e, gy + p.dy * p.sp * e - sz * 0.05 * e)
+					p.c.BackgroundTransparency = 0.3 + 0.7 * u
+				end
+			end, objs)
+		end
+		local function coins(x: number, y: number, sz: number)
+			local objs, list = {}, {}
+			for k = 1, 8 do
+				local c = circle(layer, Color3.new(1, 1, 1), 0, 8, "Coin")
+				Theme.Gradient(c, hex("fff27a"), hex("f0a010"), 90)
+				local st = Theme.Stroke(c, 2, hex("8a4a00"), true)
+				local a = math.rad(25 + (k - 1) * (130 / 7) + math.random(-6, 6))
+				local v = sz * (4.2 + math.random() * 2.2)
+				list[k] = { c = c, st = st, vx = math.cos(a) * v, vy = -math.sin(a) * v, sp = 14 + math.random() * 10 }
+				table.insert(objs, c)
+			end
+			local cs, g, life = sz * 0.2, sz * 16, 0.62
+			fx(life, function(u)
+				local t = u * life
+				local tr = if u > 0.7 then (u - 0.7) / 0.3 else 0
+				for _, p in ipairs(list) do
+					p.c.Position = UDim2.fromOffset(x + p.vx * t, y + p.vy * t + 0.5 * g * t * t)
+					p.c.Size = UDim2.fromOffset(cs * math.max(0.15, math.abs(math.cos(t * p.sp))), cs)
+					p.c.BackgroundTransparency = tr
+					p.st.Transparency = tr
+				end
+			end, objs)
+		end
+		local function shockwave(x: number, y: number, sz: number)
+			local objs, rings = {}, {}
+			for k = 1, 2 do
+				local r = New("Frame", { Name = "Shock", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromOffset(x, y), ZIndex = 4, Parent = layer })
+				Theme.Corner(r, UDim.new(1, 0))
+				local st = Theme.Stroke(r, 6, Color3.new(1, 1, 1), true)
+				local g = Instance.new("UIGradient")
+				g.Color = Theme.RainbowSeq()
+				g.Rotation = k * 60
+				g.Parent = st
+				rings[k] = { f = r, st = st, delay = (k - 1) * 0.12 }
+				table.insert(objs, r)
+			end
+			fx(0.5, function(u)
+				for _, rg in ipairs(rings) do
+					local v = math.clamp((u - rg.delay) / (1 - rg.delay), 0, 1)
+					local e = 1 - (1 - v) ^ 3
+					local dd = sz * (0.8 + 2.6 * e)
+					rg.f.Size = UDim2.fromOffset(dd, dd)
+					rg.st.Thickness = (1 - v) * 7 + 1
+					rg.st.Transparency = if u < rg.delay then 1 else v
+				end
+			end, objs)
+		end
+		local function implode(x: number, y: number, sz: number)
+			local objs = {}
+			local ring = New("Frame", { Name = "VoidRing", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(x, y), ZIndex = 6, Parent = layer })
+			Theme.Corner(ring, UDim.new(1, 0))
+			local st = Theme.Stroke(ring, 3, hex("b06bff"), true)
+			local core = circle(layer, hex("12031f"), 1, 4, "VoidCore")
+			core.Position = UDim2.fromOffset(x, y)
+			local flash = circle(layer, hex("c59bff"), 1, 6, "VoidFlash")
+			flash.Position = UDim2.fromOffset(x, y)
+			table.insert(objs, ring)
+			table.insert(objs, core)
+			table.insert(objs, flash)
+			local specks = {}
+			for k = 1, 8 do
+				local s = New("Frame", { Name = "VoidSpeck", BackgroundColor3 = if k % 2 == 0 then hex("e2c8ff") else hex("9b4dff"), BorderSizePixel = 0,
+					AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(sz * 0.09, sz * 0.09), Rotation = 45, ZIndex = 6, Parent = layer })
+				specks[k] = { f = s, a = k * math.pi / 4 + math.random() * 0.4, r = sz * (2.2 + math.random() * 0.8) }
+				table.insert(objs, s)
+			end
+			fx(0.55, function(u)
+				local a = math.clamp(u / 0.45, 0, 1) -- implosion
+				local e = a * a
+				local dd = sz * (3.4 - 2.9 * e)
+				ring.Size = UDim2.fromOffset(dd, dd)
+				st.Thickness = 2 + 6 * e
+				st.Transparency = if a >= 1 then 1 else 0.55 - 0.45 * a
+				local cd = sz * (0.6 + 1.1 * e)
+				core.Size = UDim2.fromOffset(cd, cd)
+				core.BackgroundTransparency = if a < 1 then 0.75 - 0.35 * a else 0.4 + 0.6 * ((u - 0.45) / 0.55)
+				for _, p in ipairs(specks) do
+					local rr = p.r * (1 - e)
+					local ang = p.a + e * 2.4
+					p.f.Position = UDim2.fromOffset(x + math.cos(ang) * rr, y + math.sin(ang) * rr)
+					p.f.BackgroundTransparency = if a >= 1 then 1 else 0.1
+				end
+				if a >= 1 then
+					local b = (u - 0.45) / 0.55
+					local fd = sz * (0.9 + 1.7 * b)
+					flash.Size = UDim2.fromOffset(fd, fd)
+					flash.BackgroundTransparency = 0.3 + 0.7 * b
+				end
+			end, objs)
+		end
+		local function glitchHit()
+			local objs, bars = {}, {}
+			local cols = { hex("ff3df2"), hex("2ff3ff"), hex("ffffff"), hex("5ff0c0") }
+			for k = 1, 4 do
+				local b = New("Frame", { Name = "GlitchBar", BackgroundColor3 = cols[k], BackgroundTransparency = 0.45, BorderSizePixel = 0,
+					AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(1, 400, 0, math.random(4, 14)), ZIndex = 8, Visible = false, Parent = layer })
+				bars[k] = b
+				table.insert(objs, b)
+			end
+			fx(0.3, function(u)
+				local amp = 9 * (1 - u)
+				layer.Position = UDim2.fromOffset(math.floor((math.random() * 2 - 1) * amp + 0.5), math.floor((math.random() * 2 - 1) * amp * 0.6 + 0.5))
+				for _, b in ipairs(bars) do
+					b.Visible = math.random() < 0.55
+					b.Position = UDim2.new(0.5, math.random(-30, 30), 0, math.random(math.floor(H * 0.15), math.floor(H * 0.85)))
+				end
+			end, objs, function()
+				layer.Position = UDim2.new()
+			end)
+		end
+		local function landFx(e)
+			local gy = e.y + e.size * GROUND
+			dust(e.x, gy, e.size, if e.t == 4 then hex("b48cff") elseif e.t == 5 then hex("bfffee") else hex("f4f1ea"))
+			if e.t >= 2 and e.t <= 5 then
+				sparks(e.x, e.y + e.size * 0.3, e.size, tierGlow(e.t), 5)
+			end
+			if e.t == 2 then
+				coins(e.x, e.y, e.size)
+			elseif e.t == 3 then
+				shockwave(e.x, e.y, e.size)
+			elseif e.t == 4 then
+				implode(e.x, e.y, e.size)
+				Theme.Sound("dice_void")
+			elseif e.t == 5 then
+				glitchHit()
+				Theme.Sound("dice_glitch")
+			end
+		end
+
 		local function popValue(d)
-			popLabel(layer, "x" .. d.v, d.t, d.size, d.x, d.y - d.size * 0.55)
+			popLabel(layer, "x" .. d.v, d.t, d.size, d.x, d.y - d.size * (if d.d3 then 0.56 else 0.55))
 		end
 		local function land(d, instant: boolean)
 			d.landed = true
-			if d.tw then d.tw:Cancel() end
-			if d.tw2 then d.tw2:Cancel() end
-			d.die.Visible = true
-			d.setFace(d.v)
-			d.die.Position = UDim2.fromOffset(d.x, d.y)
-			d.die.Rotation = math.random(-9, 9)
-			if not instant then
-				d.scale.Scale = 1.3
-				Theme.Tween(d.scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			else
+			if d.d3 then
+				d.die.Visible = true
+				d.shadow.Visible = true
+				d.glow.Visible = true
 				d.scale.Scale = 1
+				d.die.Position = UDim2.fromOffset(d.x, d.y)
+				if instant then
+					d.phase = "rest"
+					d.d3:Snap(d.v)
+					d.gt = nil
+					for _, g in ipairs(d.trail) do
+						g.f.Visible = false
+					end
+					shadowAt(d, 0, 1)
+				else
+					d.phase = "bounce"
+					d.lt = os.clock()
+					d.gt = d.lt
+					landFx(d)
+				end
+				stepDie(d, os.clock())
+			else
+				if d.tw then d.tw:Cancel() end
+				if d.tw2 then d.tw2:Cancel() end
+				d.die.Visible = true
+				d.setFace(d.v)
+				d.die.Position = UDim2.fromOffset(d.x, d.y)
+				d.die.Rotation = math.random(-9, 9)
+				if not instant then
+					d.scale.Scale = 1.3
+					Theme.Tween(d.scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+				else
+					d.scale.Scale = 1
+				end
 			end
 			popValue(d)
 		end
 		local function tumble(d)
+			if d.d3 then
+				-- tossed in from above the frame: drift sideways, fall, spin on several axes (decelerating)
+				d.die.Visible = true
+				d.shadow.Visible = true
+				local side = if math.random() < 0.5 then -1 else 1
+				d.x0 = d.x + side * math.random(40, 110)
+				d.y0 = d.y - H * 0.45
+				d.ft = os.clock()
+				d.phase = "fly"
+				d.d3:Roll(d.v, d.ft, FLIGHT, SETTLE)
+				stepDie(d, d.ft)
+				Theme.Sound("dice_toss", 0.95 + math.random() * 0.15)
+				local tEnd = d.ft + FLIGHT
+				while os.clock() < tEnd and not skip do
+					Theme.Sound("dice_roll")
+					task.wait(0.06)
+				end
+				return
+			end
 			d.die.Visible = true
 			d.die.Position = UDim2.fromOffset(d.x + math.random(-60, 60), d.y - H * 0.45)
 			d.die.Rotation = math.random(-200, 200)
@@ -492,6 +1012,51 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 			end
 		end
 
+		-- big "x12 LUCK!" result under the dice with a shine sweep
+		local resultHolder: Frame? = nil
+		local function showResult(total: number)
+			if total < 2 or resultHolder then return end
+			local bh = math.floor(math.clamp(H * 0.085, 34, 60))
+			local lowest = 0
+			for _, d in ipairs(ds) do
+				lowest = math.max(lowest, d.y)
+			end
+			local y = math.min(lowest + size * 0.8 + 8, H - barBotH - bh - 6)
+			local txt = "x" .. numText(total) .. " LUCK!"
+			local holder = New("Frame", { Name = "LuckResult", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 0, y), Size = UDim2.fromOffset(math.min(W - 20, 560), bh), ZIndex = 10, Parent = layer })
+			local main = Theme.Text({ Name = "Main", Text = txt, Size = UDim2.fromScale(1, 1), Max = bh - 4, Stroke = 5, StrokeColor = hex("2a1400"),
+				Color = Color3.new(1, 1, 1), ZIndex = 10, Parent = holder })
+			if total >= 10000 then
+				local g = Instance.new("UIGradient")
+				g.Color = Theme.RainbowSeq()
+				g.Parent = main
+			else
+				Theme.Gradient(main, hex("fff6a8"), hex("ffb21a"), 90)
+			end
+			local shine = Theme.Text({ Name = "Shine", Text = txt, Size = UDim2.fromScale(1, 1), Max = bh - 4, Stroke = 0, Color = Color3.new(1, 1, 1),
+				ZIndex = 11, Parent = holder })
+			local sg = Instance.new("UIGradient")
+			sg.Rotation = 20
+			sg.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.42, 1),
+				NumberSequenceKeypoint.new(0.5, 0.15),
+				NumberSequenceKeypoint.new(0.58, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			sg.Offset = Vector2.new(-1, 0)
+			sg.Parent = shine
+			Theme.Pop(holder, 0.35, 0.3)
+			Theme.Sound("luck_result")
+			fx(0.7, function(u)
+				sg.Offset = Vector2.new(-1 + 2 * math.clamp((u - 0.15) / 0.85, 0, 1), 0)
+			end, {})
+			resultHolder = holder
+		end
+
+		-- v13: colour-grade beat while the dice roll (expires by itself if the roll is torn down early)
+		grade("Flash", "dice", 12)
 		wait(0.35)
 		local product = 1
 		for di, d in ipairs(ds) do
@@ -520,13 +1085,19 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 		if total ~= shown then
 			setValue(total, 1.45)
 		end
+		showResult(total)
 		skip = false
 		wait(if result.lucky then 1.0 else 0.8)
+		grade("Clear", "dice")
 		-- clear dice
 		for _, d in ipairs(ds) do
 			Theme.Tween(d.scale, 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			if d.shadow then Theme.Tween(d.shadow, 0.18, { BackgroundTransparency = 1 }) end
 		end
 		Theme.Tween(Theme.ScaleOf(head), 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		if resultHolder then
+			Theme.Tween(Theme.ScaleOf(resultHolder), 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		end
 		task.wait(0.2)
 		for _, ch in ipairs(layer:GetChildren()) do
 			if ch:IsA("GuiObject") and string.sub(ch.Name, 1, 3) ~= "Bar" then ch:Destroy() end

@@ -217,7 +217,23 @@ end
 ----------------------------------------------------------------------------
 -- Per-biome look
 ----------------------------------------------------------------------------
-type Look = { biome: any, key: string, theme: any, ground: Color3, topCol: Color3, dirt: Color3, outline: Color3 }
+type Look = { biome: any, key: string, theme: any, ground: Color3, floor: Color3, topCol: Color3, dirt: Color3, outline: Color3 }
+-- v13 WP3 value steps (colour constants): lane floor S/V factors, extra floor darkening on a species match, wall
+-- value cap relative to the floor
+local FLOOR_S, FLOOR_V, FLOOR_MATCH_V = 0.85, 0.9, 0.08
+local WALL_V_MIN, WALL_STEP = 0.55, 0.12
+-- v13 WP3 terraces (atmospheric value steps): each terrace tier farther from the plots / higher up shifts toward
+-- the sky-green TIER_SKY (7 % per tier, max 45 %) and loses 3 % value; dirt shifts toward TIER_DIRT (6 % per tier).
+-- Result: the plot row is the most saturated, brightest green in the lobby (it is the stage).
+local TIER_SKY, TIER_DIRT = Color3.fromHex("9fc9a8"), Color3.fromHex("7a6a60")
+local function tierGrass(c: Color3, k: number): Color3
+	local t = c:Lerp(TIER_SKY, math.min(0.45, 0.07 * k))
+	local h, s, v = t:ToHSV()
+	return Color3.fromHSV(h, s, v * math.max(0.7, 1 - 0.03 * k))
+end
+local function tierDirt(c: Color3, k: number): Color3
+	return c:Lerp(TIER_DIRT, math.min(0.36, 0.06 * k))
+end
 local lookCache: { [number]: Look } = {}
 local function look(b: number): Look
 	local hit = lookCache[b]
@@ -229,13 +245,36 @@ local function look(b: number): Look
 	local theme = Extra.Themes[key] or Extra.Themes.tree
 	local ground = vivid(hexOr(biome.ground, "5ec43c"))
 	local path = vivid(hexOr(biome.path, "8fd65a"))
+	-- v13 WP3 figure-ground (LIVING_WORLD.md c): the lane FLOOR is one value step below the monsters (S x0.85,
+	-- V x0.9, and V -0.08 more when a species of this biome has the floor's hue + value, e.g. pink on Candy,
+	-- white on Frostbite); the WALLS (dirt) are one more step below the floor (V <= max(0.55, floorV - 0.12)).
+	-- Mirrored by Client/GradeData.luau (FloorS / FloorV / FloorMatchV / Matches): keep in step.
+	local gh, gs, gv = ground:ToHSV()
+	local fs, fv = gs * FLOOR_S, gv * FLOOR_V
+	for _, hx in ipairs(biome.palette or {}) do
+		local pc = hexOr(hx, "ffffff")
+		local ph, ps, pv = pc:ToHSV()
+		local dh = math.abs(ph - gh)
+		dh = math.min(dh, 1 - dh)
+		if math.abs(pv - fv) < 0.15 and ((ps < 0.2 and fs < 0.2) or (ps >= 0.2 and fs >= 0.2 and dh < 25 / 360)) then
+			fv = math.max(0, fv - FLOOR_MATCH_V)
+			break
+		end
+	end
+	local dirt = hexOr(biome.dirt or theme.dirt, "8a5a35")
+	local dh_, ds_, dv_ = dirt:ToHSV()
+	dirt = Color3.fromHSV(dh_, ds_, math.min(dv_, math.max(WALL_V_MIN, fv - WALL_STEP)))
+	-- v13: terrace tops a step softer than the vivid ground (they out-shone the plots and the monsters)
+	local th, ts, tv = ground:Lerp(path, 0.12):ToHSV()
+	local topCol = Color3.fromHSV(th, ts * 0.82, tv * 0.88)
 	local lk = {
 		biome = biome,
 		key = key,
 		theme = theme,
 		ground = ground,
-		topCol = ground:Lerp(path, 0.12),
-		dirt = hexOr(biome.dirt or theme.dirt, "8a5a35"),
+		floor = Color3.fromHSV(gh, fs, fv),
+		topCol = topCol,
+		dirt = dirt,
 		outline = hexOr(biome.caveOutline or theme.outline, "9fdcff"),
 	}
 	lookCache[b] = lk
@@ -375,7 +414,7 @@ local function buildValleyBiome(root: Instance, b: number)
 
 	-- floor (one studded part, 2-tone checker)
 	local len = near - far
-	local floor = P(folder, V3(LH * 2, 4, len), CN(0, -2, (near + far) / 2), lk.ground, M.Plastic,
+	local floor = P(folder, V3(LH * 2, 4, len), CN(0, -2, (near + far) / 2), lk.floor, M.Plastic,
 		{ collide = true, name = "Path", studs = "all" })
 
 	-- step 1 with the tunnel rows, both sides, the whole biome
@@ -514,8 +553,8 @@ local function buildTrench(root: Instance)
 					top += 0.25
 				end
 				local zFace = TZ - zoff
-				local dirt = dirtA
-				local grass = Build.shade(grass0, if k > 4 then -0.04 * (k - 4) else 0)
+				local dirt = tierDirt(dirtA, k - 1)
+				local grass = tierGrass(grass0, k - 1) -- v13: value step per tier (was shade -0.04 from tier 5)
 				local bottom = if k == 1 then -1 elseif k == 2 then -1 else UP_BOT
 				local xa, xb = side * (LH + da), side * (LH + db)
 				if k == 2 and i == 1 then
@@ -614,8 +653,10 @@ local function buildValleyEnd(root: Instance)
 		end
 	end
 	for _ = 1, 6 do
-		P(f, V3(1.6, 1.6, 1.6), CN(jit(r, 36), rnd(r, 26, 52), far - rnd(r, 4, 30)) * ANG(0.5, r:NextNumber() * 3, 0.4),
+		local st = P(f, V3(1.6, 1.6, 1.6), CN(jit(r, 36), rnd(r, 26, 52), far - rnd(r, 4, 30)) * ANG(0.5, r:NextNumber() * 3, 0.4),
 			pick(r, { "ffffff", "fff3a0", "c9a6ff" }), M.Neon, NS)
+		-- v13 WP1: the floating end-of-lane stars turn and bob (client Ambience)
+		Extra.Tag(st, "AmbSpin", { AmbPivot = st.Position, AmbAxis = V3(0, 1, 0), AmbSpeed = 30 })
 	end
 	f.Parent = root
 end
@@ -665,8 +706,8 @@ local function cliffBand(par: Instance, r: Random, axis: string, side: number, f
 		for i = 1, #cz - 1 do
 			local off = rnd(r, t.off[1], t.off[2])
 			local top = math.floor(rnd(r, t.top[1], t.top[2]) + 0.5) + dTop
-			local dirt = CLIFF_DIRT
-			local grass = Build.shade(CLIFF_GRASS, -0.03 * (k - 1))
+			local dirt = tierDirt(CLIFF_DIRT, k + 2) -- v13: the bands rise behind PlotService's 3 back tiers
+			local grass = tierGrass(CLIFF_GRASS, k + 2)
 			if axis == "x" then
 				block(par, side * (foot + off), side * (foot + CLIFF_OUT), cz[i], cz[i + 1], top, dirt, grass,
 					if off < 0.5 then nil elseif side > 0 then "x-" else "x+")
