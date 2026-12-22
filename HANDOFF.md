@@ -1,0 +1,35 @@
+# HANDOFF: read this first when continuing in a new chat
+
+Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
+Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
+
+## How the user likes to work
+- Builds, plays and sends screenshots. Demanding about quality ("no mistakes"), wants parallel builders ("swarm it"), plain words, no jargon.
+- Said on Dec 22, 2026: do not wait for approval between monster zones, just keep going; continue automatically when usage comes back.
+- Wants: scary monsters, not cute; LEGO studs on everything; nothing that looks "AI made" (no glow and sparkle on everything; real weight in animation).
+- Ask before spending money, publishing the game, or taking control of their screen or Studio.
+
+## Design decisions to keep
+- One lane for the whole server; plots in one row in front of it with a big grass gap; signs face the lane; no checkerboards, no sniping pads.
+- Green/red sign buttons instead of floating E prompts where possible; lucky snipe every 200 snipes, toggled with E; caught monsters walk around in the pen.
+- Players spawn at the front of their plot. Leaderboards right of the lane. "Monster Hunter" gives quests.
+- Bought eggs go to the inventory, get placed in the pen (max 3) and opened there; they always beat the player's best monster.
+- Tags stay until the user removes them; OG is given by hand. Admin menu on F2.
+- Robux product and pass ids are all 0 placeholders until the user creates them. Music needs Creator Store ids in Config.SoundIds.
+
+## State
+- Shipped: v15 (Dec 22): 25 monsters, 21 guns, 23 dummies as Blender LEGO models, auto import, 3D shop, placeable eggs.
+- Building for v16: new dice (look, throw, result), new gun drop animation at the yellow strip, zones 2 and 3.
+- Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
+  Zones done: 1 Mossy Meadow, 2 Mushroom Woods. In progress: 3 Jelly Jungle. Then 4 to 18 in order.
+- Not checked in real Roblox yet: the three pack files, guns in the hand, dummies, frame rate with many 3D models.
+- Later: save the packs to the user's Roblox account and set Config.MeshPackAssetIds etc., so new versions need no import; music; publishing.
+
+## How to build
+- Luau source in src/, `python3 pack.py` writes SnipeForMonsters.rbxlx (not in git).
+- Models: `pip install bpy`, scripts in tools/blender, style rules in research/BLENDER_STYLE.md.
+  `pack_models.py monsters guns dummies` writes models/packs/SFM_*.glb (TEX=1024 for monsters).
+- Each zone: 7 monsters, at most 6000 triangles each, all different, contact sheet zoneNN.png sent to the user.
+- Studio import: File > Import 3D, Merge Meshes off, leave the models where they land; Shared/ModelImport.luau files and turns them.
+- Tests: tests/mesh/run.sh, tests/eggs/run.sh, tests/shop3d/run.sh. Some older test tools live only in the original chat's workspace.
+- The rest of the game is documented in README.md and SPEC*.md.
