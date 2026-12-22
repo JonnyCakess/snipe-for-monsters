@@ -10,6 +10,11 @@ local DataService = require(Server:WaitForChild("DataService"))
 local GameService = require(Server:WaitForChild("GameService"))
 local _ = DataService -- required here so load order is explicit; GameService initialises it
 
+-- v15: models imported with File > Import 3D, wherever they were left
+pcall(function()
+	require(Shared:WaitForChild("ModelImport")).Adopt()
+end)
+
 -- v12: 3D monster mesh packs (Config.MeshPackAssetIds) -> ReplicatedStorage.MonsterMeshes before any monster is built
 pcall(function()
 	require(Shared:WaitForChild("MonsterMeshes")).LoadPacks()

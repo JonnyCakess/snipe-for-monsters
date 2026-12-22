@@ -19,6 +19,17 @@ Robux purchases need products created on YOUR game:
    (`Config.Products` and `Config.Gamepasses`), then publish again.
 Until an ID is set, the button shows a reminder in the live game. In Studio it grants the item for free so you can test.
 
+### 3D shop items
+Every item in the Robux shop is a small studded brick model that turns slowly and jumps when you point at it or tap it
+(`Client/UI/Shop3D.luau`). Nothing is uploaded: the models are built from parts, the two eggs from `Shared/EggModels.luau`.
+- Each product or pass has its own function named after its `key` (`B.Money1`, `B["x2Cash"]`). A new product without one
+  gets the closest existing model, or a gift box.
+- Models are built when they are about to scroll into view and kept for the next time. Only items on screen move. With
+  Effects: LITE only the eggs and the touched item move, with OFF nothing does. If a model fails, the old 2D icon stays.
+- The egg rows in My Monsters use a still 3D egg.
+- Test: `tests/shop3d/run.sh`. Pictures: `research/renders/v15_shop_*.png`, made with `research/renderer/gui/gui_render.py`
+  (`--scene scene_shop3d.luau` shows all models on one sheet; `SFM_THUMBS=1` also draws the real monsters).
+
 ## Exclusive eggs (Monster Egg, Rainbow Egg)
 - A bought (or admin-given) egg goes into the player's inventory. Nothing opens by itself. A red number on the **Pets**
   button shows how many eggs are waiting.
@@ -312,3 +323,14 @@ block version, it is made smaller. Lights and particles of the block version sta
 ## Editing the code
 All scripts live in `src/` (Rojo layout, `default.project.json`). Rebuild the place with `python3 pack.py`.
 Mesh tests for monsters, guns and dummies (mock Roblox, no Studio): `tests/mesh/run.sh`.
+
+## Importing the 3D models (v15)
+
+1. Open the place in Studio, then **File > Import 3D**.
+2. Import `models/packs/SFM_monsters.glb`, then `SFM_guns.glb`, then `SFM_dummies.glb`. Leave "Merge Meshes" off.
+3. Leave the imported models wherever they land and save the place. When the game starts, `Shared/ModelImport` files each model,
+   stands it upright and turns it the right way (every model carries three tiny marker parts for this). No renaming or dragging.
+
+Anything without a 3D model keeps its block version. A new place file from `pack.py` does not contain the imported models: import again,
+or save each pack as a Roblox model once and put its id in `Config.MeshPackAssetIds` / `GunMeshPackAssetIds` / `DummyMeshPackAssetIds`.
+Models are built by the scripts in `tools/blender` (`pip install bpy`); `pack_models.py` makes the packs.

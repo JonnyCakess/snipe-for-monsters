@@ -3,6 +3,10 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
+local Shop3D: any = nil -- 3D egg pictures (2D art if it cannot load)
+pcall(function()
+	Shop3D = require(script.Parent:WaitForChild("Shop3D", 10) :: ModuleScript)
+end)
 
 local Config = Kit.Config
 local New = Theme.New
@@ -144,7 +148,13 @@ local function eggRow(scroll: Instance, order: number, kind: string, cw: number,
 	local tTop, tBot = Theme.CardTint(col, 0.45)
 	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 12, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
 		Stroke = 2.5, Top = tTop, Bottom = tBot })
-	Art.Egg(sq, 50, UDim2.fromScale(0.5, 0.52), nil, Z + 2, kind)
+	local function art()
+		return Art.Egg(sq, 50, UDim2.fromScale(0.5, 0.52), nil, Z + 2, kind)
+	end
+	if not (Shop3D and pcall(Shop3D.Mount, { Parent = sq, Key = kind .. "Mini", Size = UDim2.fromScale(1.06, 1.06), Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2, Scroll = scroll, Still = true, Fallback = art })) then
+		art()
+	end
 	local tw = math.max(60, cw - 8 - 78 - 86 - 38)
 	local name = Theme.Text({ Name = "Name", Text = title, Size = UDim2.fromOffset(tw, 22), Position = UDim2.fromOffset(78, 14), XAlign = "Left", Max = 18,
 		Stroke = 2.5, ZIndex = Z + 2, Parent = row })

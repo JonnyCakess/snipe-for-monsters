@@ -235,6 +235,16 @@ function Panels.Init(c: any)
 	end)
 end
 
+-- Roblox's own player list (top right) draws over our windows and swallows clicks on their X: hide it while one is open
+local listHidden = false
+local function hidePlayerList(hide: boolean)
+	if listHidden == hide then return end
+	listHidden = hide
+	pcall(function()
+		game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not hide)
+	end)
+end
+
 function Panels.IsOpen(): boolean
 	return cur ~= nil
 end
@@ -276,6 +286,7 @@ function Panels.Open(name: string, arg: any)
 	end
 	destroyCurrent()
 	cur = newCurrent(cname, arg, true)
+	hidePlayerList(true)
 	Theme.Sound("open")
 	Panels.Refresh(true)
 end
@@ -286,6 +297,7 @@ function Panels.Close()
 	cur = nil
 	c.alive = false
 	codeBox = nil
+	hidePlayerList(false)
 	Theme.Sound("close")
 	if c.name == "Help" then
 		api.Action("Seen")

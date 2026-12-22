@@ -3,7 +3,7 @@
 -- Sections: highlight banner, Money & Range, Dice Upgrades, Lucky Snipe, Gamepasses, Monster Egg, Rainbow Egg, Codes.
 -- Data: Config.Products / Config.Gamepasses / Config.Eggs (SERVER); snapshot productAmounts, diceUp, passes,
 -- luckyCharges, eggs, pen, bag. Buying prompts MarketplaceService directly; id == 0 -> toast (or Action DevGrant in Studio).
--- Art + widgets live in ShopArt.luau.
+-- Widgets + the 2D fallback art live in ShopArt.luau, the 3D item models in Shop3D.luau.
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -14,6 +14,14 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
+-- 3D items (v15); if the module cannot load, every item keeps its 2D art
+local Shop3D: any = nil
+do
+	local ok, mod = pcall(function()
+		return require(script.Parent:WaitForChild("Shop3D", 10) :: ModuleScript)
+	end)
+	if ok and type(mod) == "table" then Shop3D = mod else warn("[UI] Shop3D unavailable, 2D shop art kept", mod) end
+end
 
 local Config: any = Kit.Config
 local New = Theme.New
@@ -300,6 +308,22 @@ local DICE_CARD: { [number]: any } = {
 	[5] = { hex("4fe0bf"), hex("0f6f68") },
 }
 
+-- section badges as (still) 3D pictures; codes keeps its ticket
+local SECTION_3D = { money = "Money1", dice = "DiceGold", lucky = "Lucky1", passes = "x2Cash", egg = "ScaledMini", rainbow = "RainbowMini" }
+
+-- a 3D item; `art` draws the old 2D icon (placeholder while the model is built, and fallback)
+local function item3D(o: { [string]: any }, art: () -> GuiObject)
+	if Shop3D then
+		o.Fallback = art
+		o.AnchorPoint = o.AnchorPoint or Vector2.new(0.5, 0.5)
+		if pcall(Shop3D.Mount, o) then return end
+	end
+	art()
+end
+local function key3D(p: any): string
+	return if Shop3D then Shop3D.KeyFor(p) else "Gift"
+end
+
 ----------------------------------------------------------------------------
 -- sig + build
 ----------------------------------------------------------------------------
@@ -376,7 +400,18 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		return order + 1
 	end
 	local function sectionBanner(title: string, pal: { Color3 }, icon: string, o: { [string]: any }?)
-		local h = Art.Section(scroll, title, pal, nextOrder(), Z, SECTION_ICON[icon], o)
+		local h = Art.Section(scroll, title, pal, nextOrder(), Z, function(cv: Frame, s: number, z: number)
+			if SECTION_3D[icon] then
+				item3D({ Parent = cv, Key = SECTION_3D[icon], Name = "Badge3D", Size = UDim2.fromScale(1.08, 1.08), Position = UDim2.fromScale(0.5, 0.5), ZIndex = z,
+					Scroll = scroll, Still = true }, function()
+					local a = Art.Canvas(cv, s, nil, nil, z, "Icon")
+					SECTION_ICON[icon](a, s, z)
+					return a
+				end)
+			else
+				SECTION_ICON[icon](cv, s, z)
+			end
+		end, o)
 		add(h, 46, title)
 	end
 	local phase = 0
@@ -394,7 +429,12 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local zc = Z + 4
 		local iconArea = h - 112
 		local isz = math.floor(math.min(w - 34, iconArea + 4))
-		Art.ProductIcon(body, iconKind, tier, isz, UDim2.new(0.5, 0, 0, 16 + iconArea / 2), zc)
+		local rib = if p.tag then 12 else 0 -- keep clear of the ribbon
+		local iconPos = UDim2.new(0.5, 0, 0, 16 + iconArea / 2)
+		item3D({ Parent = body, Key = key3D(p), Size = UDim2.fromOffset(w - 10, iconArea + 24 - rib), Position = UDim2.new(0.5, 0, 0, 16 + (iconArea + rib) / 2), ZIndex = zc, Scroll = scroll, Hover = body,
+			Scale = if tier == 1 then 0.82 elseif tier == 2 then 0.93 else 1 }, function()
+			return Art.ProductIcon(body, iconKind, tier, isz, iconPos, zc)
+		end)
 		amountRow(body, amountText, currency, h - 72, w, zc + 40, 21 + TS)
 		Art.PriceButton({ Parent = body, Robux = p.robux, Size = UDim2.new(1, -20, 0, 36), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14),
 			ZIndex = zc + 40, TextSize = 21, OnClick = function() buyProduct(api, p) end })
@@ -410,7 +450,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local gap = 12
 		local cols = columns(n, iw, minW, gap)
 		local cellW = math.floor((iw - gap * (cols - 1)) / cols)
-		local cellH = math.floor(math.clamp(cellW * 1.08, 200, 236)) + RIB
+		local cellH = math.floor(math.clamp(cellW * 1.08, 214, 240)) + RIB
 		local slots, H = grid(scroll, nextOrder(), n, cols, cellW, cellH, gap, 14)
 		add(slots[1].Parent :: Frame, H)
 		for i, p in ipairs(list) do build(slots[i], p, i) end
@@ -447,9 +487,13 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			Max = ts, Stroke = 3, ZIndex = Z + 5, Parent = pill })
 		New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), hex("fff2a8")), Parent = t })
 		-- clover sticking out on the left, price chip on the right
-		local cv = Art.Canvas(holder, 66, UDim2.new(0.5, -w / 2 + 22, 0.5, 0), Vector2.new(0.5, 0.5), Z + 6, "Clover")
-		cv.Rotation = -12
-		Art.Clover(cv, 50, 50, 92, Z + 6, 66, 0)
+		local cloverPos = UDim2.new(0.5, -w / 2 + 24, 0.5, 0)
+		item3D({ Parent = holder, Key = "Lucky1", Size = UDim2.fromOffset(76, 76), Position = cloverPos, ZIndex = Z + 6, Scroll = scroll, Hover = pill }, function()
+			local cv = Art.Canvas(holder, 66, cloverPos, Vector2.new(0.5, 0.5), Z + 6, "Clover")
+			cv.Rotation = -12
+			Art.Clover(cv, 50, 50, 92, Z + 6, 66, 0)
+			return cv
+		end)
 		Art.Sparkle(holder, 14, UDim2.new(0.5, -w / 2 + 52, 0.5, -20), Z + 20, Color3.new(1, 1, 1), 15)
 		Art.Sparkle(holder, 10, UDim2.new(0.5, w / 2 - 110, 0.5, 16), Z + 20, hex("fff2a8"), 0)
 		if best then
@@ -548,10 +592,13 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			local top, bottom = 62, h - 102
 			local ds = math.floor(math.min(w * 0.46, bottom - top))
 			local cy = top + (bottom - top) / 2
-			Art.Die(body, t, ds, UDim2.new(0.5, -4, 0, cy), nil, zc, -12, 6)
+			item3D({ Parent = body, Key = key3D(p), Size = UDim2.fromOffset(w - 12, bottom - top + 26), Position = UDim2.new(0.5, 0, 0, cy), ZIndex = zc, Scroll = scroll,
+				Hover = body }, function()
+				return Art.Die(body, t, ds, UDim2.new(0.5, -4, 0, cy), nil, zc, -12, 6)
+			end)
 			-- "+1" badge
 			local plus = New("Frame", { Name = "Plus", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, ds * 0.5 + 4, 0, cy + ds * 0.34), Size = UDim2.fromOffset(40, 26), Rotation = 8, ZIndex = zc + 30, Parent = body })
+				Position = UDim2.new(0.5, math.min(ds * 0.5 + 16, w / 2 - 26), 0, cy + ds * 0.42), Size = UDim2.fromOffset(40, 26), Rotation = 8, ZIndex = zc + 30, Parent = body })
 			New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = plus })
 			Theme.Stroke(plus, 2.5, Art.Ink, true)
 			New("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("8af76a"), hex("22a038")), Parent = plus })
@@ -650,15 +697,19 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = disc })
 			local ds = Theme.Stroke(disc, 3, Color3.new(1, 1, 1), true)
 			ds.Transparency = 0.6
-			local cv = Art.Canvas(disc, math.floor(dsz * 0.86), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), zc + 1, "Icon")
-			local isz = math.floor(dsz * 0.86)
-			if isCash then
-				Art.BillStack(cv, 50, 42, 80, 5, zc + 1, isz)
-			elseif isRange then
-				Art.Target(cv, 50, 50, 84, zc + 1, isz)
-			else
-				Art.Clover(cv, 50, 50, 90, zc + 1, isz, 0)
-			end
+			item3D({ Parent = body, Key = key3D(gp), Size = UDim2.fromOffset(math.min(w - 16, dsz * 1.7), dsz * 1.2), Position = UDim2.new(0.5, 0, 0, 44 + dsz / 2),
+				ZIndex = zc + 1, Scroll = scroll, Hover = body }, function()
+				local isz = math.floor(dsz * 0.86)
+				local cv = Art.Canvas(disc, isz, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), zc + 1, "Icon")
+				if isCash then
+					Art.BillStack(cv, 50, 42, 80, 5, zc + 1, isz)
+				elseif isRange then
+					Art.Target(cv, 50, 50, 84, zc + 1, isz)
+				else
+					Art.Clover(cv, 50, 50, 90, zc + 1, isz, 0)
+				end
+				return cv
+			end)
 			local xb = Art.Canvas(body, 46, UDim2.new(0.5, dsz / 2 - 2, 0, 44 + dsz - 20), Vector2.new(0.5, 0.5), zc + 30, "X2")
 			Art.X2(xb, 50, 50, 96, zc + 30, 46)
 			Theme.Text({ Name = "Desc", Text = tostring(gp.desc or ""), Size = UDim2.new(1, -24, 0, 38), Position = UDim2.new(0.5, 0, 1, -62), AnchorPoint = Vector2.new(0.5, 1),
@@ -714,11 +765,11 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local eggName = tostring(eggDef.name or "Monster Egg")
 		sectionBanner(eggName, PAL.egg, "egg")
 		local wide = iw >= 600
-		local H = if wide then 274 else 350
+		local H = if wide then 274 else 400
 		local holder = New("Frame", { Name = "MonsterEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
 		add(holder, H)
 		local W = iw
-		local leftW = if wide then 172 else 0
+		local leftW = if wide then 200 else 0
 		local body = Art.CardShell(holder, UDim2.fromScale(1, 1), nil, Z, { Top = hex("46c98e"), Bottom = hex("16654f"), Anim = anim, Phase = nextPhase(),
 			RayCY = if wide then 0.5 else 0.2, Hover = false, Radius = 16 })
 		-- move the sunburst under the egg
@@ -726,19 +777,24 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		if rc then
 			for _, ch in ipairs(rc:GetChildren()) do
 				if ch:IsA("GuiObject") then
-					ch.Position = if wide then UDim2.new(0, leftW / 2 + 4, 0.47, 0) else UDim2.new(0, 64, 0, 64)
+					ch.Position = if wide then UDim2.new(0, leftW / 2 + 4, 0.47, 0) else UDim2.new(0, 94, 0, 98)
 				end
 			end
 		end
 		local zc = Z + 4
-		local eggSize = if wide then 136 else 96
-		local eggPos = if wide then UDim2.new(0, leftW / 2 + 6, 0, 120) else UDim2.new(0, 66, 0, 64)
-		Art.Egg(body, eggSize, eggPos, Vector2.new(0.5, 0.5), zc, "Scaled")
+		local eggSize = if wide then 136 else 128
+		local eggPos = if wide then UDim2.new(0, leftW / 2 + 6, 0, 120) else UDim2.new(0, 94, 0, 84)
+		local placing = Kit.EggsToPlace(snap, "Scaled") > 0 -- (the PLACE button sits under the egg)
+		item3D({ Parent = body, Key = "Scaled", Size = if wide then UDim2.fromOffset(leftW + 6, H - (if placing then 48 else 10)) else UDim2.fromOffset(180, if placing then 152 else 186),
+			Position = if wide then UDim2.new(0, leftW / 2 + 4, 0, (H - (if placing then 40 else 0)) / 2) else UDim2.new(0, 94, 0, if placing then 82 else 98),
+			ZIndex = zc, Scroll = scroll, Hover = body }, function()
+			return Art.Egg(body, eggSize, eggPos, Vector2.new(0.5, 0.5), zc, "Scaled")
+		end)
 		Art.Sparkle(body, 16, if wide then UDim2.fromOffset(34, 52) else UDim2.fromOffset(20, 24), zc + 20, Color3.new(1, 1, 1), 10)
-		Art.Sparkle(body, 11, if wide then UDim2.fromOffset(142, 74) else UDim2.fromOffset(110, 30), zc + 20, hex("fff2a8"), 0)
-		eggPlace(body, "Scaled", if wide then UDim2.new(0, leftW / 2 + 6, 1, -16) else UDim2.new(0, 66, 0, 128), Vector2.new(0.5, 1), 128)
+		Art.Sparkle(body, 11, if wide then UDim2.fromOffset(142, 74) else UDim2.fromOffset(170, 30), zc + 20, hex("fff2a8"), 0)
+		eggPlace(body, "Scaled", if wide then UDim2.new(0, leftW / 2 + 6, 1, -16) else UDim2.new(0, 94, 0, 192), Vector2.new(0.5, 1), 128)
 		-- title row
-		local left = if wide then leftW + 6 else 128
+		local left = if wide then leftW + 6 else 190
 		local tRight = W - 14
 		local title = Theme.Text({ Name = "Title", Text = string.upper(eggName), Size = UDim2.fromOffset(math.min(230, tRight - left - 150), 32),
 			Position = UDim2.fromOffset(left, 10), XAlign = "Left", Max = 28 + TS, Stroke = 3.5, ZIndex = zc + 4, Parent = body })
@@ -761,7 +817,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local stripW = W - stripL - 14
 		local tileW = math.floor(math.min(96, (stripW - tgap * (nT - 1)) / math.max(1, nT)))
 		local tileH = 120
-		local tileY = if wide then 74 else 158
+		local tileY = if wide then 74 else 208
 		local stripX = stripL + (stripW - (nT * tileW + (nT - 1) * tgap)) / 2
 		local b = math.max(1, Kit.Unlocked(snap))
 		local best = bestIncome(snap)
@@ -822,7 +878,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 	if #rainbow > 0 then
 		local eggDef = (Config.Eggs and Config.Eggs.Rainbow) or {}
 		sectionBanner(tostring(eggDef.name or "Rainbow Egg"), PAL.egg, "rainbow", { Rainbow = true })
-		local H = 186
+		local H = 244
 		local holder = New("Frame", { Name = "RainbowEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
 		add(holder, H)
 		local body = Art.CardShell(holder, UDim2.fromScale(1, 1), nil, Z, { Seq = ColorSequence.new({
@@ -835,7 +891,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		local rc = body:FindFirstChild("RayClip")
 		if rc then
 			for _, ch in ipairs(rc:GetChildren()) do
-				if ch:IsA("GuiObject") then ch.Position = UDim2.new(0, 92, 0.5, 0) end
+				if ch:IsA("GuiObject") then ch.Position = UDim2.new(0, 104, 0.5, 0) end
 			end
 		end
 		-- darken the right half so white text reads on the rainbow
@@ -849,11 +905,14 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			api.Toast(tostring(eggDef.desc or "Hatches a random Rainbow MASSIVE monster!"), Theme.GoldText)
 		end)
 		local placeable = Kit.EggsToPlace(snap, "Rainbow") > 0 -- (the PLACE button sits under the egg)
-		Art.Egg(body, if placeable then 104 else 124, UDim2.new(0, 92, 0.5, if placeable then -4 else 6), Vector2.new(0.5, 0.5), zc, "Rainbow")
+		item3D({ Parent = body, Key = "Rainbow", Size = UDim2.fromOffset(188, H - (if placeable then 58 else 26)), Position = UDim2.new(0, 104, 0.5, if placeable then -8 else 9),
+			ZIndex = zc, Scroll = scroll, Hover = body }, function()
+			return Art.Egg(body, if placeable then 104 else 124, UDim2.new(0, 92, 0.5, if placeable then -4 else 6), Vector2.new(0.5, 0.5), zc, "Rainbow")
+		end)
 		Art.Sparkle(body, 16, UDim2.fromOffset(40, 150), zc + 20, Color3.new(1, 1, 1), 0)
 		Art.Sparkle(body, 12, UDim2.fromOffset(150, 44), zc + 20, Color3.new(1, 1, 1), 20)
-		eggPlace(body, "Rainbow", UDim2.new(0, 92, 1, -10), Vector2.new(0.5, 1), 120)
-		local left = 184
+		eggPlace(body, "Rainbow", UDim2.new(0, 104, 1, -10), Vector2.new(0.5, 1), 120)
+		local left = 208
 		local tw = iw - left - 14
 		local title = Theme.Text({ Name = "Title", Text = string.upper(tostring(eggDef.name or "Rainbow Egg")), Size = UDim2.fromOffset(math.min(tw - 70, 300), 34),
 			Position = UDim2.fromOffset(left, 10), XAlign = "Left", Max = 30 + TS, Stroke = 3.5, ZIndex = zc + 4, Parent = body })

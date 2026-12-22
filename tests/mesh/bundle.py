@@ -14,6 +14,7 @@ mods = [  # (name, folder global, path)
     ('GearMeshes', 'SHARED', SH + 'GearMeshes.luau'),
     ('ModelKit', 'SHARED', SH + 'ModelKit.luau'),
     ('EggModels', 'SHARED', SH + 'EggModels.luau'),
+    ('ModelImport', 'SHARED', SH + 'ModelImport.luau'),
     ('Net', 'SHARED', D + '/stubs/Net.luau'),
     ('Effects', 'CLIENT', D + '/stubs/Effects.luau'),
     ('Store', 'CLIENT', D + '/stubs/Store.luau'),

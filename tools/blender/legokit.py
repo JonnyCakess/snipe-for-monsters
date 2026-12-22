@@ -5,6 +5,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
+FAST=bool(os.environ.get('FAST'))   # FAST=1: quick low quality preview
 def srgb(h):
     h=h.lstrip('#'); c=[int(h[i:i+2],16)/255 for i in (0,2,4)]
     return tuple(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in c)+(1,)
@@ -144,6 +145,7 @@ class Kit:
         for me in made:
             o=bpy.data.objects.new('studs',me); bpy.context.collection.objects.link(o); s.parts.append(o)
     def finish(s,out,tex=1024,samples=24,light=.55):
+        if FAST: tex,samples=512,6
         bpy.ops.object.select_all(action='DESELECT')
         for o in s.parts: o.select_set(True)
         bpy.context.view_layer.objects.active=s.parts[0]; bpy.ops.object.join(); o=bpy.context.object
@@ -175,6 +177,7 @@ class Kit:
         print(f'MODEL {s.name} tris={len(o.data.polygons)} studs={s.nstud} size={d.x:.2f}x{d.y:.2f}x{d.z:.2f}')
         return o
     def shots(s,path,views=((-28,14),(0,6),(150,14)),res=560,samples=40):
+        if FAST: res,samples=300,8
         sc=bpy.context.scene; o=s.obj; H=max(o.dimensions); c=Vector((0,0,o.dimensions.z/2))
         sc.view_settings.view_transform='Standard'
         w=sc.world.node_tree.nodes['Background']; w.inputs[0].default_value=(.62,.8,1,1); w.inputs[1].default_value=.75
@@ -186,6 +189,6 @@ class Kit:
         for i,(yaw,pit) in enumerate(views):
             y,p=math.radians(yaw),math.radians(pit); d=Vector((math.sin(y)*math.cos(p),-math.cos(y)*math.cos(p),math.sin(p)))
             co.location=c+d*H*2.35; co.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler()
-            f=f'/tmp/_shot{i}.png'; sc.render.filepath=f; bpy.ops.render.render(write_still=True); fs.append(f)
+            f=f'/tmp/_shot{os.getpid()}_{i}.png'; sc.render.filepath=f; bpy.ops.render.render(write_still=True); fs.append(f)
         from PIL import Image
         im=[Image.open(f).convert('RGB') for f in fs]; W=Image.new('RGB',(res*len(im),res)); [W.paste(x,(i*res,0)) for i,x in enumerate(im)]; W.save(path)
