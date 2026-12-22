@@ -1,0 +1,1387 @@
+-- Snipe for Monsters :: client-side renderer for the SHARED server herd (v4) + global Rainbow hue cycler.
+-- The server sends { id, s, b, seed, t0 } per wild (WORLD space, one valley for everybody); every frame the
+-- position comes from WildPath.At(w, workspace:GetServerTimeNow()) so all players see the same monster in the
+-- same place. v7: wilds walk ACROSS the lane between the tunnel openings in the two lane walls (WildPath; TWO
+-- wilds per tunnel row in opposite directions, Config.TunnelRows rows x 2 = Config.WildPerBiome per biome); while
+-- inside a tunnel (|x| > LaneHalf) they are hidden by the dark tunnel and never get a label / tutorial arrow.
+-- Only ONE small rarity word (CAPS, rarity colour) is shown: on the wild nearest the screen centre (<= LABEL_PX px,
+-- <= LABEL_STUDS from the camera) while sniping.
+-- v7 herd = 18 biomes x 8 = 144 wilds: models are built LAZILY from a queue (BUILDS_PER_FRAME per frame), only for
+-- wilds whose row is within BUILD_DIST of the camera (nearest first); the rest wait until the camera comes near.
+-- Also the red crosshair + "MAX RANGE" tag at the far edge of the last unlocked biome (x = 0), and tutorial
+-- down-arrows over the nearest reachable wilds. Wilds further than CULL_DIST from the camera are not animated
+-- (position refreshed every CULL_EVERY frames only).
+-- v9 walking fixes: facing = yaw only from WildPath's direction (head = Root LookVector, see MonsterBuilder), set
+-- with the gait state on the very first placement (lazy build); turn rate on path time; stride-matched gait with
+-- the body riding on the lowest foot (no sinking feet), rig back to rest when not animated; lane offsets from the
+-- VISIBLE half width (partners never overlap); wilds too big for the tunnel openings are shown slightly smaller.
+-- v9b (played in Roblox: monsters "in pieces" + "walking backwards"): wild models are fully ANCHORED with NO joints;
+-- every part is placed each frame from its bone (Root / Body / each Leg) with one workspace:BulkMoveTo, so parking
+-- outside the workspace can no longer leave stale WeldConstraint offsets. Gait: planted feet stay on the ground,
+-- the recovery step lifts the foot (no moonwalk). No rarity Aura disc under wilds (user request).
+-- API: Init(), GetFolder(), Remove(id, burst?), Get(id) -> { s, b, model, ... }?, SetMode(m),
+-- SetTutorialArrows(on)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Net = require(Shared:WaitForChild("Net"))
+local WildPath = require(Shared:WaitForChild("WildPath"))
+local Effects = require(script.Parent:WaitForChild("Effects"))
+local Store = require(script.Parent:WaitForChild("Store"))
+
+local _player = Players.LocalPlayer
+
+local WildRenderer = {}
+
+local BUILDS_PER_FRAME = 4
+local BUILD_DIST = 600 -- only build models for wilds whose tunnel row is this close to the camera (lazy, see processQueue)
+local QUEUE_SCAN_EVERY = 0.2 -- seconds between scans of the waiting queue when nothing is in build range
+-- v9 gait: legs swing about the hip's model-X axis (MonsterBuilder convention: head = -Z = LookVector, so
+-- model X is the lateral axis); the stride matches the walking speed (no foot sliding) and the body rides on the
+-- lowest foot, so feet never sink into the floor and the body bobs naturally (lowest at full stride).
+local LEG_SWING_BIPED = 0.45 -- swing amplitude (rad) for two-legged monsters (short stubby legs: small steps)
+local LEG_SWING_MULTI = 0.55 -- four / six legs
+local GAIT_K_MIN, GAIT_K_MAX = 0.9, 3.2 -- clamp of the leg-phase radians per stud walked
+local FOOT_LIFT_K = 0.22 -- recovery step raises the leg by this fraction of the hip height
+local HOVER_BOB = 0.18 -- legless (floating) monsters: hover bob amplitude while moving
+local FIT_HALFW = 5.3 -- v9: widest visible half width allowed (clear opening 11.2 between the jambs, see WildPath)
+local TURN_SPEED = math.rad(400) -- max yaw rate (rad/s) when turning round at a wall
+local LOD_BEHIND_DIST = 60 -- wilds this far behind the camera only update every other frame
+local CULL_DIST = 450 -- beyond this: no animation, position refreshed every CULL_EVERY frames
+local CULL_EVERY = 12
+local BURST_VIS_DIST = 900 -- WildRemove bursts only when the wild is on screen and within this distance
+
+local folder: Folder? = nil
+local entries = {} -- id -> entry
+local queue = {} -- array of spawn data waiting to be built
+local queuedLatest = {} -- id -> latest data table queued for that id
+local rng = Random.new()
+local frameNo = 0
+local started = false
+local lastWarn = -100
+local nextQueueScan = 0
+local LANE_HALF = (Config.Layout and Config.Layout.LaneHalf) or 40
+
+-- inside a tunnel (past the lane wall plane): hidden in the dark, not targetable
+local function inTunnel(pos: Vector3): boolean
+	return math.abs(pos.X) > LANE_HALF
+end
+
+-- Wilds whose WHOLE body is inside a tunnel are PARKED: their model is moved to this folder outside workspace,
+-- so it costs no rendering and the scope raycast (Include = ClientWild folder only, walls are not in the list)
+-- cannot hit a monster hidden in the wall. It goes back into ClientWild as soon as it pokes out again.
+local parkFolder = Instance.new("Folder")
+parkFolder.Name = "ClientWildParked"
+local function isParked(pos: Vector3, half: number?): boolean
+	return math.abs(pos.X) - (half or 3) > LANE_HALF + 0.25
+end
+
+local rainbow = {} -- BasePart -> hue offset
+
+-- the single targeted rarity label
+local LABEL_PX = 90 -- max screen distance (px) from the screen centre
+local LABEL_STUDS = 250 -- max distance from the camera
+local labelTimer = 0
+local labelOn = nil -- entry whose label is currently shown
+
+-- MAX RANGE marker
+local RANGE_RED = Color3.fromRGB(255, 45, 45)
+local rangeFolder: Folder? = nil
+local rangeLine: Part? = nil -- invisible anchor part for the MAX RANGE tag
+local rangeZ: number? = nil
+
+local MonsterBuilder = nil -- nil = not tried, false = failed
+local function getBuilder()
+	if MonsterBuilder == nil then
+		local ok, mod = pcall(function()
+			return require(Shared:WaitForChild("MonsterBuilder", 15))
+		end)
+		if ok and type(mod) == "table" then
+			MonsterBuilder = mod
+		else
+			MonsterBuilder = false
+			warn("[WildRenderer] MonsterBuilder unavailable, using fallback models:", mod)
+		end
+	end
+	return MonsterBuilder or nil
+end
+
+function WildRenderer.GetFolder(): Folder
+	if folder and folder.Parent then
+		return folder
+	end
+	local f = workspace:FindFirstChild("ClientWild")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "ClientWild"
+		f.Parent = workspace
+	end
+	folder = f :: Folder
+	return folder :: Folder
+end
+
+----------------------------------------------------------------------------
+-- model building
+----------------------------------------------------------------------------
+local function fallbackModel(s: number): Model
+	local sp = Config.Species[s]
+	local m = Instance.new("Model")
+	m.Name = sp and sp.name or "Monster"
+	local root = Instance.new("Part")
+	root.Name = "Root"
+	root.Size = Vector3.new(4, 0.2, 4)
+	root.CFrame = CFrame.new(0, 0.1, 0)
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanTouch = false
+	root.CanQuery = true
+	root.Parent = m
+	local body = Instance.new("Part")
+	body.Name = "Body"
+	body.Shape = Enum.PartType.Ball
+	body.Size = Vector3.new(5, 5, 5)
+	body.CFrame = CFrame.new(0, 3, 0)
+	body.Color = sp and sp.color or Color3.new(1, 1, 1)
+	body.Anchored = false
+	body.CanCollide = false
+	body.CanTouch = false
+	body.CanQuery = true
+	body.Massless = true
+	body.Parent = m
+	local w = Instance.new("Weld")
+	w.Name = "BodyWeld"
+	w.Part0 = root
+	w.Part1 = body
+	w.C0 = root.CFrame:ToObjectSpace(body.CFrame)
+	w.Parent = body
+	m.PrimaryPart = root
+	return m
+end
+
+-- bounds of the VISIBLE body in the model's own frame (pivot = feet centre, head along -Z): the invisible Root
+-- and the flat Aura disc are left out. Returns min Y, max Y, max |x| (half width), max |z|.
+local function visibleBounds(model: Model): (number, number, number, number)
+	local pivot = model:GetPivot()
+	local minY, maxY, mx, mz = math.huge, -math.huge, 0, 0
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 0.99 and d.Name ~= "Aura" then
+			local cf = pivot:ToObjectSpace(d.CFrame)
+			local hx, hy, hz = d.Size.X / 2, d.Size.Y / 2, d.Size.Z / 2
+			for _, sx in ipairs({ -1, 1 }) do
+				for _, sy in ipairs({ -1, 1 }) do
+					for _, sz in ipairs({ -1, 1 }) do
+						local c = cf * Vector3.new(sx * hx, sy * hy, sz * hz)
+						minY = math.min(minY, c.Y)
+						maxY = math.max(maxY, c.Y)
+						mx = math.max(mx, math.abs(c.X))
+						mz = math.max(mz, math.abs(c.Z))
+					end
+				end
+			end
+		end
+	end
+	if minY > maxY then
+		return 0, 0, 0, 0
+	end
+	return minY, maxY, mx, mz
+end
+
+-- largest scale <= 1 at which the body passes the tunnel opening at WildPath's end offset: every visible point
+-- (lateral |x|, height y + the highest walking lift) must satisfy offEnd + |x| <= CLEAR (5.6 - 0.15) and
+-- y <= ARCH_TOP (13), or y <= 11.8 where it is under the arch corner blocks (|dz| > 4.4), with a 0.1 margin
+local ARCH_TOP, ARCH_CORNER_Y, ARCH_CORNER_DZ, CLEAR = 12.9, 11.7, 4.4, 5.45
+local function fitScale(model: Model, lift: number): number
+	local pivot = model:GetPivot()
+	local pts = {}
+	local maxX = 0
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 0.99 and d.Name ~= "Aura" then
+			local cf = pivot:ToObjectSpace(d.CFrame)
+			local hx, hy, hz = d.Size.X / 2, d.Size.Y / 2, d.Size.Z / 2
+			for _, sx in ipairs({ -1, 1 }) do
+				for _, sy in ipairs({ -1, 1 }) do
+					for _, sz in ipairs({ -1, 1 }) do
+						local c = cf * Vector3.new(sx * hx, sy * hy, sz * hz)
+						if sy > 0 then
+							table.insert(pts, math.abs(c.X))
+							table.insert(pts, c.Y)
+						end
+						maxX = math.max(maxX, math.abs(c.X))
+					end
+				end
+			end
+		end
+	end
+	local k = math.min(1, FIT_HALFW / math.max(maxX, 1e-3))
+	while k > 0.5 do
+		local hw = math.ceil(maxX * k * 10 - 1e-6) / 10 -- = modelHalfW after scaling
+		local _, offEnd = WildPath.LaneOffsets(hw)
+		local ok = true
+		for i = 1, #pts, 2 do
+			local x, y = pts[i] * k, (pts[i + 1] + lift) * k
+			local dz = offEnd + x
+			if dz > CLEAR or y > ARCH_TOP or (dz > ARCH_CORNER_DZ and y > ARCH_CORNER_Y) then
+				ok = false
+				break
+			end
+		end
+		if ok then
+			return k
+		end
+		k -= 0.01
+	end
+	return k
+end
+
+local function buildModel(s: number): Model
+	local mb = getBuilder()
+	if mb and mb.Build then
+		local ok, model = pcall(mb.Build, s, 1)
+		if ok and typeof(model) == "Instance" and model:IsA("Model") then
+			return model
+		end
+		warn("[WildRenderer] MonsterBuilder.Build failed for", s, model)
+	end
+	return fallbackModel(s)
+end
+
+-- v9 rig + gait. Legs: LegWeld (Part0 = Body, Part1 = Leg; feet / hooves WeldConstraint'ed to the Leg). For each
+-- leg we keep its hip height and the bottom corners of the leg + feet in the HIP frame, so a swing angle a gives
+-- the exact lowest point (y' = y cos a - z sin a, rotation about the hip's X axis) -> the body is lifted / lowered
+-- so the lowest foot stays on the floor. Phase: left / right alternate, four legs move in diagonal pairs, six legs
+-- in tripods. Cadence: one half cycle (pi of phase) per 2 L sin(A) studs walked = the stride of a planted foot.
+local function collectRig(model: Model)
+	local legs = {}
+	local body = nil
+	local pivot = model:GetPivot()
+	local attached = {} -- Leg -> { parts WeldConstraint'ed to it }
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("WeldConstraint") and d.Part0 and d.Part1 then
+			local t = attached[d.Part0]
+			if not t then
+				t = {}
+				attached[d.Part0] = t
+			end
+			table.insert(t, d.Part1)
+		end
+	end
+	local hipSum, restMin = 0, math.huge
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("JointInstance") then
+			if d.Name == "LegWeld" then
+				local leg = d.Part1
+				local p0 = d.Part0
+				if leg and leg:IsA("BasePart") and p0 and p0:IsA("BasePart") then
+					local hip = pivot:ToObjectSpace(p0.CFrame * d.C0) -- joint frame in model space
+					local lp = pivot:PointToObjectSpace(leg.Position)
+					local left = lp.X < 0
+					local front = lp.Z < 0
+					local sign = (left ~= front) and 1 or -1
+					-- MonsterBuilder's own gait phase (0 / 1: biped alternate, quad diagonal pairs, six-leg tripods)
+					local ph = d:GetAttribute("Phase")
+					if type(ph) == "number" then
+						sign = if ph % 2 == 0 then 1 else -1
+					end
+					-- bottom corners of the leg + its feet in the hip frame
+					local pts = {}
+					local lowY = math.huge
+					local list = { leg }
+					for _, ex in ipairs(attached[leg] or {}) do
+						table.insert(list, ex)
+					end
+					local raw = {}
+					for _, part in ipairs(list) do
+						local cf = hip:ToObjectSpace(pivot:ToObjectSpace(part.CFrame))
+						local hx, hy, hz = part.Size.X / 2, part.Size.Y / 2, part.Size.Z / 2
+						for _, sx in ipairs({ -1, 1 }) do
+							for _, sy in ipairs({ -1, 1 }) do
+								for _, sz in ipairs({ -1, 1 }) do
+									local c = cf * Vector3.new(sx * hx, sy * hy, sz * hz)
+									table.insert(raw, c)
+									lowY = math.min(lowY, c.Y)
+								end
+							end
+						end
+					end
+					for _, c in ipairs(raw) do
+						if c.Y <= lowY + 0.8 then
+							table.insert(pts, c.Y)
+							table.insert(pts, c.Z)
+						end
+					end
+					hipSum += hip.Y
+					restMin = math.min(restMin, hip.Y + lowY)
+					table.insert(legs, { part = leg, hip = hip, hipInv = hip:Inverse(), phase = (sign > 0) and 0 or math.pi, hipY = hip.Y, pts = pts })
+				end
+			elseif d.Name == "BodyWeld" and not body then
+				body = d.Part1
+			end
+		end
+	end
+	local gait = { swing = 0, k = 1.5, restMin = 0, footLift = 0 }
+	if #legs > 0 then
+		local A = if #legs == 2 then LEG_SWING_BIPED else LEG_SWING_MULTI
+		local L = math.max(0.3, hipSum / #legs - restMin) -- hip height above the floor
+		gait.swing = A
+		gait.k = math.clamp(math.pi / (2 * L * math.sin(A)), GAIT_K_MIN, GAIT_K_MAX)
+		gait.restMin = restMin
+		gait.footLift = FOOT_LIFT_K * L
+	end
+	return legs, body, gait
+end
+
+-- Gait of one leg at stride phase ph (advances with distance walked): swing angle a = sin(ph) * A about the hip's
+-- X axis (a > 0 moves the foot toward the head, -Z). While a INCREASES (cos ph > 0) the foot travels forward
+-- relative to the body = the recovery step: the leg is raised by up to footLift. While a DECREASES the foot is
+-- planted: it moves backward relative to the body exactly as fast as the body moves forward (cadence k), so it is
+-- still on the ground -> no moonwalking.
+local function legPose(ph: number, A: number, footLift: number): (number, number)
+	return math.sin(ph) * A, math.max(0, math.cos(ph)) * footLift
+end
+
+-- lowest point of all legs (model space) for stride phase `phase`, swing amplitude A, foot lift h
+local function legsLowest(legs, phase: number, A: number, h: number?): number
+	local low = math.huge
+	for _, leg in ipairs(legs) do
+		local a, up = legPose(phase + leg.phase, A, h or 0)
+		local c, sn = math.cos(a), math.sin(a)
+		local pts = leg.pts
+		local m = math.huge
+		for i = 1, #pts, 2 do
+			local y = pts[i] * c - pts[i + 1] * sn
+			if y < m then
+				m = y
+			end
+		end
+		low = math.min(low, leg.hipY + up + m)
+	end
+	return low
+end
+
+-- highest body lift the gait needs (toe compensation), sampled over one stride at full swing
+local function maxLift(legs, gait): number
+	if #legs == 0 or not gait then
+		return HOVER_BOB + 0.12 -- hover bob + idle breathing
+	end
+	local m = 0
+	for i = 0, 63 do
+		m = math.max(m, gait.restMin - legsLowest(legs, i * math.pi / 32, gait.swing, gait.footLift))
+	end
+	return m
+end
+
+-- v9b ANCHORED MANUAL RIG. Roblox joints are not reliable for client-moved models: while a wild is parked outside
+-- the workspace only the Root moves, and on re-entry WeldConstraints keep the stale offsets -> monsters in pieces /
+-- bodies facing backwards. So every part of a wild is ANCHORED, all joints are removed, and each frame every part
+-- is placed from its bone: Root bone (Root), Body bone (Body + everything WeldConstraint'ed to it) and one
+-- bone per leg (leg + feet). part CFrame = bone CFrame * rest offset (model space, pivot = feet centre).
+local function bakeRig(model: Model, legs)
+	local pivot = model:GetPivot()
+	local root = model.PrimaryPart
+	local adj = {}
+	local joints = {}
+	local bodyPart = nil
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("WeldConstraint") then
+			table.insert(joints, d)
+			local a, b = d.Part0, d.Part1
+			if a and b then
+				adj[a] = adj[a] or {}
+				adj[b] = adj[b] or {}
+				table.insert(adj[a], b)
+				table.insert(adj[b], a)
+			end
+		elseif d:IsA("JointInstance") then
+			table.insert(joints, d)
+			if d.Name == "BodyWeld" then
+				bodyPart = d.Part1
+			end
+		end
+	end
+	local boneOf = {}
+	local function flood(seed: BasePart?, bone: number)
+		if not seed or boneOf[seed] ~= nil then
+			return
+		end
+		boneOf[seed] = bone
+		local q = { seed }
+		local i = 1
+		while q[i] do
+			for _, n in ipairs(adj[q[i]] or {}) do
+				if boneOf[n] == nil then
+					boneOf[n] = bone
+					table.insert(q, n)
+				end
+			end
+			i += 1
+		end
+	end
+	for i, leg in ipairs(legs) do
+		flood(leg.part, i)
+	end
+	flood(root, 0)
+	flood(bodyPart, -1)
+	local rig = { parts = {}, rest = {}, bone = {}, n = 0 }
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			rig.n += 1
+			rig.parts[rig.n] = d
+			rig.rest[rig.n] = pivot:ToObjectSpace(d.CFrame)
+			rig.bone[rig.n] = boneOf[d] or (if bodyPart then -1 else 0)
+		end
+	end
+	for _, j in ipairs(joints) do
+		j:Destroy()
+	end
+	for _, p in ipairs(rig.parts) do
+		p.Anchored = true
+	end
+	return rig
+end
+
+-- pose of every part: P = model frame (feet centre, yaw), lift = body lift, phase / A / h = stride (A = 0: rest).
+-- Appends to the out arrays (for one workspace:BulkMoveTo per frame) or, without them, writes CFrames directly.
+local legT = {}
+local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: number, outParts, outCFs)
+	local rig = e.rig
+	local Tb = if lift ~= 0 then P * CFrame.new(0, lift, 0) else P
+	for i, leg in ipairs(e.legs) do
+		if A ~= 0 or h ~= 0 then
+			local a, up = legPose(phase + leg.phase, A, h)
+			local base = if up ~= 0 then Tb * CFrame.new(0, up, 0) else Tb
+			legT[i] = base * leg.hip * CFrame.Angles(a, 0, 0) * leg.hipInv
+		else
+			legT[i] = Tb
+		end
+	end
+	local parts, rest, bone = rig.parts, rig.rest, rig.bone
+	local n = if outParts then #outParts else 0
+	for j = 1, rig.n do
+		local b = bone[j]
+		local T = if b == 0 then P elseif b == -1 then Tb else legT[b]
+		local cf = T * rest[j]
+		if outParts then
+			n += 1
+			outParts[n] = parts[j]
+			outCFs[n] = cf
+		else
+			parts[j].CFrame = cf
+		end
+	end
+end
+
+local function destroyEntry(e)
+	e.removed = true
+	if e.model then
+		e.model:Destroy()
+	end
+end
+
+local FONT = Enum.Font.FredokaOne
+local LABEL_H = 18 -- px (small, like SFA)
+local ARROW_PX = 26 -- px
+
+local function tagText(parent: Instance, name: string, text: string, color: Color3, color2: Color3?, y: number, h: number)
+	local t = Instance.new("TextLabel")
+	t.Name = name
+	t.BackgroundTransparency = 1
+	t.Size = UDim2.new(1, 0, h, 0)
+	t.Position = UDim2.new(0, 0, y, 0)
+	t.Font = FONT
+	t.TextScaled = true
+	t.Text = text
+	t.TextColor3 = color
+	if color2 then
+		t.TextColor3 = Color3.new(1, 1, 1)
+		local g = Instance.new("UIGradient")
+		g.Color = ColorSequence.new(color, color2)
+		g.Parent = t
+	end
+	local st = Instance.new("UIStroke")
+	st.Thickness = 2
+	st.Color = Color3.fromRGB(20, 20, 28)
+	st.Parent = t
+	t.Parent = parent
+	return t
+end
+
+local function modelHeight(model: Model): number
+	local h = 7
+	local ok, size = pcall(function()
+		return model:GetExtentsSize()
+	end)
+	if ok and typeof(size) == "Vector3" then
+		h = math.clamp(size.Y, 2, 40)
+	end
+	return h
+end
+
+-- small rarity word in CAPS in the rarity colour ("EPIC"), only shown near the crosshair / close by
+local function addLabel(e, model: Model, s: number)
+	local sp = Config.Species[s]
+	if not sp then
+		return
+	end
+	local r = Config.Rarities[sp.rarity] or Config.Rarities[1]
+	local root = model.PrimaryPart or model:FindFirstChild("Root")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local h = e.h or modelHeight(model)
+	e.h = h
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "WildTag"
+	bb.Adornee = root
+	bb.Size = UDim2.fromOffset(100, LABEL_H)
+	bb.SizeOffset = Vector2.new(0, 0.5)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, h + 0.6, 0)
+	bb.LightInfluence = 0
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = LABEL_STUDS + 50
+	bb.ClipsDescendants = false
+	bb.Enabled = false
+	local rname = string.upper(tostring(r and r.name or "Common"))
+	local rcol = (r and r.color) or Color3.new(1, 1, 1)
+	local rcol2 = r and r.color2 or nil
+	if typeof(rcol2) ~= "Color3" then
+		rcol2 = nil
+	end
+	local rt = tagText(bb, "Rarity", rname, rcol, rcol2, 0, 1)
+	if r and typeof(r.stroke) == "Color3" then -- e.g. Secret: black text needs a light outline
+		local st = rt:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = r.stroke
+		end
+	end
+	bb.Parent = model
+	e.label = bb
+end
+
+----------------------------------------------------------------------------
+-- label visibility + tutorial arrows (driven by ModeController via SetMode / SetTutorialArrows)
+----------------------------------------------------------------------------
+local curMode = "base"
+local tutorialOn = false
+local arrows = {} -- array of { bb = BillboardGui, e = entry? }
+local ARROW_COUNT = 3
+
+local function unlockedBiomes(): number
+	local snap = Store.Get()
+	local range = (snap and tonumber(snap.range)) or 0
+	local unlocked = 0
+	for b = 1, #Config.Biomes do
+		if range >= (Config.Biomes[b].range or 0) then
+			unlocked = b
+		else
+			break
+		end
+	end
+	return unlocked
+end
+
+local function updateLabels(dt: number)
+	labelTimer += dt
+	if labelTimer < 0.05 then
+		return
+	end
+	labelTimer = 0
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local camPos = cam.CFrame.Position
+	local vp = cam.ViewportSize
+	local cx, cy = vp.X / 2, vp.Y / 2
+	local tanHalf = math.tan(math.rad(cam.FieldOfView) / 2)
+	local sniping = curMode == "snipe"
+
+	-- tutorial: nearest few reachable wilds
+	local want = {}
+	if tutorialOn and sniping then
+		local maxB = unlockedBiomes()
+		local best = {}
+		-- v5: prefer wilds the crosshair can actually reach from the ledge: within ~40 deg (the snipe yaw limit)
+		-- of the camera -> Config.ValleyFocus direction (all WORLD)
+		local focus = typeof(Config.ValleyFocus) == "Vector3" and Config.ValleyFocus or Vector3.new(0, 0, -700)
+		local fd = Vector3.new(focus.X - camPos.X, 0, focus.Z - camPos.Z)
+		fd = if fd.Magnitude > 0.1 then fd.Unit else Vector3.new(0, 0, -1)
+		local cosMax = math.cos(math.rad(40))
+		local any = {}
+		for _, e in pairs(entries) do
+			if not e.removed and e.model and e.model.Parent and e.b <= maxB and not inTunnel(e.pos) then
+				local rel = e.pos - camPos
+				local d = rel.Magnitude
+				table.insert(any, { e = e, d = d })
+				local flat = Vector3.new(rel.X, 0, rel.Z)
+				if flat.Magnitude > 0.1 and flat.Unit:Dot(fd) >= cosMax then
+					table.insert(best, { e = e, d = d })
+				end
+			end
+		end
+		if #best == 0 then
+			best = any
+		end
+		table.sort(best, function(x, y)
+			return x.d < y.d
+		end)
+		for i = 1, math.min(ARROW_COUNT, #best) do
+			want[i] = best[i].e
+		end
+	end
+	for i = 1, ARROW_COUNT do
+		local rec = arrows[i]
+		local e = want[i]
+		if e then
+			if not rec or not rec.bb.Parent then
+				local bb = Effects.DownArrow(UDim2.fromOffset(ARROW_PX, ARROW_PX), false)
+				bb.Name = "WildTutorialArrow"
+				bb.Parent = WildRenderer.GetFolder()
+				rec = { bb = bb, e = nil }
+				arrows[i] = rec
+			end
+			if rec.e ~= e then
+				rec.e = e
+				local root = e.model.PrimaryPart or e.model:FindFirstChild("Root")
+				rec.bb.Adornee = root
+				rec.bb.StudsOffsetWorldSpace = Vector3.new(0, (e.h or 7) + 0.6, 0)
+			end
+			rec.bb.Enabled = true
+		elseif rec then
+			rec.e = nil
+			rec.bb.Enabled = false
+			rec.bb.Adornee = nil
+		end
+	end
+
+	-- ONE label: the wild closest to the screen centre (scope only), within LABEL_PX px and LABEL_STUDS studs
+	local pick, pickD = nil, math.huge
+	if sniping then
+		local look = cam.CFrame.LookVector
+		for _, e in pairs(entries) do
+			if e.label and not e.removed and e.model and not inTunnel(e.pos) then
+				local mid = e.pos + Vector3.new(0, (e.h or 7) * 0.5, 0)
+				local rel = mid - camPos
+				local dist = rel.Magnitude
+				if dist <= LABEL_STUDS and rel:Dot(look) > 0 then
+					local sp, onScreen = cam:WorldToViewportPoint(mid)
+					if onScreen then
+						local dx, dy = sp.X - cx, sp.Y - cy
+						-- a big/close model under the crosshair counts even if its centre is a bit further out
+						local rPx = (e.h or 7) * 0.5 * vp.Y / (2 * math.max(sp.Z, 0.1) * tanHalf)
+						local d = math.max(0, math.sqrt(dx * dx + dy * dy) - rPx * 0.6)
+						if d <= LABEL_PX and d < pickD then
+							pick, pickD = e, d
+						end
+					end
+				end
+			end
+		end
+	end
+	if labelOn ~= pick then
+		if labelOn and labelOn.label then
+			labelOn.label.Enabled = false
+		end
+		labelOn = pick
+		if pick and pick.label then
+			pick.label.Enabled = true
+		end
+	end
+end
+
+local function bounceArrows()
+	local t = os.clock()
+	for i, rec in ipairs(arrows) do
+		if rec.e and rec.bb.Parent then
+			local lift = (rec.e.label and rec.e.label.Enabled) and (LABEL_H / ARROW_PX) or 0
+			rec.bb.SizeOffset = Vector2.new(0, 0.6 + lift + 0.35 * math.abs(math.sin(t * 5 + i)))
+		end
+	end
+end
+
+----------------------------------------------------------------------------
+-- MAX RANGE marker: red crosshair glyph + "MAX RANGE" ~10 studs over the lane at the range limit (lobby + scope)
+----------------------------------------------------------------------------
+local rangeTag: BillboardGui? = nil
+
+local function crosshairIcon(parent: Instance, px: number)
+	local f = Instance.new("Frame")
+	f.Name = "Crosshair"
+	f.BackgroundTransparency = 1
+	f.Size = UDim2.fromOffset(px, px)
+	f.AnchorPoint = Vector2.new(0, 0.5)
+	f.Position = UDim2.new(0, 0, 0.5, 0)
+	f.Parent = parent
+	local ring = Instance.new("Frame")
+	ring.Name = "Ring"
+	ring.BackgroundColor3 = Color3.new(1, 1, 1)
+	ring.BackgroundTransparency = 0
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.Position = UDim2.fromScale(0.5, 0.5)
+	ring.Size = UDim2.fromScale(0.68, 0.68)
+	ring.ZIndex = 2
+	ring.Parent = f
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(1, 0)
+	c.Parent = ring
+	local st = Instance.new("UIStroke")
+	st.Color = RANGE_RED
+	st.Thickness = math.max(2, math.floor(px * 0.14))
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = ring
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.BorderSizePixel = 0
+	dot.BackgroundColor3 = RANGE_RED
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromScale(0.2, 0.2)
+	dot.ZIndex = 3
+	dot.Parent = ring
+	local dc = Instance.new("UICorner")
+	dc.CornerRadius = UDim.new(1, 0)
+	dc.Parent = dot
+	-- four ticks crossing the ring
+	local ticks = {
+		{ UDim2.fromScale(0.5, 0), UDim2.fromScale(0.16, 0.3) },
+		{ UDim2.fromScale(0.5, 1), UDim2.fromScale(0.16, 0.3) },
+		{ UDim2.fromScale(0, 0.5), UDim2.fromScale(0.3, 0.16) },
+		{ UDim2.fromScale(1, 0.5), UDim2.fromScale(0.3, 0.16) },
+	}
+	for i, tk in ipairs(ticks) do
+		local t = Instance.new("Frame")
+		t.Name = "Tick" .. i
+		t.BorderSizePixel = 0
+		t.BackgroundColor3 = RANGE_RED
+		t.AnchorPoint = Vector2.new(0.5, 0.5)
+		t.Position = tk[1]
+		t.Size = tk[2]
+		t.ZIndex = 4
+		t.Parent = f
+	end
+end
+
+local function ensureRangeMarker()
+	if rangeFolder and rangeFolder.Parent and rangeLine and rangeLine.Parent and rangeTag and rangeTag.Parent then
+		return
+	end
+	if rangeFolder then
+		rangeFolder:Destroy()
+	end
+	local f = Instance.new("Folder")
+	f.Name = "ClientRange"
+	f.Parent = workspace
+	rangeFolder = f
+	-- invisible anchor in the middle of the lane
+	local anchor = Instance.new("Part")
+	anchor.Name = "MaxRangeAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CastShadow = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(1, 1, 1)
+	anchor.CFrame = CFrame.new(0, -500, 0)
+	anchor.Parent = f
+	rangeLine = anchor
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "MaxRangeTag"
+	bb.Adornee = anchor
+	bb.Size = UDim2.fromOffset(220, 40)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 10, 0)
+	bb.LightInfluence = 0
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 100000
+	bb.ClipsDescendants = false
+	bb.Enabled = false
+	crosshairIcon(bb, 36)
+	local t = Instance.new("TextLabel")
+	t.Name = "Text"
+	t.BackgroundTransparency = 1
+	t.Position = UDim2.fromOffset(42, 0)
+	t.Size = UDim2.new(1, -42, 1, 0)
+	t.Font = FONT
+	t.TextSize = 30
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Text = "MAX RANGE"
+	t.TextColor3 = RANGE_RED
+	local st = Instance.new("UIStroke")
+	st.Thickness = 3
+	st.Color = Color3.fromRGB(25, 10, 10)
+	st.Parent = t
+	t.Parent = bb
+	bb.Parent = anchor
+	rangeTag = bb
+	rangeZ = nil
+end
+
+local function setRangeVisible(on: boolean)
+	if rangeTag then
+		rangeTag.Enabled = on and curMode ~= "train"
+	end
+	if not on then
+		rangeZ = nil
+		if rangeLine then
+			rangeLine.CFrame = CFrame.new(0, -500, 0)
+		end
+	end
+end
+
+local function updateRangeMarker()
+	ensureRangeMarker()
+	local unlocked = unlockedBiomes()
+	local n = #Config.Biomes
+	if unlocked < 1 or unlocked >= n then
+		setRangeVisible(false)
+		return
+	end
+	local _, far = Config.BiomeZ(unlocked)
+	if rangeZ ~= far then
+		rangeZ = far
+		if rangeLine then
+			rangeLine.CFrame = CFrame.new(0, 0.5, far) -- WORLD: valley centre line, far edge of the biome
+		end
+	end
+	setRangeVisible(true)
+end
+
+-- stable fallback seed for payloads without one (never expected from the v4 server)
+local function idSeed(id): number
+	local str = tostring(id)
+	local h = 7
+	for k = 1, #str do
+		h = (h * 31 + string.byte(str, k)) % 2147483647
+	end
+	return h
+end
+
+-- normalise a WildSpawn record into { id, s, b, seed, t0 }; nil if unusable
+local function normalise(d)
+	if type(d) ~= "table" or d.id == nil then
+		return nil
+	end
+	local s = tonumber(d.s)
+	local sp = s and Config.Species[s]
+	if not sp then
+		return nil
+	end
+	local b = tonumber(d.b)
+	if not b or not Config.Biomes[b] then
+		b = sp.biome
+	end
+	if not b or not Config.Biomes[b] then
+		return nil
+	end
+	return {
+		id = d.id,
+		s = s,
+		b = b,
+		seed = tonumber(d.seed) or idSeed(d.id),
+		t0 = tonumber(d.t0) or workspace:GetServerTimeNow(),
+	}
+end
+
+local function sameWild(e, d): boolean
+	return e.s == d.s and e.b == d.b and e.seed == d.seed and e.t0 == d.t0
+end
+
+-- yaw (radians) whose CFrame.lookAt-style LookVector is (dx, 0, dz): look = (-sin y, 0, -cos y)
+local function yawOf(dx: number, dz: number): number
+	return math.atan2(-dx, -dz)
+end
+
+-- first placement (lazy build): position AND facing AND gait state from the path before the model is parented,
+-- so a wild built while it is walking appears already walking the right way (no idle glide / sway, no turn)
+local function placeModel(e, now: number)
+	local pos, dir, moving, walked = WildPath.At(e, now)
+	e.pos, e.moving, e.walked = pos, moving, walked
+	e.yaw = yawOf(dir.X, dir.Z)
+	e.amp = if moving then 1 else 0
+	-- rest pose, written part by part (the model is not in the workspace yet)
+	poseRig(e, CFrame.new(pos) * CFrame.Angles(0, e.yaw, 0), 0, 0, 0, 0, nil, nil)
+end
+
+-- half LENGTH of the model (its walking axis is model Z, but use the larger horizontal extent to be safe);
+-- passed to WildPath as w.half so big monsters stay inside the canyon walls. Rounded so every client that
+-- builds the same species gets the same path.
+local function modelHalf(model: Model): number
+	local ok, size = pcall(function()
+		return model:GetExtentsSize()
+	end)
+	if ok and typeof(size) == "Vector3" then
+		return math.floor(math.clamp(math.max(size.X, size.Z) / 2, 1.5, 14) * 2 + 0.5) / 2
+	end
+	return 3
+end
+
+-- half WIDTH of the model (its x extent: monsters are built facing -Z, and walk sideways so this is their z extent
+-- in the lane); WildPath sets the two lane offsets from it (partners clear each other, bodies fit the openings).
+-- v9: VISIBLE half width only (no invisible Root, no flat Aura disc - those inflated it and pushed the two lanes of
+-- a row together so partners walked through each other). Rounded up to 0.1 like the same on every client.
+local function modelHalfW(model: Model): number?
+	local ok, _, _, hw = pcall(visibleBounds, model)
+	if ok and type(hw) == "number" and hw > 0 then
+		return math.ceil(math.clamp(hw, 0.5, 14) * 10 - 1e-6) / 10
+	end
+	return nil
+end
+
+local function buildEntry(d)
+	local id = d.id
+	local old = entries[id]
+	if old then
+		if sameWild(old, d) and old.model and old.model.Parent then
+			return -- duplicate (join list + single broadcast): keep the existing copy
+		end
+		entries[id] = nil
+		destroyEntry(old)
+	end
+
+	local model = buildModel(d.s)
+	model:SetAttribute("WildId", id)
+	model.Name = "Wild_" .. tostring(id)
+	-- v9b: no rarity "shadow" disc under wild monsters (user request); MonsterBuilder keeps it for other uses
+	local auraPart = model:FindFirstChild("Aura")
+	if auraPart then
+		auraPart:Destroy()
+	end
+	local legs, body, gait = collectRig(model)
+	-- v9: a wild must fit the tunnel openings it walks through (11.2 wide, 13 high, incl. its walking bob): the
+	-- few very tall / very wide (winged) high-rarity species are shown slightly smaller in the wild (same factor
+	-- on every client); the rig is re-read after scaling
+	local mb = getBuilder()
+	local k = fitScale(model, maxLift(legs, gait))
+	if k < 0.999 and mb and mb.Scale and pcall(mb.Scale, model, k) then
+		legs, body, gait = collectRig(model)
+	end
+	-- v9b: anchor everything, drop the joints, keep per-part rest offsets per bone (see bakeRig)
+	local rig = bakeRig(model, legs)
+
+	local e = {
+		id = id,
+		s = d.s,
+		b = d.b,
+		seed = d.seed,
+		t0 = d.t0,
+		model = model,
+		legs = legs,
+		body = body, -- Body part (nil for a fallback model without one)
+		rig = rig,
+		gait = gait,
+		lastNow = nil :: number?,
+		pos = Vector3.zero,
+		yaw = 0,
+		half = nil :: number?,
+		halfW = nil :: number?, -- half width (lane offset fit, see modelHalfW)
+		h = nil :: number?,
+		moving = false,
+		walked = 0,
+		amp = 0,
+		off = rng:NextNumber(0, math.pi * 2),
+		slot = 0,
+		removed = false,
+		parked = false, -- model parked outside workspace while fully inside a tunnel (see isParked)
+	}
+	e.slot = idSeed(id) % CULL_EVERY
+	e.half = modelHalf(model)
+	e.halfW = modelHalfW(model)
+	e.h = modelHeight(model)
+	pcall(addLabel, e, model, d.s)
+	placeModel(e, workspace:GetServerTimeNow())
+	e.parked = isParked(e.pos, e.half)
+	model.Parent = if e.parked then parkFolder else WildRenderer.GetFolder()
+	entries[id] = e
+end
+
+local function enqueue(raw)
+	local d = normalise(raw)
+	if not d then
+		return
+	end
+	local q = queuedLatest[d.id]
+	if q and sameWild(q, d) then
+		return -- already waiting to be built
+	end
+	local e = entries[d.id]
+	if not q and e and not e.removed and sameWild(e, d) then
+		return -- already built: ignore the duplicate
+	end
+	queuedLatest[d.id] = d
+	table.insert(queue, d)
+end
+
+local function onSpawn(payload)
+	if type(payload) ~= "table" then
+		return
+	end
+	if payload.id ~= nil then
+		enqueue(payload) -- single wild sent without wrapping array
+		return
+	end
+	-- build the reachable (near) biomes first
+	local list = {}
+	for _, d in ipairs(payload) do
+		table.insert(list, d)
+	end
+	table.sort(list, function(x, y)
+		local bx = type(x) == "table" and tonumber(x.b) or 99
+		local by = type(y) == "table" and tonumber(y.b) or 99
+		return bx < by
+	end)
+	for _, d in ipairs(list) do
+		enqueue(d)
+	end
+end
+
+----------------------------------------------------------------------------
+-- public
+----------------------------------------------------------------------------
+function WildRenderer.Get(id)
+	local e = entries[id]
+	if e and not e.removed then
+		return e
+	end
+	return nil
+end
+
+local function isVisible(pos: Vector3): boolean
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return false
+	end
+	if (pos - cam.CFrame.Position).Magnitude > BURST_VIS_DIST * 70 / math.max(cam.FieldOfView, 1) then
+		return false
+	end
+	local _, onScreen = cam:WorldToViewportPoint(pos)
+	return onScreen
+end
+
+-- Unknown / already-removed ids are a silent no-op (the shooter gets ok=true AND the WildRemove broadcast).
+function WildRenderer.Remove(id, burst: boolean?)
+	if id == nil then
+		return
+	end
+	queuedLatest[id] = nil
+	local e = entries[id]
+	if not e then
+		return
+	end
+	entries[id] = nil
+	e.removed = true
+	if labelOn == e then
+		labelOn = nil
+	end
+	for _, rec in ipairs(arrows) do
+		if rec.e == e then
+			rec.e = nil
+			rec.bb.Enabled = false
+			rec.bb.Adornee = nil
+		end
+	end
+	local model = e.model
+	if not model then
+		return
+	end
+	if burst then
+		local ok, pivot = pcall(function()
+			return model:GetPivot()
+		end)
+		if ok then
+			local sp = Config.Species[e.s]
+			Effects.Burst(pivot.Position + Vector3.new(0, 3, 0), sp and sp.color or nil, 1.2)
+		end
+		-- quick squash-pop before vanishing
+		task.spawn(function()
+			pcall(function()
+				local s0 = model:GetScale()
+				for i = 1, 5 do
+					if not model.Parent then
+						break
+					end
+					model:ScaleTo(math.max(0.05, s0 * (1 - i * 0.18)))
+					task.wait()
+				end
+			end)
+			model:Destroy()
+		end)
+	else
+		model:Destroy()
+	end
+end
+
+----------------------------------------------------------------------------
+-- per-frame update
+----------------------------------------------------------------------------
+-- v7 lazy building: each frame build up to BUILDS_PER_FRAME queued wilds, nearest row first, but only those
+-- whose tunnel row (WildPath.Row z, x = 0) is within BUILD_DIST of the camera. Stale entries (superseded /
+-- removed) are dropped. When nothing is in range the queue is rescanned only every QUEUE_SCAN_EVERY seconds.
+local function processQueue()
+	if #queue == 0 then
+		return
+	end
+	local clock = os.clock()
+	if clock < nextQueueScan then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local camPos = cam and cam.CFrame.Position or Vector3.zero
+	local keep = table.create(#queue)
+	local cand = {}
+	for _, d in ipairs(queue) do
+		if queuedLatest[d.id] == d then
+			local ok, rz = pcall(WildPath.Row, d)
+			local dz = if ok and type(rz) == "number" then rz - camPos.Z else 0
+			-- measured ALONG the lane: x only counts when the camera is inside the lane (from the plot row at
+			-- |x| up to 340 the lobby view of the lane must still fill in)
+			local dist = if math.abs(camPos.X) < 60 then math.sqrt(dz * dz + camPos.X * camPos.X) else math.abs(dz)
+			if dist <= BUILD_DIST then
+				table.insert(cand, { d = d, dist = dist })
+			end
+			table.insert(keep, d)
+		end
+	end
+	if #cand == 0 then
+		queue = keep
+		nextQueueScan = clock + QUEUE_SCAN_EVERY
+		return
+	end
+	if #cand > BUILDS_PER_FRAME then
+		table.sort(cand, function(x, y)
+			return x.dist < y.dist
+		end)
+	end
+	local done = {}
+	for i = 1, math.min(BUILDS_PER_FRAME, #cand) do
+		local d = cand[i].d
+		done[d] = true
+		queuedLatest[d.id] = nil
+		local ok, err = pcall(buildEntry, d)
+		if not ok then
+			warn("[WildRenderer] build failed:", err)
+		end
+	end
+	-- rebuild the waiting list (buildEntry never enqueues, so nothing is lost)
+	local rest = table.create(#keep)
+	for _, d in ipairs(keep) do
+		if not done[d] then
+			table.insert(rest, d)
+		end
+	end
+	queue = rest
+end
+
+local TWO_PI = math.pi * 2
+local bulkParts: { BasePart } = {}
+local bulkCFs: { CFrame } = {}
+
+local function updateWilds(dt: number)
+	frameNo += 1
+	local now = workspace:GetServerTimeNow()
+	local clock = os.clock()
+	local cam = workspace.CurrentCamera
+	local camCF = cam and cam.CFrame or CFrame.identity
+	local camPos = camCF.Position
+	local camLook = camCF.LookVector
+	local tanHalf = cam and math.tan(math.rad(cam.FieldOfView) / 2) or 0.7
+	local parity2 = frameNo % 2
+	local parityC = frameNo % CULL_EVERY
+	table.clear(bulkParts)
+	table.clear(bulkCFs)
+
+	for _, e in pairs(entries) do
+		if e.removed or not e.model or not e.model.Parent then
+			continue
+		end
+		local rel = e.pos - camPos
+		local dist = rel.Magnitude
+		local ahead = rel:Dot(camLook)
+		-- cull distance measured along the lane (|dz|, plus x only while the camera is inside the lane)
+		local laneDist = if math.abs(camPos.X) < 60 then math.sqrt(rel.Z * rel.Z + rel.X * rel.X) else math.abs(rel.Z)
+		local far = laneDist > CULL_DIST
+		-- LOD: far away -> position only every CULL_EVERY frames, no animation; behind the camera -> every
+		-- other frame. WildPath is a pure function of time, so the model is exact again once it's updated.
+		if far then
+			if e.slot ~= parityC then
+				continue
+			end
+		elseif ahead < 0 and dist > LOD_BEHIND_DIST and (e.slot % 2) ~= parity2 then
+			continue
+		end
+		-- v9: path time since THIS wild was last updated (LOD skips frames), so turn rate / gait blend follow the
+		-- same clock as WildPath (a turn always finishes during the wait in the tunnel)
+		local dtE = math.clamp(if e.lastNow then now - e.lastNow else dt, 0, 0.5)
+		e.lastNow = now
+
+		local pos, dir, moving, walked = WildPath.At(e, now)
+		e.pos, e.moving, e.walked = pos, moving, walked
+		local want = yawOf(dir.X, dir.Z)
+		if far then
+			e.yaw = want
+			e.amp = if moving then 1 else 0
+		else
+			-- turn toward the travel direction at a capped rate, always the SHORT way (<= 180 deg). The turn
+			-- only happens while waiting deep inside a tunnel (WildPath flips the facing there); a full 180
+			-- goes through yaw +-pi (facing +Z) so its direction is stable from frame to frame.
+			local d = (want - e.yaw + math.pi) % TWO_PI - math.pi
+			if math.abs(d) > math.pi - 0.05 then
+				d = if e.yaw < 0 then -math.abs(d) else math.abs(d)
+			end
+			local maxTurn = TURN_SPEED * dtE
+			local y = e.yaw + math.clamp(d, -maxTurn, maxTurn)
+			e.yaw = (y + math.pi) % TWO_PI - math.pi
+			e.amp += ((moving and 1 or 0) - e.amp) * (1 - math.exp(-dtE * 10))
+		end
+
+		-- model frame: feet centre, yaw only (the model never pitches / rolls; head = -Z = LookVector)
+		local P = CFrame.new(pos) * CFrame.Angles(0, e.yaw, 0)
+		local idle = 1 - e.amp
+		-- stride: only when near, in front of the camera, out in the lane and big enough on screen; otherwise
+		-- the rest pose (every part is still placed exactly, nothing is left mid-stride)
+		local animate = false
+		if not far and ahead > 0 and math.abs(pos.X) - (e.half or 3) < LANE_HALF then
+			animate = (e.h or 7) / (2 * dist * tanHalf + 1e-3) > 0.012
+		end
+		local lift, phase, A, h = 0, 0, 0, 0
+		if animate then
+			local g = e.gait
+			if #e.legs > 0 and g then
+				if e.amp > 0.01 then
+					phase = walked * g.k
+					A = g.swing * e.amp
+					h = g.footLift * e.amp
+					-- the body rides on the lowest (planted) foot: exact floor contact + natural walking bob
+					lift = g.restMin - legsLowest(e.legs, phase, A, h)
+				end
+			elseif e.body then
+				-- floating monsters: a gentle hover bob while moving, breathing while waiting
+				lift = math.sin(walked * 0.9) * HOVER_BOB * e.amp
+					+ (math.sin(clock * 2.2 + e.off) * 0.5 + 0.5) * 0.12 * idle
+			end
+		end
+
+		local parked = isParked(pos, e.half)
+		if parked then
+			if not e.parked then
+				e.parked = true
+				e.model.Parent = parkFolder
+			end
+			-- hidden: nothing to write; the full pose is written right before it comes out again
+		elseif e.parked then
+			-- un-parking: place every part first (directly, the model is outside the workspace), then show it
+			poseRig(e, P, lift, phase, A, h, nil, nil)
+			e.parked = false
+			e.model.Parent = WildRenderer.GetFolder()
+		else
+			poseRig(e, P, lift, phase, A, h, bulkParts, bulkCFs)
+		end
+	end
+	if #bulkParts > 0 then
+		workspace:BulkMoveTo(bulkParts, bulkCFs, Enum.BulkMoveMode.FireCFrameChanged)
+		table.clear(bulkParts)
+		table.clear(bulkCFs)
+	end
+end
+
+local function addRainbow(inst: Instance)
+	if inst:IsA("BasePart") then
+		local off = inst:GetAttribute("HueOffset")
+		rainbow[inst] = (type(off) == "number") and off or rng:NextNumber()
+	end
+end
+
+local function updateRainbow()
+	if next(rainbow) == nil then
+		return
+	end
+	local t = os.clock()
+	for part, off in pairs(rainbow) do
+		if part:IsDescendantOf(workspace) then
+			part.Color = Color3.fromHSV((t * 0.25 + off) % 1, 0.85, 1)
+		end
+	end
+end
+
+-- ModeController tells us the mode ("base"/"snipe"/"train"): crosshair labels + MAX RANGE only while sniping.
+function WildRenderer.SetMode(m: string)
+	curMode = m
+	pcall(updateRangeMarker)
+end
+
+-- Tutorial: small yellow down-arrows over the nearest few reachable wilds while sniping.
+function WildRenderer.SetTutorialArrows(on: boolean)
+	tutorialOn = on == true
+end
+
+function WildRenderer.Init()
+	if started then
+		return
+	end
+	started = true
+	WildRenderer.GetFolder()
+
+	Store.Changed:Connect(function()
+		local ok, err = pcall(updateRangeMarker)
+		if not ok then
+			warn("[WildRenderer] range marker error:", err)
+		end
+	end)
+	pcall(updateRangeMarker)
+
+	-- warm the builder require off the main init path
+	task.spawn(getBuilder)
+
+	Net.Get("WildSpawn").OnClientEvent:Connect(function(payload)
+		local ok, err = pcall(onSpawn, payload)
+		if not ok then
+			warn("[WildRenderer] WildSpawn error:", err)
+		end
+	end)
+	-- someone (anyone on the server) captured it: pop it with a small burst if we can see it
+	Net.Get("WildRemove").OnClientEvent:Connect(function(payload)
+		pcall(function()
+			local ids = if type(payload) == "table" then payload else { payload }
+			for _, id in ipairs(ids) do
+				local e = entries[id]
+				if e and not e.removed then
+					WildRenderer.Remove(id, not e.parked and isVisible(e.pos + Vector3.new(0, 2, 0)))
+				else
+					-- not built yet (still queued): cancel the pending build so no ghost appears later
+					WildRenderer.Remove(id, false)
+				end
+			end
+		end)
+	end)
+
+	for _, inst in ipairs(CollectionService:GetTagged("Rainbow")) do
+		addRainbow(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("Rainbow"):Connect(addRainbow)
+	CollectionService:GetInstanceRemovedSignal("Rainbow"):Connect(function(inst)
+		rainbow[inst] = nil
+	end)
+
+	RunService.Heartbeat:Connect(function(dt)
+		local ok, err = pcall(function()
+			processQueue()
+			updateWilds(dt)
+			updateLabels(dt)
+			bounceArrows()
+			updateRainbow()
+		end)
+		if not ok then
+			local now = os.clock()
+			if now - lastWarn > 5 then
+				lastWarn = now
+				warn("[WildRenderer] update error:", err)
+			end
+		end
+	end)
+end
+
+return WildRenderer

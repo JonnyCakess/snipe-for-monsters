@@ -1,0 +1,28 @@
+-- Snipe for Monsters :: server entry point.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+require(Shared:WaitForChild("Net")) -- creates the remotes before anything else
+
+local Server = script.Parent
+local PlotService = require(Server:WaitForChild("PlotService"))
+local DataService = require(Server:WaitForChild("DataService"))
+local GameService = require(Server:WaitForChild("GameService"))
+local _ = DataService -- required here so load order is explicit; GameService initialises it
+
+-- Build the static world (may yield). Never let a world-building error stop the game logic.
+local ok, err = pcall(PlotService.Init)
+if not ok then
+	warn("[SFM] PlotService.Init failed: " .. tostring(err))
+end
+
+-- Starts data, remotes, income loop and handles players who joined while the world was building.
+GameService.Init()
+
+-- v10: admin menu backend (admin check, AdminRF commands, server luck, cross-server messages)
+local okAdmin, errAdmin = pcall(function()
+	require(Server:WaitForChild("AdminService")).Init()
+end)
+if not okAdmin then
+	warn("[SFM] AdminService.Init failed: " .. tostring(errAdmin))
+end

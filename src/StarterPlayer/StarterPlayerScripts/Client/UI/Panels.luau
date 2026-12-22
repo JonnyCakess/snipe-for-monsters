@@ -1,0 +1,390 @@
+-- Snipe for Monsters :: menu windows (SFA style: dark body, coloured striped header, title left, red X).
+-- Panels: Shop (Robux shop), Guns, Animals (right-side, alias Bag), Sell, Index, Quests, Lucky, Help, Pet(slot).
+-- Builders live in Panel*.luau modules; this file owns the window, routing, refresh and live timers.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Store = require(script.Parent.Parent:WaitForChild("Store"))
+local Theme = require(script.Parent:WaitForChild("Theme"))
+local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local PanelShop = require(script.Parent:WaitForChild("PanelShop"))
+local PanelAnimals = require(script.Parent:WaitForChild("PanelAnimals"))
+local PanelIndex = require(script.Parent:WaitForChild("PanelIndex"))
+local PanelQuests = require(script.Parent:WaitForChild("PanelQuests"))
+local PanelRobux = require(script.Parent:WaitForChild("PanelRobux"))
+local PanelAdmin = require(script.Parent:WaitForChild("PanelAdmin"))
+
+local New = Theme.New
+local Panels = {}
+
+local ctx: any = nil
+local api: any = {}
+local cur: any = nil -- { name, arg, win, scroll, sig, w, h, cw, ch, live, firstBuild, alive }
+local building: any = nil
+local codeBox: TextBox? = nil
+
+-- name -> definition
+local REG: { [string]: any } = {
+	Shop = { title = "Shop", header = "purple", size = "shop", build = PanelRobux.Shop, sig = PanelRobux.ShopSig, gift = true },
+	Guns = { title = "Gun Shop", header = "green", size = "guns", build = PanelShop.Guns, sig = PanelShop.GunsSig },
+	Animals = { title = "My Animals", header = "gold", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
+	Sell = { title = "Sell", header = "red", size = "mid", build = PanelAnimals.Sell, sig = PanelAnimals.SellSig },
+	Pet = { title = "Your Monster", header = "gold", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
+	Index = { title = "Animal Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
+	Quests = { title = "Daily Quests", header = "orange", size = "mid", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
+	Lucky = { title = "Lucky Snipe", header = "purple", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
+	Help = { title = "How to Play", header = "blue", size = "help", build = PanelQuests.Help, sig = PanelQuests.HelpSig, noSnap = true },
+	-- v10: admins only (server-checked); the panel refreshes itself, never rebuilt by snapshots
+	Admin = { title = "Admin Panel", header = "purple", size = "admin", build = PanelAdmin.Admin, sig = PanelAdmin.AdminSig, noSnap = true },
+}
+
+local ALIAS: { [string]: string } = {
+	shop = "Shop", store = "Shop", robux = "Shop", robuxshop = "Shop", gamepasses = "Shop", codes = "Shop", code = "Shop",
+	guns = "Guns", gun = "Guns", gunshop = "Guns", blasters = "Guns", blaster = "Guns",
+	animals = "Animals", bag = "Animals", backpack = "Animals", myanimals = "Animals", pets = "Animals", monsters = "Animals", mymonsters = "Animals",
+	sell = "Sell",
+	pet = "Pet",
+	index = "Index",
+	quests = "Quests", quest = "Quests", bounty = "Quests", bountyhunter = "Quests", daily = "Quests", dailyquests = "Quests",
+	lucky = "Lucky", luckysnipe = "Lucky", details = "Lucky",
+	help = "Help",
+	admin = "Admin", adminpanel = "Admin",
+}
+
+local function canonical(name: any): string?
+	if type(name) ~= "string" then return nil end
+	if REG[name] then return name end
+	local key = string.lower((name:gsub("[%s_%-]", "")))
+	return ALIAS[key]
+end
+
+----------------------------------------------------------------------------
+-- api for the builders
+----------------------------------------------------------------------------
+local Net: any = nil
+local function fallbackAction(name: string, arg: any, cb: ((any) -> ())?)
+	task.spawn(function()
+		local ok, res = pcall(function()
+			if not Net then
+				Net = require(Shared:WaitForChild("Net"))
+			end
+			return Net.Get("Action"):InvokeServer(name, arg)
+		end)
+		if not ok then
+			warn("[UI] Action failed", name, res)
+			api.Toast("Something went wrong!", Theme.FailRed)
+			if cb then pcall(cb, nil) end
+			return
+		end
+		if type(res) == "table" and res.msg and res.msg ~= "" then
+			api.Toast(tostring(res.msg), if res.ok then Theme.OkGreen else Theme.FailRed)
+		end
+		if cb then
+			local ok2, err = pcall(cb, res)
+			if not ok2 then warn("[UI] Action callback error", err) end
+		end
+	end)
+end
+
+function api.Action(name: string, arg: any?, cb: ((any) -> ())?)
+	if ctx and type(ctx.Action) == "function" then
+		ctx.Action(name, arg, cb)
+	else
+		fallbackAction(name, arg, cb)
+	end
+end
+
+function api.Toast(text: string, color: Color3?)
+	if ctx and type(ctx.Toast) == "function" then
+		ctx.Toast(text, color)
+	else
+		warn("[UI]", text)
+	end
+end
+
+function api.ShowRoll(roll: any)
+	if type(roll) ~= "table" then return end
+	if ctx and type(ctx.ShowRoll) == "function" then
+		ctx.ShowRoll(roll)
+		return
+	end
+	-- fallback: play it ourselves on the roll layer
+	task.spawn(function()
+		local layer = ctx and ctx.root and ctx.root:FindFirstChild("Roll") or (ctx and ctx.panelLayer)
+		if not layer then return end
+		local okD, Dice = pcall(require, script.Parent:WaitForChild("Dice") :: any)
+		local okC, Card = pcall(require, script.Parent:WaitForChild("Card") :: any)
+		if okD then pcall(Dice.Play, layer, roll, ctx) end
+		if okC then pcall(Card.Show, layer, roll, ctx) end
+	end)
+end
+
+-- open stored eggs through the shared UI.OpenEggs queue (one in-flight guard with the HUD auto-open).
+-- Returns false when the UI root is unavailable (caller falls back).
+function api.OpenEggs(kind: string?): boolean
+	if ctx and type(ctx.OpenEggs) == "function" then
+		ctx.OpenEggs(kind)
+		return true
+	end
+	return false
+end
+
+function api.Live(fn: () -> ())
+	local c = building or cur
+	if c and c.live then
+		table.insert(c.live, fn)
+	end
+end
+
+function api.SetCodeBox(box: TextBox)
+	codeBox = box
+end
+
+function api.Refresh(force: boolean?)
+	Panels.Refresh(force)
+end
+
+function api.Close()
+	Panels.Close()
+end
+
+function api.Open(name: string, arg: any?)
+	Panels.Open(name, arg)
+end
+
+----------------------------------------------------------------------------
+-- window
+----------------------------------------------------------------------------
+local HEADER_H = Kit.HEADER_H
+
+local function panelSize(def: any): (number, number)
+	local W, H = (ctx and ctx.W) or 1000, (ctx and ctx.H) or 560
+	local portrait = ctx and ctx.portrait
+	if def.size == "side" then
+		local top = math.max(40, tonumber(ctx and ctx.topInset) or 40)
+		return math.min(W - 20, 330), math.max(300, math.min(H - top - 24, 560))
+	elseif def.size == "pet" then
+		return math.min(W - 30, 380), math.min(H - 40, 440)
+	elseif def.size == "lucky" then
+		return math.min(W - 30, 580), math.min(H - 40, 380)
+	elseif def.size == "help" then
+		return math.min(W - 30, 640), math.min(H - 40, 540)
+	elseif def.size == "guns" then
+		local w = math.min(W - 24, 840)
+		local h = if portrait then math.min(H - 220, 460) else math.min(H - 40, 430)
+		return w, math.max(300, h)
+	elseif def.size == "shop" or def.size == "admin" then
+		local w = math.min(W - 24, 740)
+		local h = if portrait then math.min(H - 200, 900) else math.min(H - 30, 540)
+		return w, math.max(300, h)
+	elseif def.size == "mid" then
+		local w = math.min(W - 24, 700)
+		local h = if portrait then math.min(H - 220, 900) else math.min(H - 30, 520)
+		return w, math.max(300, h)
+	end
+	local w = math.min(W - 24, 860)
+	local h = if portrait then math.min(H - 220, 900) else math.min(H - 30, 540)
+	return w, math.max(300, h)
+end
+
+local function newCurrent(name: string, arg: any, firstBuild: boolean)
+	local def = REG[name]
+	local w, h = panelSize(def)
+	local c: any = { name = name, arg = arg, w = w, h = h, cw = w - 24, ch = h - (HEADER_H + 18), live = {}, firstBuild = firstBuild, alive = true }
+	local sideY = 0
+	if def.side and ctx then
+		local top = math.max(40, tonumber(ctx.topInset) or 40)
+		local H = tonumber(ctx.H) or 560
+		-- centre the panel in the space under the top bar
+		sideY = math.floor(top / 2) - 4
+		if h + top + 12 > H then sideY = math.floor((H - h) / 2) end
+	end
+	c.win = Kit.Window(ctx.panelLayer, {
+		title = def.title, header = def.header, w = w, h = h, side = def.side, sideY = sideY,
+		onClose = function() Panels.Close() end,
+		gift = if def.gift then function() PanelRobux.Gift(api) end else nil,
+	})
+	return c
+end
+
+local function destroyCurrent()
+	if cur then
+		local c = cur
+		cur = nil
+		c.alive = false
+		codeBox = nil
+		c.win.Overlay:Destroy()
+	end
+end
+
+----------------------------------------------------------------------------
+-- public
+----------------------------------------------------------------------------
+function Panels.Init(c: any)
+	ctx = c
+	-- give the catch overlay access to ctx.Stage etc. (init calls Dice.Play without ctx)
+	pcall(function()
+		local Dice = require(script.Parent:WaitForChild("Dice") :: any)
+		if type(Dice.SetContext) == "function" then Dice.SetContext(c) end
+	end)
+	-- live timers (chest / 2x train / quest reset) without rebuilding
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local cc = cur
+			if cc and cc.live then
+				for _, fn in ipairs(cc.live) do
+					local ok, err = pcall(fn)
+					if not ok then
+						warn("[UI] live update failed", err)
+						break
+					end
+				end
+			end
+		end
+	end)
+end
+
+function Panels.IsOpen(): boolean
+	return cur ~= nil
+end
+
+-- a centred (dimmed) window is open; the right-docked My Animals panel does not count
+function Panels.IsModal(): boolean
+	return cur ~= nil and not (REG[cur.name] and REG[cur.name].side)
+end
+
+-- close the right-docked side panel (My Animals) if it is the open one
+function Panels.CloseSide()
+	if cur and REG[cur.name] and REG[cur.name].side then
+		Panels.Close()
+	end
+end
+
+function Panels.Current(): string?
+	return cur and cur.name
+end
+
+function Panels.Open(name: string, arg: any)
+	if not ctx then return end
+	local cname = canonical(name)
+	if not cname then
+		warn("[UI] unknown panel", name)
+		return
+	end
+	if cur and cur.name == cname and cur.arg == arg then
+		if REG[cname].side then
+			-- the paw button toggles the right-side My Animals panel
+			Panels.Close()
+			return
+		end
+		Panels.Refresh(true)
+		return
+	end
+	if cur and cur.name == "Help" and cname ~= "Help" then
+		api.Action("Seen")
+	end
+	destroyCurrent()
+	cur = newCurrent(cname, arg, true)
+	Theme.Sound("open")
+	Panels.Refresh(true)
+end
+
+function Panels.Close()
+	if not cur then return end
+	local c = cur
+	cur = nil
+	c.alive = false
+	codeBox = nil
+	Theme.Sound("close")
+	if c.name == "Help" then
+		api.Action("Seen")
+	end
+	local overlay = c.win.Overlay
+	if c.win.Side then
+		local hp = c.win.Holder.Position
+		Theme.Tween(c.win.Holder, 0.14, { Position = UDim2.new(1, c.w + 20, hp.Y.Scale, hp.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	else
+		Theme.Tween(Theme.ScaleOf(c.win.Holder), 0.14, { Scale = 0.6 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		Theme.Tween(overlay, 0.14, { BackgroundTransparency = 1 })
+	end
+	task.delay(0.15, function()
+		overlay:Destroy()
+	end)
+end
+
+function Panels.Refresh(force: boolean?)
+	local c = cur
+	if not c then return end
+	-- never rebuild while the player is typing a code
+	if codeBox and codeBox.Parent and codeBox:IsFocused() then return end
+	local def = REG[c.name]
+	local snap = Store.Get()
+	local sig = "nil"
+	if snap or def.noSnap then
+		local ok, s = pcall(def.sig, snap or {}, c)
+		sig = if ok then tostring(s) else "err" .. tostring(os.clock())
+		if not ok then warn("[UI] panel sig failed", c.name, s) end
+	end
+	if not force and sig == c.sig then return end
+	c.sig = sig
+
+	local oldPos = nil
+	if c.scroll and c.scroll.Parent then
+		oldPos = c.scroll.CanvasPosition
+	end
+	c.scroll = nil
+	c.live = {}
+	codeBox = nil
+	for _, ch in ipairs(c.win.Content:GetChildren()) do
+		ch:Destroy()
+	end
+	if not snap and not def.noSnap then
+		Kit.Note(c.win.Content, "Loading...", 1, 4)
+		return
+	end
+	building = c
+	local ok, res = pcall(def.build, c.win.Content, snap or {}, c, api)
+	building = nil
+	c.firstBuild = false
+	if not ok then
+		warn("[UI] panel build failed", c.name, res)
+		return
+	end
+	if cur ~= c then return end
+	if typeof(res) == "Instance" and res:IsA("ScrollingFrame") then
+		c.scroll = res
+		if oldPos then
+			local sc = res
+			task.defer(function()
+				task.wait()
+				if sc.Parent then
+					sc.CanvasPosition = oldPos
+				end
+			end)
+		end
+	end
+end
+
+-- rebuild the current panel at a new size (viewport change)
+function Panels.Relayout()
+	if not cur or not ctx then return end
+	local def = REG[cur.name]
+	local w, h = panelSize(def)
+	if w ~= cur.w or h ~= cur.h then
+		local name, arg = cur.name, cur.arg
+		local oldPos = if cur.scroll and cur.scroll.Parent then cur.scroll.CanvasPosition else nil
+		destroyCurrent()
+		cur = newCurrent(name, arg, false)
+		Panels.Refresh(true)
+		if oldPos and cur and cur.scroll then
+			local sc = cur.scroll
+			task.defer(function()
+				task.wait()
+				if sc.Parent then sc.CanvasPosition = oldPos end
+			end)
+		end
+	end
+end
+
+return Panels

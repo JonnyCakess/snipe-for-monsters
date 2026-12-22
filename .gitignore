@@ -1,0 +1,6 @@
+# build output (rebuild with: python3 pack.py)
+*.rbxlx
+*.rbxl
+meshy_output/
+__pycache__/
+.DS_Store

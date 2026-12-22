@@ -1,0 +1,862 @@
+-- Snipe for Monsters :: shared helpers for the menu windows (UI-MENUS). Nil-safe against Config changes.
+-- v3: SFA window chrome (charcoal body, thick dark outline, coloured header with diagonal light stripes, title left,
+-- red rounded-square X), dark section pills, rounded cards with sunburst rays, and glyph art built from frames
+-- (money stacks, crosshair coin bundles, clovers, voxel dice, eggs, robux hex).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Store = require(script.Parent.Parent:WaitForChild("Store"))
+local Theme = require(script.Parent:WaitForChild("Theme"))
+local Widgets = require(script.Parent:WaitForChild("Widgets"))
+
+local New = Theme.New
+local Kit = {}
+Kit.Config = Config
+Kit.Store = Store
+
+local function hex(h: string): Color3
+	return Color3.fromHex(h)
+end
+Kit.Hex = hex
+
+-- SFA window look
+Kit.Ink = hex("15161b")
+Kit.Body = { hex("30333c"), hex("24262d") }
+Kit.RowBg = { hex("3b3f4a"), hex("2c2f37") }
+Kit.Slot = hex("1d1f25")
+Kit.Dark = hex("d3d8e0") -- secondary text (light, on the dark body)
+Kit.Purple = { hex("a46bff"), hex("6a32d6") }
+Kit.PurpleDark = hex("3d1a7a")
+Kit.Headers = {
+	green = { hex("5fd95a"), hex("2c9a34") },
+	red = { hex("ff6464"), hex("c42a2a") },
+	blue = { hex("4fb2ff"), hex("1f63d6") },
+	orange = { hex("ffc23a"), hex("f08a12") },
+	purple = { hex("9a5cff"), hex("6a2fd6") },
+	gold = { hex("ffd23a"), hex("f59a12") },
+	grey = { hex("9aa6b4"), hex("5a6674") },
+}
+
+local DICE_FALLBACK = {
+	{ name = "Normal", color = hex("ffffff"), pip = hex("16161d") },
+	{ name = "Golden", color = hex("ffd23a"), pip = hex("16161d") },
+	{ name = "Rainbow", color = hex("ff7ad9"), pip = hex("16161d") },
+	{ name = "Void", color = hex("2a0b4a"), pip = hex("e8d4ff") },
+	{ name = "Glitch", color = hex("00b36b"), pip = hex("d9fff0") },
+}
+
+-- voxel dice skins (top, bottom, pip, side) per Config.Dice type
+Kit.DiceSkin = {
+	{ "ffffff", "d9dee6", "1a1a22", "a9b1bd" },
+	{ "ffd84a", "f0a010", "5a3200", "b86a00" },
+	{ "ffffff", "ffffff", "2a1a3a", "b06ad8" },
+	{ "a070ff", "5a22b8", "f0e4ff", "3a1280" },
+	{ "6ff5d0", "1aa58a", "0a3a30", "0d6e5c" },
+}
+-- colour of the "x5" pop / title per dice type
+Kit.DiceTint = { hex("ffffff"), hex("ffd23a"), hex("ff8ad8"), hex("b98aff"), hex("5ff0c0") }
+
+----------------------------------------------------------------------------
+-- formatting
+----------------------------------------------------------------------------
+function Kit.Fmt(n: number?): string
+	local ok, s = pcall(Config.Format, tonumber(n) or 0)
+	return if ok then s else tostring(n)
+end
+
+function Kit.Money(n: number?): string
+	return "$" .. Kit.Fmt(n)
+end
+
+function Kit.Commas(n: number): string
+	n = math.floor(n + 0.5)
+	local out = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if out:sub(1, 1) == "," then out = out:sub(2) end
+	return out
+end
+
+function Kit.Now(): number
+	local ok, t = pcall(Store.ServerNow)
+	return if ok and t then t else os.time()
+end
+
+function Kit.Cash(): number
+	local ok, v = pcall(Store.Cash)
+	return if ok and tonumber(v) then v else 0
+end
+
+----------------------------------------------------------------------------
+-- data (defensive)
+----------------------------------------------------------------------------
+function Kit.Rarity(r: number?): any
+	return Config.Rarities[tonumber(r) or 1] or Config.Rarities[1] or { name = "Common", color = Color3.new(1, 1, 1) }
+end
+
+function Kit.RarityColor(r: number?): Color3
+	local rar = Kit.Rarity(r)
+	return if typeof(rar.color) == "Color3" then rar.color else Color3.new(1, 1, 1)
+end
+
+-- colour a label by rarity (Eternal rainbow, Cosmic gradient, Secret black with white stroke)
+function Kit.RarityLabel(label: TextLabel, r: number?)
+	local ok = pcall(Theme.ApplyRarity, label, tonumber(r) or 1)
+	if not ok then label.TextColor3 = Kit.RarityColor(r) end
+end
+
+function Kit.SpeciesPer(): number
+	local n = tonumber(Config.SpeciesPerBiome)
+	if n then return n end
+	if #Config.Biomes > 0 then
+		return math.max(1, math.floor(#Config.Species / #Config.Biomes))
+	end
+	return 6
+end
+
+function Kit.SpeciesIndex(b: number, slot: number): number
+	return (b - 1) * Kit.SpeciesPer() + slot
+end
+
+function Kit.DiceDef(t: number): any
+	return (Config.Dice and Config.Dice[t]) or DICE_FALLBACK[t] or DICE_FALLBACK[1]
+end
+
+function Kit.GunDice(i: number): { number }
+	if type(Config.GunDice) == "function" then
+		local ok, list = pcall(Config.GunDice, i)
+		if ok and type(list) == "table" then return list end
+	end
+	local g = Config.Guns[i]
+	if not g then return {} end
+	if type(g.dice) == "table" then return g.dice end
+	local out = {}
+	for _ = 1, tonumber(g.dice) or 1 do
+		table.insert(out, tonumber(g.diceType) or 1)
+	end
+	return out
+end
+
+function Kit.GunRarity(i: number): number
+	local g = Config.Guns[i]
+	if g and tonumber(g.rarity) then return tonumber(g.rarity) :: number end
+	return math.clamp(math.ceil(i / 4), 1, math.max(1, #Config.Rarities))
+end
+
+function Kit.GunScope(i: number): boolean
+	local g = Config.Guns[i]
+	if not g then return false end
+	if g.scope ~= nil then return g.scope == true end
+	return (tonumber(g.zoom) or 0) > 3
+end
+
+function Kit.Income(p: any): number
+	local ok, v = pcall(Config.PetIncome, p)
+	return if ok and tonumber(v) then v else 0
+end
+
+function Kit.SellPrice(p: any): number
+	local ok, v = pcall(Config.SellPrice, p)
+	return if ok and tonumber(v) then v else 0
+end
+
+function Kit.ValidPet(p: any): boolean
+	return type(p) == "table" and Config.Species[p.s] ~= nil
+end
+
+function Kit.SizeName(z: number?): string
+	local d = Config.Sizes and Config.Sizes[tonumber(z) or 1]
+	return string.upper(d and d.name or "NORMAL")
+end
+
+function Kit.MutName(m: number?): string
+	local d = Config.Mutations and Config.Mutations[tonumber(m) or 1]
+	return string.upper(d and d.name or "NORMAL")
+end
+
+function Kit.MutColor(m: number?): Color3
+	local d = Config.Mutations and Config.Mutations[tonumber(m) or 1]
+	return if d and typeof(d.color) == "Color3" then d.color else Color3.new(1, 1, 1)
+end
+
+-- SFA size word colours: BIG green, LARGE blue, HUGE purple, MASSIVE gold, GIGANTIC red, COLOSSAL/TITANIC rainbow
+local SIZE_COL = {
+	big = { "b8ff7a", "35c42a" },
+	large = { "9fe3ff", "2f7bff" },
+	huge = { "e6b0ff", "9a3cf0" },
+	massive = { "fff27a", "ffb21a" },
+	gigantic = { "ff9a9a", "e8202f" },
+}
+-- returns (solid colour, ColorSequence? gradient, rainbow?)
+function Kit.SizeStyle(z: number?): (Color3, ColorSequence?, boolean)
+	local d = Config.Sizes and Config.Sizes[tonumber(z) or 1]
+	local n = string.lower(tostring(d and d.name or ""))
+	if n == "colossal" or n == "titanic" then
+		return hex("ff7ad9"), Theme.RainbowSeq(), true
+	end
+	local s = SIZE_COL[n]
+	if s then
+		return hex(s[2]), ColorSequence.new(hex(s[1]), hex(s[2])), false
+	end
+	return hex("ffe066"), nil, false
+end
+
+-- mutation word colour (solid, for tiny caps / rich text)
+local MUT_HEX = { silver = "d6dde6", gold = "ffc93a", ruby = "ff3b6b", rainbow = "ff7ad9", frost = "8fe3ff", galaxy = "a67bff" }
+function Kit.MutHex(m: number?): string
+	local d = Config.Mutations and Config.Mutations[tonumber(m) or 1]
+	local n = string.lower(tostring(d and d.name or ""))
+	if MUT_HEX[n] then return MUT_HEX[n] end
+	local c = Kit.MutColor(m)
+	return c:ToHex()
+end
+
+function Kit.IsRainbowMut(m: number?): boolean
+	return string.lower(Kit.MutName(m)) == "rainbow"
+end
+
+-- per-letter rainbow rich text
+local RAINBOW_HEX = { "ff5f6d", "ffa94d", "ffe14d", "7cff6b", "4fc3ff", "8a7bff", "e46bff" }
+function Kit.RainbowRich(text: string): string
+	local out = {}
+	local i = 0
+	for _, cp in utf8.codes(text) do
+		local ch = utf8.char(cp)
+		if ch == " " then
+			table.insert(out, ch)
+		else
+			i += 1
+			table.insert(out, '<font color="#' .. RAINBOW_HEX[((i - 1) % #RAINBOW_HEX) + 1] .. '">' .. ch .. "</font>")
+		end
+	end
+	return table.concat(out)
+end
+
+function Kit.RichEscape(s: string): string
+	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+function Kit.SortedBag(snap: any, desc: boolean): { any }
+	local list = {}
+	if type(snap.bag) == "table" then
+		for _, p in ipairs(snap.bag) do
+			if Kit.ValidPet(p) then table.insert(list, p) end
+		end
+	end
+	table.sort(list, function(a, b)
+		local ia, ib = Kit.Income(a), Kit.Income(b)
+		if ia == ib then return (tonumber(a.id) or 0) < (tonumber(b.id) or 0) end
+		if desc then return ia > ib end
+		return ia < ib
+	end)
+	return list
+end
+
+function Kit.Unlocked(snap: any): number
+	local range = tonumber(snap.range) or 0
+	local n = 0
+	for b, bi in ipairs(Config.Biomes) do
+		if range >= (tonumber(bi.range) or 0) then n = b else break end
+	end
+	return math.max(n, tonumber(snap.unlocked) or 0)
+end
+
+function Kit.Caught(snap: any, s: number): boolean
+	local idx = snap.idx
+	if type(idx) ~= "table" then return false end
+	local ok, key = pcall(Config.IdxKey, s)
+	local v = idx[if ok then key else "s" .. s]
+	return v ~= nil and v ~= false and v ~= 0
+end
+
+function Kit.IndexBonusText(b: number): string
+	local biome = Config.Biomes[b]
+	if biome and type(biome.reward) == "string" then return biome.reward end
+	local pct = tonumber(biome and biome.bonus) or tonumber(Config.IndexBonus) or 0.15
+	if pct < 1 then pct *= 100 end
+	return "+" .. math.floor(pct + 0.5) .. "% Cash"
+end
+
+----------------------------------------------------------------------------
+-- primitive pieces
+----------------------------------------------------------------------------
+function Kit.Text(opts: { [string]: any }): TextLabel
+	return Theme.Text(opts)
+end
+
+-- plain rounded frame. opts: Color | Top+Bottom | Rainbow, Radius, Stroke, StrokeColor, Transparency
+function Kit.Box(parent: Instance?, size: UDim2, pos: UDim2?, z: number, opts: { [string]: any }?): Frame
+	local o = opts or {}
+	local f = New("Frame", {
+		Name = o.Name or "Box",
+		BackgroundColor3 = o.Color or Color3.new(1, 1, 1),
+		BackgroundTransparency = o.Transparency or 0,
+		BorderSizePixel = 0,
+		Size = size,
+		Position = pos or UDim2.new(),
+		AnchorPoint = o.Anchor or Vector2.zero,
+		LayoutOrder = o.Order or 0,
+		Rotation = o.Rotation or 0,
+		ZIndex = z,
+	})
+	if o.Radius ~= false then
+		local r = o.Radius
+		Theme.Corner(f, if typeof(r) == "UDim" then r else UDim.new(0, r or 10))
+	end
+	if (o.Stroke or 0) > 0 then
+		Theme.Stroke(f, o.Stroke, o.StrokeColor or Kit.Ink, true)
+	end
+	if o.Rainbow then
+		f.BackgroundColor3 = Color3.new(1, 1, 1)
+		local g = Instance.new("UIGradient")
+		g.Color = Theme.RainbowSeq()
+		g.Rotation = o.GradRot or 0
+		g.Parent = f
+	elseif o.Top and o.Bottom then
+		f.BackgroundColor3 = Color3.new(1, 1, 1)
+		Theme.Gradient(f, o.Top, o.Bottom, o.GradRot or 90)
+	end
+	if parent then f.Parent = parent end
+	return f
+end
+
+-- diagonal light stripes over a header
+function Kit.Stripes(parent: Instance, z: number, radius: number?)
+	local ov = New("Frame", { Name = "Stripes", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1),
+		ZIndex = z, Parent = parent })
+	Theme.Corner(ov, radius or 16)
+	local g = Instance.new("UIGradient")
+	g.Rotation = -62
+	local e = 0.002
+	local pts = { { 0, 1 } }
+	for _, s in ipairs({ { 0.40, 0.47 }, { 0.51, 0.54 }, { 0.66, 0.74 }, { 0.78, 0.81 } }) do
+		table.insert(pts, { s[1], 1 })
+		table.insert(pts, { s[1] + e, 0.84 })
+		table.insert(pts, { s[2], 0.84 })
+		table.insert(pts, { s[2] + e, 1 })
+	end
+	table.insert(pts, { 1, 1 })
+	local kps = {}
+	for _, p in ipairs(pts) do
+		table.insert(kps, NumberSequenceKeypoint.new(p[1], p[2]))
+	end
+	g.Transparency = NumberSequence.new(kps)
+	g.Parent = ov
+	return ov
+end
+
+-- sunburst rays (inside a clipping inset frame so the card's rounded corners stay clean)
+function Kit.Rays(parent: Instance, z: number, n: number?, alpha: number?, color: Color3?)
+	local clip = New("Frame", { Name = "RayClip", BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(5, 5),
+		Size = UDim2.new(1, -10, 1, -10), ZIndex = z, Parent = parent })
+	local count = n or 8
+	for i = 1, count do
+		local r = New("Frame", { Name = "Ray", BackgroundColor3 = color or Color3.new(1, 1, 1), BackgroundTransparency = alpha or 0.84, BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.new(0.16, 0, 3, 0),
+			Rotation = (i - 1) * (180 / count), ZIndex = z, Parent = clip })
+		local g = Instance.new("UIGradient")
+		g.Rotation = 90
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.35, 0.3),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.65, 0.3),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = r
+	end
+	return clip
+end
+
+-- SFA card: rounded, thick dark border, vertical gradient (or rainbow), optional sunburst
+-- opts: Top, Bottom | Rainbow, Rays (bool), Stroke, StrokeColor, Radius, Order, Name
+function Kit.Card(parent: Instance?, size: UDim2, pos: UDim2?, z: number, opts: { [string]: any }?): Frame
+	local o = opts or {}
+	local card = Kit.Box(nil, size, pos, z, {
+		Name = o.Name or "Card", Radius = o.Radius or 12, Stroke = o.Stroke or 3.5, StrokeColor = o.StrokeColor or Kit.Ink,
+		Top = o.Top or hex("4a4f5c"), Bottom = o.Bottom or hex("2c2f37"), Rainbow = o.Rainbow, GradRot = o.GradRot,
+		Order = o.Order, Anchor = o.Anchor,
+	})
+	if o.Rays then
+		Kit.Rays(card, z, o.RayCount, o.RayAlpha)
+	end
+	-- inner top gloss line
+	local gl = New("Frame", { Name = "Gloss", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.82, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 3), ZIndex = z, Parent = card })
+	Theme.Corner(gl, UDim.new(1, 0))
+	if parent then card.Parent = parent end
+	return card
+end
+
+-- dark rounded pill with white text (section headers, ODDS, LIMITED, amount pills)
+function Kit.DarkPill(parent: Instance, text: string, size: UDim2, pos: UDim2?, z: number, opts: { [string]: any }?): (Frame, TextLabel)
+	local o = opts or {}
+	local f = Kit.Box(parent, size, pos, z, { Name = o.Name or "Pill", Radius = UDim.new(1, 0), Stroke = o.Stroke or 2.5,
+		Top = o.Top or hex("3a404c"), Bottom = o.Bottom or hex("262a32"), Anchor = o.Anchor, Order = o.Order,
+		Transparency = o.Transparency })
+	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -(o.PadX or 14), 1, -(o.PadY or 6)), Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5), Max = o.Max or 18, Stroke = o.TextStroke or 2, Color = o.Color, ZIndex = z + 1, Parent = f })
+	return f, l
+end
+
+-- centred dark section header pill inside a scroll ("Dice Upgrades")
+function Kit.SectionPill(parent: Instance, text: string, order: number, z: number, width: number?): Frame
+	local holder = New("Frame", { Name = "Section", BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 36), LayoutOrder = order, ZIndex = z, Parent = parent })
+	local w = width or math.clamp(#text * 11 + 70, 150, 300)
+	local pill = Kit.DarkPill(holder, text, UDim2.fromOffset(w, 30), UDim2.fromScale(0.5, 0.5), z, { Anchor = Vector2.new(0.5, 0.5), Max = 18,
+		Top = hex("434a58"), Bottom = hex("2b3039"), Stroke = 2.5 })
+	-- little slanted accent on the right end
+	local acc = New("Frame", { Name = "Accent", BackgroundColor3 = hex("5a6272"), BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(10, 20), Rotation = 24, ZIndex = z + 1, Parent = pill })
+	Theme.Corner(acc, 3)
+	return holder
+end
+
+-- value tag pill ("Good Value" blue / "Most Value" rainbow / "New!" rainbow / other green)
+function Kit.ValueTag(parent: Instance, text: string, size: UDim2, pos: UDim2, anchor: Vector2?, z: number): Frame
+	local t = string.lower(text)
+	local opts: { [string]: any } = { Name = "ValueTag", Radius = UDim.new(1, 0), Stroke = 2.5, Anchor = anchor }
+	if string.find(t, "most") or string.find(t, "new") or string.find(t, "best") then
+		opts.Rainbow = true
+	elseif string.find(t, "good") then
+		opts.Top, opts.Bottom = hex("6cc8ff"), hex("2a7ee8")
+	elseif string.find(t, "great") then
+		opts.Top, opts.Bottom = hex("8ff06a"), hex("2fae3a")
+	else
+		opts.Top, opts.Bottom = hex("ffd23a"), hex("f08a12")
+	end
+	local f = Kit.Box(parent, size, pos, z, opts)
+	Theme.Text({ Text = text, Size = UDim2.new(1, -10, 1, -4), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+		Max = 16, Stroke = 2, ZIndex = z + 1, Parent = f })
+	return f
+end
+
+----------------------------------------------------------------------------
+-- glyph art (all in a square box, scale coordinates)
+----------------------------------------------------------------------------
+local function art(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, name: string, order: number?): Frame
+	return New("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(),
+		AnchorPoint = anchor or Vector2.zero, LayoutOrder = order or 0, ZIndex = z, Parent = parent })
+end
+
+-- piece in 0..100 box coordinates
+local function bit(a: Frame, x: number, y: number, w: number, h: number, z: number, opts: { [string]: any }): Frame
+	return Kit.Box(a, UDim2.fromScale(w / 100, h / 100), UDim2.fromScale(x / 100, y / 100), z, opts)
+end
+
+-- Roblox "robux" hexagon-ish glyph (white by default)
+function Kit.Robux(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, color: Color3?, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "Robux", order)
+	local col = color or Color3.new(1, 1, 1)
+	local ring = bit(a, 10, 10, 80, 80, z, { Radius = UDim.new(0.32, 0), Transparency = 1 })
+	Theme.Stroke(ring, math.max(2, size * 0.15), col, true)
+	local core = bit(a, 35, 35, 30, 30, z, { Radius = UDim.new(0.2, 0), Color = col })
+	core.Rotation = 0
+	-- dark outline around the whole glyph so it reads on green
+	local out = bit(a, 2, 2, 96, 96, z - 1, { Radius = UDim.new(0.36, 0), Transparency = 1 })
+	Theme.Stroke(out, math.max(1, size * 0.06), Kit.Ink, true)
+	return a
+end
+
+-- green bill
+local function bill(a: Frame, x: number, y: number, w: number, h: number, z: number, rot: number?)
+	local b = bit(a, x, y, w, h, z, { Radius = UDim.new(0.18, 0), Stroke = 2, Top = hex("8ff06a"), Bottom = hex("2f9e34") })
+	b.Rotation = rot or 0
+	local inner = Kit.Box(b, UDim2.fromScale(0.8, 0.62), UDim2.fromScale(0.1, 0.19), z + 1, { Radius = UDim.new(0.2, 0), Color = hex("5fd35a") })
+	local _ = inner
+	local coin = Kit.Box(b, UDim2.fromScale(0.3, 0.7), UDim2.fromScale(0.5, 0.5), z + 2, { Radius = UDim.new(1, 0), Color = hex("c9ffb0"),
+		Anchor = Vector2.new(0.5, 0.5) })
+	Theme.Text({ Text = "$", Size = UDim2.fromScale(1, 1), Max = 40, Stroke = 0, Color = hex("2a7a2a"), ZIndex = z + 3, Parent = coin })
+	return b
+end
+
+-- money stack glyph. tier 1 = one stack, 2 = two stacks, 3 = gold bag of cash, 4 = red chest of cash
+function Kit.MoneyStack(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, tier: number?, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "MoneyStack", order)
+	local t = math.clamp(tier or 1, 1, 4)
+	if t == 1 then
+		for i = 0, 3 do bill(a, 12, 58 - i * 9, 76, 30, z + i) end
+	elseif t == 2 then
+		for i = 0, 3 do bill(a, 2, 60 - i * 9, 60, 28, z + i) end
+		for i = 0, 4 do bill(a, 38, 64 - i * 9, 60, 28, z + 5 + i) end
+	elseif t == 3 then
+		local bag = bit(a, 14, 34, 72, 62, z, { Radius = UDim.new(0.45, 0), Stroke = 2.5, Top = hex("ffe066"), Bottom = hex("e09a10") })
+		local _ = bag
+		bit(a, 36, 26, 28, 14, z + 1, { Radius = UDim.new(0.4, 0), Stroke = 2, Color = hex("c98a1a") })
+		for i = 0, 2 do bill(a, 10 + i * 18, 8 + (i % 2) * 6, 44, 22, z + 2 + i, -20 + i * 20) end
+		local s = bit(a, 38, 52, 24, 24, z + 6, { Radius = UDim.new(1, 0), Color = hex("fff3a6") })
+		Theme.Text({ Text = "$", Size = UDim2.fromScale(1, 1), Max = 40, Stroke = 0, Color = hex("a86a00"), ZIndex = z + 7, Parent = s })
+	else
+		for i = 0, 3 do bill(a, 6 + i * 20, 10 + (i % 2) * 8, 44, 24, z + i, -25 + i * 16) end
+		bit(a, 6, 40, 88, 52, z + 5, { Radius = UDim.new(0.14, 0), Stroke = 2.5, Top = hex("ff5a5a"), Bottom = hex("b81c1c") })
+		bit(a, 4, 36, 92, 14, z + 6, { Radius = UDim.new(0.3, 0), Stroke = 2, Top = hex("ff7a7a"), Bottom = hex("d42a2a") })
+		bit(a, 42, 40, 16, 28, z + 7, { Radius = UDim.new(0.2, 0), Stroke = 2, Color = hex("ffd23a") })
+	end
+	return a
+end
+
+-- red crosshair coin
+local function rangeCoin(a: Frame, x: number, y: number, d: number, z: number)
+	local c = bit(a, x, y, d, d, z, { Radius = UDim.new(1, 0), Stroke = 2, Top = hex("ff6a6a"), Bottom = hex("c41f2a") })
+	local ring = Kit.Box(c, UDim2.fromScale(0.56, 0.56), UDim2.fromScale(0.5, 0.5), z + 1, { Radius = UDim.new(1, 0), Transparency = 1,
+		Anchor = Vector2.new(0.5, 0.5) })
+	Theme.Stroke(ring, 2, hex("5a0a10"), true)
+	Kit.Box(c, UDim2.new(0.84, 0, 0, 2), UDim2.fromScale(0.5, 0.5), z + 1, { Radius = false, Color = hex("5a0a10"), Anchor = Vector2.new(0.5, 0.5) })
+	Kit.Box(c, UDim2.new(0, 2, 0.84, 0), UDim2.fromScale(0.5, 0.5), z + 1, { Radius = false, Color = hex("5a0a10"), Anchor = Vector2.new(0.5, 0.5) })
+	return c
+end
+
+-- range bundle glyph: tier 1 = coin pile, 2 = gold pot of coins, 3 = red chest of coins
+function Kit.RangeBundle(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, tier: number?, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "RangeBundle", order)
+	local t = math.clamp(tier or 1, 1, 3)
+	if t == 1 then
+		rangeCoin(a, 8, 44, 44, z)
+		rangeCoin(a, 48, 44, 44, z + 1)
+		rangeCoin(a, 28, 10, 44, z + 4)
+	elseif t == 2 then
+		rangeCoin(a, 10, 8, 36, z)
+		rangeCoin(a, 34, 2, 36, z + 1)
+		rangeCoin(a, 56, 10, 36, z + 2)
+		bit(a, 8, 34, 84, 60, z + 5, { Radius = UDim.new(0.4, 0), Stroke = 2.5, Top = hex("ffe066"), Bottom = hex("e09a10") })
+		bit(a, 4, 30, 92, 14, z + 6, { Radius = UDim.new(0.5, 0), Stroke = 2, Color = hex("ffd23a") })
+	else
+		rangeCoin(a, 8, 10, 34, z)
+		rangeCoin(a, 32, 2, 36, z + 1)
+		rangeCoin(a, 58, 8, 34, z + 2)
+		bit(a, 6, 38, 88, 56, z + 5, { Radius = UDim.new(0.14, 0), Stroke = 2.5, Top = hex("ff5a5a"), Bottom = hex("b81c1c") })
+		bit(a, 4, 34, 92, 14, z + 6, { Radius = UDim.new(0.3, 0), Stroke = 2, Top = hex("ff7a7a"), Bottom = hex("d42a2a") })
+		bit(a, 42, 38, 16, 26, z + 7, { Radius = UDim.new(0.2, 0), Stroke = 2, Color = hex("ffd23a") })
+	end
+	return a
+end
+
+-- small red crosshair (for "+172M Range" pills)
+function Kit.Crosshair(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "Crosshair", order)
+	rangeCoin(a, 0, 0, 100, z)
+	return a
+end
+
+-- four-leaf clover
+function Kit.Clover(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "Clover", order)
+	bit(a, 46, 56, 9, 40, z, { Radius = UDim.new(0.5, 0), Color = hex("2a8a2a"), Stroke = 1.5 }).Rotation = 18
+	local function leaf(x: number, y: number, rot: number)
+		local l = bit(a, x, y, 44, 44, z + 1, { Radius = UDim.new(0.5, 0), Stroke = 2.5, Top = hex("7dea5a"), Bottom = hex("2fae2f") })
+		l.Rotation = rot
+		-- leaf vein
+		Kit.Box(l, UDim2.new(0, 2, 0.5, 0), UDim2.fromScale(0.5, 0.5), z + 2, { Radius = false, Color = hex("9cff7a"), Transparency = 0.3,
+			Anchor = Vector2.new(0.5, 0.5) })
+	end
+	leaf(6, 6, 45)
+	leaf(50, 6, -45)
+	leaf(6, 48, -45)
+	leaf(50, 48, 45)
+	bit(a, 40, 40, 20, 20, z + 3, { Radius = UDim.new(0.5, 0), Color = hex("49c63f") })
+	return a
+end
+
+-- gift box
+function Kit.Gift(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "Gift", order)
+	bit(a, 22, 4, 26, 22, z, { Radius = UDim.new(0.5, 0), Stroke = 2, Color = hex("ffd23a") }).Rotation = -25
+	bit(a, 52, 4, 26, 22, z, { Radius = UDim.new(0.5, 0), Stroke = 2, Color = hex("ffd23a") }).Rotation = 25
+	bit(a, 10, 40, 80, 56, z + 1, { Radius = UDim.new(0.14, 0), Stroke = 2.5, Top = hex("ff7ab0"), Bottom = hex("e0307a") })
+	bit(a, 4, 24, 92, 22, z + 2, { Radius = UDim.new(0.25, 0), Stroke = 2.5, Top = hex("ff9ac8"), Bottom = hex("f04a90") })
+	bit(a, 42, 24, 16, 72, z + 3, { Radius = false, Stroke = 1.5, Color = hex("ffd23a") })
+	return a
+end
+
+-- egg art. kind: "Scaled" (orange/green scaly), "Rainbow" (gold voxel), other = cream
+function Kit.Egg(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, kind: string?, order: number?): Frame
+	local a = art(parent, size, pos, anchor, z, "Egg", order)
+	local k = string.lower(kind or "")
+	local top, bottom = hex("fff3d6"), hex("e8c27a")
+	if k == "scaled" then
+		top, bottom = hex("ffb347"), hex("d8541a")
+	elseif k == "rainbow" then
+		top, bottom = hex("e8d9a0"), hex("b89a4a")
+	end
+	-- egg = tall rounded top + round bottom
+	bit(a, 18, 2, 64, 80, z, { Radius = UDim.new(0.5, 0), Stroke = 3, Top = top, Bottom = bottom })
+	bit(a, 12, 30, 76, 68, z, { Radius = UDim.new(0.5, 0), Stroke = 3, Top = top:Lerp(bottom, 0.4), Bottom = bottom })
+	-- cover the inner seam
+	bit(a, 20, 30, 60, 40, z + 1, { Radius = UDim.new(0.45, 0), Top = top:Lerp(bottom, 0.4), Bottom = top:Lerp(bottom, 0.75) })
+	if k == "scaled" then
+		-- green zigzag band of scales
+		for i = 0, 4 do
+			bit(a, 14 + i * 15, 50 + (i % 2) * 6, 14, 14, z + 2, { Radius = UDim.new(0.2, 0), Stroke = 1.5, Color = hex("2fae6a") }).Rotation = 45
+		end
+		for i = 0, 3 do
+			bit(a, 22 + i * 15, 70, 10, 10, z + 2, { Radius = UDim.new(0.2, 0), Color = hex("ffd23a") }).Rotation = 45
+		end
+		-- little head spikes
+		for i = 0, 2 do
+			bit(a, 34 + i * 12, -2 + (i % 2) * 4, 10, 12, z - 1, { Radius = UDim.new(0.2, 0), Stroke = 1.5, Color = hex("2fae6a") }).Rotation = 45
+		end
+	elseif k == "rainbow" then
+		for i = 0, 5 do
+			local x, y = 22 + (i % 3) * 20, 30 + (i // 3) * 26
+			bit(a, x, y, 12, 12, z + 2, { Radius = UDim.new(0.25, 0), Color = hex("fff6c9"), Transparency = 0.3 })
+		end
+	else
+		bit(a, 28, 44, 16, 12, z + 2, { Radius = UDim.new(1, 0), Color = hex("7ee36a") })
+		bit(a, 58, 62, 16, 12, z + 2, { Radius = UDim.new(1, 0), Color = hex("4fc3ff") })
+	end
+	-- shine
+	bit(a, 28, 12, 10, 22, z + 3, { Radius = UDim.new(1, 0), Color = Color3.new(1, 1, 1), Transparency = 0.45 }).Rotation = 18
+	return a
+end
+
+local PIP_POS = {
+	[1] = { { 0.5, 0.5 } },
+	[2] = { { 0.28, 0.28 }, { 0.72, 0.72 } },
+	[3] = { { 0.26, 0.26 }, { 0.5, 0.5 }, { 0.74, 0.74 } },
+	[4] = { { 0.28, 0.28 }, { 0.72, 0.28 }, { 0.28, 0.72 }, { 0.72, 0.72 } },
+	[5] = { { 0.26, 0.26 }, { 0.74, 0.26 }, { 0.5, 0.5 }, { 0.26, 0.74 }, { 0.74, 0.74 } },
+	[6] = { { 0.28, 0.22 }, { 0.72, 0.22 }, { 0.28, 0.5 }, { 0.72, 0.5 }, { 0.28, 0.78 }, { 0.72, 0.78 } },
+}
+Kit.PipPos = PIP_POS
+
+-- chunky voxel die (front face + darker side face for depth). Returns holder, face, setFace(v)
+function Kit.DieArt(parent: Instance, t: number, size: number, pos: UDim2?, anchor: Vector2?, z: number, opts: { [string]: any }?)
+	local o = opts or {}
+	local skin = Kit.DiceSkin[t] or Kit.DiceSkin[1]
+	local holder = New("Frame", { Name = "DieArt", BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(),
+		AnchorPoint = anchor or Vector2.zero, Rotation = o.Rotation or 0, LayoutOrder = o.Order or 0, ZIndex = z, Parent = parent })
+	local depth = if o.Flat then 0 else math.max(2, math.floor(size * 0.12))
+	local stroke = math.max(1.5, size * 0.05)
+	if depth > 0 then
+		local side = Kit.Box(holder, UDim2.new(1, -depth, 1, -depth), UDim2.fromOffset(depth, depth), z, { Radius = UDim.new(0.14, 0),
+			Stroke = stroke, Color = hex(skin[4]) })
+		if t == 3 then
+			side.BackgroundColor3 = Color3.new(1, 1, 1)
+			local g = Instance.new("UIGradient")
+			g.Color = Theme.RainbowSeq()
+			g.Rotation = 135
+			g.Parent = side
+			local dk = Kit.Box(side, UDim2.fromScale(1, 1), nil, z, { Radius = UDim.new(0.14, 0), Color = Color3.new(0, 0, 0), Transparency = 0.6 })
+			local _ = dk
+		end
+	end
+	local face = Kit.Box(holder, UDim2.new(1, -depth, 1, -depth), UDim2.new(), z + 1, { Radius = UDim.new(0.14, 0), Stroke = stroke })
+	if t == 3 then
+		local g = Instance.new("UIGradient")
+		g.Color = Theme.RainbowSeq()
+		g.Rotation = 45
+		g.Parent = face
+	else
+		Theme.Gradient(face, hex(skin[1]), hex(skin[2]), 90)
+	end
+	-- pixel shine
+	Kit.Box(face, UDim2.fromScale(0.13, 0.13), UDim2.fromScale(0.1, 0.1), z + 2, { Radius = false, Color = Color3.new(1, 1, 1), Transparency = 0.25 })
+	if t == 5 then
+		-- glitch scan lines
+		for i = 1, 3 do
+			Kit.Box(face, UDim2.new(0.8, 0, 0, math.max(1, size * 0.04)), UDim2.fromScale(0.1, 0.2 + i * 0.18), z + 2,
+				{ Radius = false, Color = hex("d9fff0"), Transparency = 0.55 })
+		end
+	end
+	local pipCol = hex(skin[3])
+	local pips = {}
+	local ps = math.max(2, math.floor((size - depth) * 0.17))
+	for i = 1, 6 do
+		local p = Kit.Box(face, UDim2.fromOffset(ps, ps), UDim2.new(), z + 3, { Radius = UDim.new(0.25, 0), Color = pipCol, Anchor = Vector2.new(0.5, 0.5) })
+		p.Visible = false
+		pips[i] = p
+	end
+	local function setFace(v: number)
+		v = math.clamp(math.floor(tonumber(v) or 6), 1, 6)
+		for i = 1, 6 do pips[i].Visible = false end
+		for i, pp in ipairs(PIP_POS[v]) do
+			pips[i].Position = UDim2.fromScale(pp[1], pp[2])
+			pips[i].Visible = true
+		end
+	end
+	setFace(o.Value or 6)
+	return holder, face, setFace
+end
+
+-- small flat die icon by dice type (gun shop pills)
+function Kit.MiniDie(parent: Instance, t: number, size: number, order: number, z: number): Frame
+	local h = Kit.DieArt(parent, tonumber(t) or 1, size, nil, nil, z, { Flat = size < 22, Order = order, Value = 6 })
+	return h
+end
+
+-- crosshair scope icon (gun shop pill, scoped guns)
+function Kit.ScopeIcon(parent: Instance, size: number, order: number, z: number): Frame
+	return Kit.Crosshair(parent, size, nil, nil, z, order)
+end
+
+----------------------------------------------------------------------------
+-- buttons
+----------------------------------------------------------------------------
+-- Widgets.Button plus SFA's white "EQUIP" style (Color = "white")
+function Kit.Button(opts: { [string]: any }): any
+	local white = opts.Color == "white"
+	local b = Widgets.Button(opts)
+	if white then
+		Kit.Recolor(b, hex("ffffff"), hex("cfd6de"))
+	end
+	return b
+end
+
+-- recolour a Widgets.Button (gradient + shadow) to any two colours
+function Kit.Recolor(b: any, top: Color3, bottom: Color3)
+	if type(b) ~= "table" or not b.Btn then return end
+	local g = b.Btn:FindFirstChildOfClass("UIGradient")
+	if g then g.Color = ColorSequence.new(top, bottom) end
+	local sh = b.Holder and b.Holder:FindFirstChild("Shadow")
+	if sh and sh:IsA("Frame") then sh.BackgroundColor3 = Theme.Darker(bottom, 0.55) end
+end
+
+-- green robux price button: [hex glyph] 22
+function Kit.PriceButton(opts: { [string]: any }): any
+	local text = tostring(opts.Robux or "?")
+	local b = Widgets.Button({ Parent = opts.Parent, Name = opts.Name or "Price", Color = opts.Color or "green", Text = "", Max = 1,
+		Size = opts.Size, Position = opts.Position, AnchorPoint = opts.AnchorPoint, ZIndex = opts.ZIndex, Radius = opts.Radius or 10,
+		LayoutOrder = opts.LayoutOrder, OnClick = opts.OnClick })
+	local z = (opts.ZIndex or 1) + 3
+	local row = New("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = b.Btn })
+	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
+	local hgt = opts.TextSize or 22
+	if not opts.NoGlyph then
+		Kit.Robux(row, math.floor(hgt * 0.95), nil, nil, z, nil, 1)
+	end
+	local l = Theme.Text({ Name = "Amount", Text = text, Size = UDim2.fromOffset(0, hgt + 6), Max = hgt, Stroke = 2.5, ZIndex = z, LayoutOrder = 2, Parent = row })
+	l.TextScaled = false
+	l.TextSize = hgt
+	l.AutomaticSize = Enum.AutomaticSize.X
+	b.Amount = l
+	return b
+end
+
+----------------------------------------------------------------------------
+-- legacy list helpers (restyled)
+----------------------------------------------------------------------------
+-- dark rounded row (list entries)
+function Kit.Row(parent: Instance, order: number, height: number, z: number, tint: Color3?): Frame
+	local row = Kit.Box(parent, UDim2.new(1, -8, 0, height), nil, z, { Name = "Row", Radius = 12, Stroke = 3,
+		Top = if tint then tint else Kit.RowBg[1], Bottom = if tint then Theme.Darker(tint, 0.6) else Kit.RowBg[2], Order = order })
+	return row
+end
+
+-- coloured rounded square with a glyph
+function Kit.Swatch(parent: Instance, color: Color3, glyph: string?, size: number, pos: UDim2, anchor: Vector2?, z: number): Frame
+	local sw = Kit.Box(parent, UDim2.fromOffset(size, size), pos, z, { Name = "Swatch", Radius = math.floor(size * 0.22), Stroke = 2.5,
+		Top = Theme.Lighter(color, 0.3), Bottom = Theme.Darker(color, 0.75), Anchor = anchor })
+	if glyph and glyph ~= "" then
+		Theme.Text({ Text = glyph, Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+			Max = math.floor(size * 0.5), Stroke = 2.5, ZIndex = z + 1, Parent = sw })
+	end
+	return sw
+end
+
+-- progress bar: returns frame, fill, label
+function Kit.Bar(parent: Instance, pos: UDim2, size: UDim2, frac: number, text: string, colorName: string?, z: number): (Frame, Frame, TextLabel)
+	local pair = Theme.Pair(colorName or "green")
+	local bg = Kit.Box(parent, size, pos, z, { Name = "Bar", Radius = UDim.new(1, 0), Stroke = 2.5, Color = hex("1c1e24") })
+	local fill = Kit.Box(bg, UDim2.fromScale(math.clamp(frac, 0, 1), 1), nil, z + 1, { Name = "Fill", Radius = UDim.new(1, 0), Top = pair[1], Bottom = pair[2] })
+	fill.Visible = frac > 0.001
+	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -10, 1, -4), Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5), Max = 20, Stroke = 2, ZIndex = z + 2, Parent = bg })
+	return bg, fill, l
+end
+
+-- horizontal list holder
+function Kit.HList(parent: Instance, pos: UDim2, size: UDim2, pad: number, z: number, align: string?): Frame
+	local f = New("Frame", { Name = "HList", BackgroundTransparency = 1, Position = pos, Size = size, ZIndex = z, Parent = parent })
+	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
+		HorizontalAlignment = Enum.HorizontalAlignment[align or "Left"], Padding = UDim.new(0, pad), SortOrder = Enum.SortOrder.LayoutOrder, Parent = f })
+	return f
+end
+
+-- section heading inside a scroll (dark pill)
+function Kit.Heading(parent: Instance, text: string, order: number, z: number): Frame
+	return Kit.SectionPill(parent, text, order, z)
+end
+
+function Kit.Note(parent: Instance, text: string, order: number, z: number, height: number?): TextLabel
+	return Theme.Text({ Name = "Note", Text = text, Size = UDim2.new(1, -8, 0, height or 26), Max = 18, Stroke = 1.5, Color = Kit.Dark,
+		LayoutOrder = order, ZIndex = z, Parent = parent })
+end
+
+-- vertical scroll with a dark thin scrollbar
+function Kit.Scroll(parent: Instance, pos: UDim2, size: UDim2, z: number, pad: number?): ScrollingFrame
+	local sf = Widgets.Scroll(parent, pos, size, z)
+	sf.ScrollBarImageColor3 = hex("8a92a0")
+	sf.ScrollBarThickness = 6
+	local l = sf:FindFirstChildOfClass("UIListLayout")
+	if l and pad then l.Padding = UDim.new(0, pad) end
+	return sf
+end
+
+----------------------------------------------------------------------------
+-- window chrome
+----------------------------------------------------------------------------
+Kit.HEADER_H = 54
+
+-- opts: title, header (colour name), w, h, onClose, side (right-docked, no dim), gift (fn), z
+function Kit.Window(parent: Instance, opts: { [string]: any })
+	local Z = 1
+	local HEADER_H = opts.headerH or Kit.HEADER_H
+	local w, h = opts.w, opts.h
+	local overlay: any
+	if opts.side then
+		overlay = New("Frame", { Name = "PanelOverlay", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = Z, Parent = parent })
+	else
+		overlay = New("TextButton", { Name = "PanelOverlay", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.82, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = Z, Parent = parent })
+	end
+	local holder = New("Frame", { Name = "Holder", BackgroundTransparency = 1, Size = UDim2.fromOffset(w, h), ZIndex = Z, Parent = overlay })
+	if opts.side then
+		holder.AnchorPoint = Vector2.new(1, 0.5)
+		holder.Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0)
+	else
+		holder.AnchorPoint = Vector2.new(0.5, 0.5)
+		holder.Position = UDim2.new(0.5, 0, 0.5, 6)
+	end
+	local main = Kit.Box(holder, UDim2.fromScale(1, 1), nil, Z + 1, { Name = "Main", Radius = 18, Stroke = 5, StrokeColor = Kit.Ink,
+		Top = Kit.Body[1], Bottom = Kit.Body[2] })
+
+	local pair = Kit.Headers[opts.header or "green"] or Kit.Headers.green
+	local header = Kit.Box(main, UDim2.new(1, 0, 0, HEADER_H), nil, Z + 2, { Name = "Header", Radius = 16, Top = pair[1], Bottom = pair[2] })
+	New("Frame", { Name = "Filler", BackgroundColor3 = pair[2], BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 16), ZIndex = Z + 2, Parent = header })
+	Kit.Stripes(header, Z + 3, 16)
+	-- dark rule under the header
+	New("Frame", { Name = "Rule", BackgroundColor3 = Kit.Ink, BorderSizePixel = 0, Position = UDim2.fromOffset(0, HEADER_H - 1),
+		Size = UDim2.new(1, 0, 0, 4), ZIndex = Z + 4, Parent = main })
+	local titleW = w - 90 - (if opts.gift then 130 else 0)
+	local titleLabel = Theme.Text({ Name = "Title", Text = opts.title or "", Size = UDim2.new(0, titleW, 0, HEADER_H - 14), Position = UDim2.fromOffset(18, 6),
+		XAlign = "Left", Max = opts.titleMax or 34, Stroke = 3.5, StrokeColor = Kit.Ink, ZIndex = Z + 5, Parent = header })
+
+	local xs = math.min(44, HEADER_H - 12)
+	local closeBtn = Widgets.Button({ Name = "Close", Parent = holder, Color = "red", Text = "X", Max = math.floor(xs * 0.62), Size = UDim2.fromOffset(xs, xs),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0, HEADER_H / 2 - 2), Radius = 10, ZIndex = Z + 7, OnClick = opts.onClose })
+	local _ = closeBtn
+
+	if opts.gift then
+		local gb = Widgets.Button({ Name = "Gift", Parent = holder, Color = "gold", Text = "", Max = 1, Size = UDim2.fromOffset(112, xs),
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(10 + xs + 10), 0, HEADER_H / 2 - 2), Radius = 10, ZIndex = Z + 7,
+			OnClick = opts.gift })
+		Kit.Recolor(gb, hex("5fb8ff"), hex("2a6fe0"))
+		Kit.Gift(holder, xs + 10, UDim2.new(1, -(10 + xs + 10 + 112 - 14), 0, HEADER_H / 2 - 4), Vector2.new(0.5, 0.5), Z + 10)
+		Theme.Text({ Text = "GIFT!", Size = UDim2.new(1, -40, 1, -12), Position = UDim2.new(1, -8, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5),
+			Max = 22, Stroke = 2.5, ZIndex = Z + 10, Parent = gb.Btn })
+	end
+
+	local content = New("Frame", { Name = "Content", BackgroundTransparency = 1, Position = UDim2.fromOffset(12, HEADER_H + 8),
+		Size = UDim2.new(1, -24, 1, -(HEADER_H + 18)), ZIndex = Z + 2, Parent = main })
+	if opts.side then
+		local sc = Theme.ScaleOf(holder)
+		sc.Scale = 1
+		holder.Position = UDim2.new(1, w + 20, 0.5, opts.sideY or 0)
+		Theme.Tween(holder, 0.25, { Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	else
+		Theme.Pop(holder, 0.3, 0.5)
+	end
+	return { Overlay = overlay, Holder = holder, Main = main, Content = content, Title = titleLabel, Header = header, Side = opts.side == true }
+end
+
+return Kit
