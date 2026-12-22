@@ -1,7 +1,8 @@
 -- Snipe for Monsters :: custom hotbar (replaces the Roblox Backpack CoreGui), SFA style
 -- (research/sfa/plot_pen_hotbar_animals_chat_catches.png): dark translucent rounded square slots, white slot number
--- top-left, slot 1 = the Blaster (click / key 1 equips or unequips the tool), slots 2..10 = the first 9 backpack
--- monsters (thumbnail, tiny "$2.8K/s" above, mutation word at the bottom). Click / number key on a monster slot
+-- top-left, slot 1 = the Blaster (click / key 1 equips or unequips the tool), slots 2..10 = bought
+-- eggs that are not in the pen yet (v14: click -> Action "PlaceEgg"), then the first backpack monsters
+--  (thumbnail, tiny "$2.8K/s" above, mutation word at the bottom). Click / number key on a monster slot
 -- -> Action "Place"(petId). Only the used slots are drawn (centred). Shown in base mode only.
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -13,6 +14,8 @@ local Store = require(script.Parent.Parent:WaitForChild("Store"))
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
+local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Art = require(script.Parent:WaitForChild("ShopArt"))
 
 local New = Theme.New
 local Hotbar = {}
@@ -99,6 +102,9 @@ local function press(i: number)
 	elseif sl.kind == "pet" and sl.petId ~= nil then
 		Theme.Sound("click")
 		ctx.Action("Place", sl.petId)
+	elseif sl.kind == "egg" then
+		Theme.Sound("click")
+		ctx.Action("PlaceEgg", sl.egg)
 	end
 end
 
@@ -187,6 +193,24 @@ local function buildPet(sl, p: any)
 	end
 end
 
+local function buildEgg(sl, kind: string, n: number)
+	clearContent(sl)
+	sl.kind = "egg"
+	sl.egg = kind
+	Art.Egg(sl.content, 38, UDim2.fromScale(0.5, 0.54), nil, 4, kind)
+	Theme.Text({ Name = "Count", Text = "x" .. n, Size = UDim2.new(1, -16, 0, 12), Position = UDim2.new(1, -3, 0, 2), AnchorPoint = Vector2.new(1, 0),
+		Max = 12, Stroke = 1.6, Color = Theme.GoldText, XAlign = "Right", ZIndex = 16, Parent = sl.content })
+	if sl.bar then
+		local og = sl.bar:FindFirstChildOfClass("UIGradient")
+		if og then og:Destroy() end
+		sl.bar.BackgroundColor3 = if kind == "Rainbow" then Color3.new(1, 1, 1) else Config.Eggs[kind].color
+		if kind == "Rainbow" then
+			New("UIGradient", { Color = Theme.RainbowSeq(), Parent = sl.bar })
+		end
+		sl.bar.Visible = true
+	end
+end
+
 local function hasTool(): boolean
 	local plr = Players.LocalPlayer
 	local char = plr.Character
@@ -200,10 +224,16 @@ local function refresh(snap: any)
 	local bag = if type(snap) == "table" and type(snap.bag) == "table" then snap.bag else {}
 	local tool = hasTool()
 	local sigParts = { if tool then "T" else "-" }
-	for i = 1, math.min(MAXPETS, #bag) do
-		local p = bag[i]
-		table.insert(sigParts, tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m))
+	local items = {} -- { sig, pet } | { sig, egg, n }
+	for _, kind in ipairs(Kit.EggKinds) do
+		local n = Kit.EggsToPlace(snap, kind)
+		if n > 0 then table.insert(items, { sig = "egg:" .. kind .. ":" .. n, egg = kind, n = n }) end
 	end
+	for _, p in ipairs(bag) do
+		if #items >= MAXPETS then break end
+		table.insert(items, { sig = tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m), pet = p })
+	end
+	for _, it in ipairs(items) do table.insert(sigParts, it.sig) end
 	local sig = table.concat(sigParts, ",")
 	if sig == lastSig then return end
 	lastSig = sig
@@ -218,12 +248,11 @@ local function refresh(snap: any)
 	end
 	for i = 2, 10 do
 		local sl = slots[i]
-		local p = bag[i - 1]
-		if p and i - 1 <= MAXPETS then
-			local key = tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m)
-			if sl.sig ~= key then
-				sl.sig = key
-				buildPet(sl, p)
+		local it = items[i - 1]
+		if it then
+			if sl.sig ~= it.sig then
+				sl.sig = it.sig
+				if it.egg then buildEgg(sl, it.egg, it.n) else buildPet(sl, it.pet) end
 			end
 			sl.holder.Visible = true
 		else

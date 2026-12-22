@@ -425,6 +425,21 @@ Config.MeshFixDefault = { yaw = 0 }
 -- Scale, Y, Gait, CrownZ, CrownY); attributes win. Example: Config.MeshFix[8] = { yaw = 180, scale = 1.1 }
 Config.MeshFix = {} :: { [number]: { [string]: any } }
 
+-- v12 3D GUN AND DUMMY MESHES: ReplicatedStorage.GunMeshes / DummyMeshes, see README "3D gun and dummy meshes" and
+-- Shared/GearMeshes.luau. Anything without a mesh keeps its block model.
+Config.UseGearMeshes = true -- false = always the block guns and dummies
+-- Saved mesh folders, loaded by the server at start (same rules as MeshPackAssetIds).
+Config.GunMeshPackAssetIds = {}
+Config.DummyMeshPackAssetIds = {}
+-- Fix for ALL guns / dummies, then per index (Config.Guns / Config.Dummies order): yaw, pitch, roll (deg), scale,
+-- y (studs up). Guns also: z (studs back), autoTurn (false = don't lay the longer side along the barrel) and
+-- muzzleX / muzzleY / muzzleZ (studs added to the automatic barrel tip: right, up, back). The same keys work as
+-- attributes on the imported model (Yaw, MuzzleY, ...); attributes win. Example: Config.GunMeshFix[2] = { yaw = 180 }
+Config.GunMeshFixDefault = { yaw = 0 }
+Config.GunMeshFix = {} :: { [number]: { [string]: any } }
+Config.DummyMeshFixDefault = { yaw = 0 }
+Config.DummyMeshFix = {} :: { [number]: { [string]: any } }
+
 ----------------------------------------------------------------------------
 -- World layout (studs). Plot things use plot-local coords: origin = Config.PlotOrigin(i). The valley (lane)
 -- is ONE shared world-space valley since v4 (see LaneHalfAt).
@@ -702,6 +717,10 @@ Config.Eggs = {
 	Rainbow = { name = "Rainbow Egg", mutation = 5, size = 5, limited = true, desc = "Hatches a random Rainbow MASSIVE monster!",
 		color = hex("ff5fd0") },
 }
+
+-- v14: bought eggs go to the inventory and are placed in the pen to open. Plot-local egg spots (ground centre), just
+-- inside the pen's front fence, clear of the walk-in opening (x -5..5). #Config.EggSpots = eggs placed at once.
+Config.EggSpots = { Vector3.new(11.5, 12, 22), Vector3.new(-11.5, 12, 22), Vector3.new(20.5, 12, 22) }
 
 -- Tutorial objective (server step machine; snapshot.objective = steps[tutorial] or nil when done)
 -- target = world anchor CONTROLS points at: plot parts "ObjSnipe","ObjDummySign","ObjTrain","ObjGunShop","ObjPen"

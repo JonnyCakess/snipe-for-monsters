@@ -119,16 +119,6 @@ function api.ShowRoll(roll: any)
 	end)
 end
 
--- open stored eggs through the shared UI.OpenEggs queue (one in-flight guard with the HUD auto-open).
--- Returns false when the UI root is unavailable (caller falls back).
-function api.OpenEggs(kind: string?): boolean
-	if ctx and type(ctx.OpenEggs) == "function" then
-		ctx.OpenEggs(kind)
-		return true
-	end
-	return false
-end
-
 function api.Live(fn: () -> ())
 	local c = building or cur
 	if c and c.live then

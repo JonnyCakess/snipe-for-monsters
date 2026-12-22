@@ -14,6 +14,10 @@ local _ = DataService -- required here so load order is explicit; GameService in
 pcall(function()
 	require(Shared:WaitForChild("MonsterMeshes")).LoadPacks()
 end)
+-- same for the gun and dummy meshes
+pcall(function()
+	require(Shared:WaitForChild("GearMeshes")).LoadPacks()
+end)
 
 -- Build the static world (may yield). Never let a world-building error stop the game logic.
 local ok, err = pcall(PlotService.Init)

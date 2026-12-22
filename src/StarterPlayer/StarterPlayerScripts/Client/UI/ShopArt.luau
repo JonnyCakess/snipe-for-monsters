@@ -530,39 +530,73 @@ function Art.Die(parent: Instance, t: number, size: number, pos: UDim2, anchor: 
 	return h
 end
 
--- eggs: "Scaled" (Monster Egg: orange with green scale band), "Rainbow" (rainbow shell + sparkles)
+-- eggs, the 2D twin of Shared/EggModels: "Scaled" (Monster Egg: green + orange dragon scales, horns, a glowing crack
+-- with eyes, claws), "Rainbow" (pearl shell, rainbow ribbons, gold crown, stars)
+local function eggHalf(y: number): number
+	local u = if y < 60 then (60 - y) / 57 else (y - 60) / 37
+	return 37 * math.sqrt(math.max(0, 1 - u * u)) * (if y < 60 then 1 - 0.1 * u else 1)
+end
 function Art.Egg(parent: Instance, size: number, pos: UDim2, anchor: Vector2?, z: number, kind: string): Frame
 	local a = Art.Canvas(parent, size, pos, anchor or Vector2.new(0.5, 0.5), z, "Egg")
 	local rainbow = string.lower(kind) == "rainbow"
-	local fills = blob(a, size, {
-		{ 50, 45, 64, 86, 0.5 },
-		{ 50, 61, 76, 70, 0.5 },
-	}, z, { Top = if rainbow then WHITE else hex("ffc25a"), Bottom = if rainbow then WHITE else hex("e2581a"), Ink = math.max(2.5, size * 0.035) })
+	local ink = math.max(2, size * 0.03)
+	local thin = math.max(1, size * 0.012)
+	local shell = { { 50, 42, 60, 78, 0.5 }, { 50, 60, 74, 74, 0.5 } }
 	if rainbow then
-		for _, f in ipairs(fills) do
-			local g = f:FindFirstChildOfClass("UIGradient")
-			if g then
-				g.Color = Theme.RainbowSeq()
-				g.Rotation = 35
-			end
+		blob(a, size, shell, z, { Top = hex("ffffff"), Bottom = hex("dccdf5"), Ink = ink })
+		-- ribbons round the shell
+		for i, y in ipairs({ 42, 61, 80 }) do
+			local w = eggHalf(y + (if i == 3 then 3 else 0)) * 2 - 4
+			local f = box(a, 50, y, w, 12, z + 2, { Seq = Theme.RainbowSeq(), GradRot = 0, R = 0.5, Rot = -9, Stroke = thin, Name = "Ribbon" })
+			box(f, 50, 26, 90, 18, z + 3, { Color = WHITE, T = 0.6, R = 0.5, Name = "Gloss" })
 		end
-		for i, p in ipairs({ { 36, 44, 9 }, { 62, 34, 7 }, { 58, 70, 10 }, { 38, 74, 6 }, { 70, 54, 6 } }) do
-			box(a, p[1], p[2], p[3], p[3], z + 3, { Color = WHITE, T = 0.15, R = 0.15, Rot = 45, Name = "Spark" .. i })
-		end
-	else
-		-- green zigzag scale band + gold diamonds + top spikes
-		for i = 0, 5 do
-			box(a, 20 + i * 12, 56 + (i % 2) * 5, 13, 13, z + 3, { Top = hex("5fe08a"), Bottom = hex("1f9a52"), R = 0.18, Rot = 45, Stroke = math.max(1.2, size * 0.018), Name = "Scale" })
-		end
-		for i = 0, 4 do
-			box(a, 26 + i * 12, 73, 8, 8, z + 3, { Top = hex("fff07a"), Bottom = hex("f0a010"), R = 0.18, Rot = 45, Stroke = math.max(1, size * 0.014), Name = "Gem" })
-		end
+		-- crown
 		for i = 0, 2 do
-			box(a, 38 + i * 12, 30 - (i % 2) * 4, 9, 9, z + 3, { Top = hex("5fe08a"), Bottom = hex("1f9a52"), R = 0.2, Rot = 45, Stroke = math.max(1, size * 0.014), Name = "Spot" })
+			box(a, 33 + i * 17, 17 - (if i == 1 then 3 else 0), 9, 16, z + 4, { Top = hex("fff07a"), Bottom = hex("f0a010"), R = 0.25, Stroke = thin * 1.6, Name = "Prong" })
+		end
+		box(a, 50, 25, 54, 10, z + 5, { Top = hex("ffe46b"), Bottom = hex("e09410"), R = 0.4, Stroke = thin * 1.6, Name = "CrownBand" })
+		for i, c in ipairs({ "ff4d6d", "4fd0ff", "7dff7a" }) do
+			box(a, 16 + i * 17, 17 - (if i == 2 then 4 else 0), 6, 6, z + 6, { Color = hex(c), R = 0.2, Rot = 45, Stroke = thin, Name = "Gem" })
+		end
+		for _, p in ipairs({ { 9, 34, 17, "ffe46b" }, { 93, 48, 14, "8fe8ff" }, { 12, 76, 12, "ffa6e8" }, { 88, 88, 13, "fff6c0" } }) do
+			Art.Sparkle(a, size * p[3] / 100, UDim2.fromScale(p[1] / 100, p[2] / 100), z + 7, hex(p[4]), 10)
+		end
+		box(a, 30, 46, 7, 15, z + 6, { Color = WHITE, T = 0.35, R = 0.5, Rot = 18, Name = "Shine" })
+		return a
+	end
+	-- horns behind the shell
+	for _, sx in ipairs({ -1, 1 }) do
+		box(a, 50 + sx * 21, 13, 12, 20, z, { Top = hex("fff4d6"), Bottom = hex("d9c08a"), R = 0.35, Rot = sx * 28, Stroke = ink * 0.9, Name = "Horn" })
+		box(a, 50 + sx * 25, 3, 8, 14, z, { Top = hex("ffc25a"), Bottom = hex("ff8420"), R = 0.4, Rot = sx * 8, Stroke = ink * 0.9, Name = "HornTip" })
+	end
+	blob(a, size, shell, z + 1, { Top = hex("2fae55"), Bottom = hex("0f5a2c"), Ink = ink })
+	-- scales
+	for row = 0, 6 do
+		local y = 18 + row * 11.5
+		local n = math.max(1, math.floor((eggHalf(y) * 2 - 6) / 13.5))
+		for i = 0, n - 1 do
+			local x = 50 + (i - (n - 1) / 2) * 13.5
+			local orange = (i * 3 + row * 2) % 7 == 0
+			local light = (i + row) % 2 == 0
+			box(a, x, y, 11.5, 11.5, z + 3, { Top = if orange then hex("ffc25a") elseif light then hex("b4f56a") else hex("4fd873"),
+				Bottom = if orange then hex("f0701a") elseif light then hex("5cb832") else hex("1c8f45"), R = 0.16, Rot = 45, Stroke = thin, Name = "Scale" })
 		end
 	end
-	box(a, 33, 30, 9, 20, z + 4, { Color = WHITE, T = 0.35, R = 0.5, Rot = 22, Name = "Shine" })
-	box(a, 30, 45, 4, 6, z + 4, { Color = WHITE, T = 0.45, R = 0.5, Name = "Shine2" })
+	-- glowing crack + eyes
+	local glow = hex("caff7a")
+	for _, c in ipairs({ { 24, 52, 15, 35 }, { 33, 53, 13, -40 }, { 68, 52, 13, 40 }, { 77, 51, 14, -38 }, { 53, 36, 14, 65 }, { 50, 27, 11, 125 }, { 47, 66, 13, 70 }, { 51, 77, 12, 120 } }) do
+		box(a, c[1], c[2], c[3], 4.5, z + 5, { Color = glow, R = 0.4, Rot = c[4], Stroke = thin * 1.3, StrokeColor = hex("2f9a2a"), Name = "Crack" })
+	end
+	box(a, 50, 51, 34, 18, z + 6, { Color = hex("0b1a10"), R = 0.4, Stroke = thin * 1.6, StrokeColor = hex("6dff4a"), Name = "Hole" })
+	for _, sx in ipairs({ -1, 1 }) do
+		box(a, 50 + sx * 7.5, 51, 9, 11, z + 7, { Color = hex("f7ff5e"), R = 0.4, Name = "Eye" })
+		box(a, 50 + sx * 6.8, 51, 3, 8.5, z + 8, { Color = hex("101010"), R = 0.5, Name = "Pupil" })
+	end
+	-- claws of the nest
+	for _, sx in ipairs({ -1, 0, 1 }) do
+		box(a, 50 + sx * 27, 90 + (if sx == 0 then 5 else 0), 9, 18, z + 9, { Top = hex("fff4d6"), Bottom = hex("3a3845"), R = 0.5, Rot = -sx * 24, Stroke = thin * 1.8, Name = "Claw" })
+	end
+	box(a, 33, 25, 5, 12, z + 6, { Color = WHITE, T = 0.45, R = 0.5, Rot = 28, Name = "Shine" })
 	return a
 end
 

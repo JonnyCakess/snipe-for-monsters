@@ -594,6 +594,25 @@ local function nextCapOf(d)
 	return nil
 end
 
+-- v14: placed eggs. d.eggs counts every unopened egg; d.eggsPlaced only says which of them stand in the pen.
+local EGG_SPOTS = #(Config.EggSpots or {})
+local function eggAt(d, slot: number): (string?, number?)
+	for i, e in ipairs(d.eggsPlaced) do
+		if e.slot == slot then
+			return e.k, i
+		end
+	end
+	return nil, nil
+end
+
+local function eggSlots(d): { any }
+	local t = table.create(EGG_SPOTS, false)
+	for _, e in ipairs(d.eggsPlaced) do
+		t[e.slot] = e.k
+	end
+	return t
+end
+
 ----------------------------------------------------------------------------
 -- State snapshot
 ----------------------------------------------------------------------------
@@ -683,7 +702,8 @@ local function snapshot(st)
 		productAmounts = productAmounts(d),
 		objective = objectiveOf(d),
 		tutorial = d.tutorial,
-		eggs = { Scaled = d.eggs.Scaled or 0, Rainbow = d.eggs.Rainbow or 0 },
+		eggs = { Scaled = d.eggs.Scaled or 0, Rainbow = d.eggs.Rainbow or 0 }, -- owned, placed ones included
+		eggSlots = eggSlots(d), -- [1..3] = kind | false
 		bestOdds = d.bestOdds,
 		bestCatch = d.bestCatch,
 		guns = table.create(math.max(d.bestGun or d.gun, d.gun), true), -- guns[i] == true -> owned (1..bestGun)
@@ -732,6 +752,11 @@ local function setCapSign(st)
 			warn("[SFM] PlotService.SetCap error: " .. tostring(err))
 		end
 	end
+end
+
+-- how: what just happened to an egg in `slot` ("place" | "hatch"), so clients can play it
+local function renderEggs(st, slot: number?, how: string?)
+	plotCall("RenderEggs", st.plot, eggSlots(st.data), slot, how)
 end
 
 -- billboard income + sign affordability (PlotService APIs added by WORLD-PLOT; quiet if missing)
@@ -1052,7 +1077,8 @@ local function onJoin(player: Player)
 		task.delay(0.3, ensureBlaster, st)
 	end))
 
-	-- plot visuals
+	-- plot visuals (eggs first: pets start clear of them)
+	renderEggs(st)
 	renderPen(st)
 	plotCall("SetDummy", plot, data.dum)
 	setCapSign(st)
@@ -1630,7 +1656,7 @@ function Actions.QuestClaim(st, n)
 	end
 end
 
--- open one stored egg (bought with Robux): kind "Scaled" | "Rainbow"; returns a roll like the quest egg
+-- hatch one bought egg: kind "Scaled" | "Rainbow"; returns a roll like the quest egg
 local function hatchEgg(st, kind: string)
 	local d = st.data
 	local egg = EGGS[kind]
@@ -1685,27 +1711,75 @@ local function hatchEgg(st, kind: string)
 	return res
 end
 
-function Actions.OpenEgg(st, kind)
+-- put one owned egg into the first free spot of the pen
+function Actions.PlaceEgg(st, kind)
 	local d = st.data
-	if type(kind) ~= "string" or not EGGS[kind] then
-		-- no kind given: open any stored egg
-		kind = nil
-		for k, n in pairs(d.eggs) do
-			if n > 0 and EGGS[k] then
-				kind = k
-				break
-			end
+	if type(kind) ~= "string" or not EGGS[kind] then return false, "Invalid egg." end
+	local name = EGGS[kind].name or kind
+	local placed = 0
+	for _, e in ipairs(d.eggsPlaced) do
+		if e.k == kind then placed += 1 end
+	end
+	local owned = d.eggs[kind] or 0
+	if owned <= 0 then return false, "You have no " .. name .. "s!" end
+	if owned <= placed then return false, "Your " .. name .. "s are already in your pen!" end
+	for slot = 1, EGG_SPOTS do
+		if not eggAt(d, slot) then
+			table.insert(d.eggsPlaced, { k = kind, slot = slot })
+			renderEggs(st, slot, "place")
+			return true, name .. " placed! Walk up to it to open."
 		end
-		if not kind then return false, "You have no eggs to open!" end
 	end
-	if (d.eggs[kind] or 0) <= 0 then return false, "You have no " .. (EGGS[kind].name or kind) .. "s!" end
+	return false, "Open an egg first!"
+end
+
+function Actions.PickUpEgg(st, slot)
+	local d = st.data
+	if not isInt(slot, 1, EGG_SPOTS) then return false, "Invalid spot." end
+	local kind, i = eggAt(d, slot)
+	if not kind or not i then return false, "There is no egg there." end
+	table.remove(d.eggsPlaced, i)
+	renderEggs(st)
+	return true, "Picked up the " .. (EGGS[kind].name or kind) .. "!"
+end
+
+-- open the egg standing in one of the player's own spots. arg = { plot = plotIndex, slot = 1..3 } from the prompt.
+-- Nothing here yields between taking the egg and storing the monster, so a save never sees one without the other.
+local EGG_GAP = 1.5 -- s between two openings (the client is still playing the last one)
+function Actions.OpenEgg(st, arg)
+	local d = st.data
+	if type(arg) ~= "table" then return false, "Place the egg in your pen first!" end
+	if arg.plot ~= st.plot then return false, "That's not your egg!" end
+	if not isInt(arg.slot, 1, EGG_SPOTS) then return false, "Invalid spot." end
+	local kind, i = eggAt(d, arg.slot)
+	if not kind or not i or (d.eggs[kind] or 0) <= 0 then return false, "There is no egg there." end
+	if os.clock() - (st.lastEgg or -math.huge) < EGG_GAP then return false, "Wait for your egg to hatch!" end
+	if not firstEmptySlot(d) and #d.bag >= Config.BagMax then
+		return false, "Your pen and backpack are full! Sell a monster first."
+	end
+	st.lastEgg = os.clock()
+	local entry = table.remove(d.eggsPlaced, i)
 	d.eggs[kind] -= 1
-	local res = hatchEgg(st, kind)
-	if not res then
+	local nid = d.nid
+	local ok, res = pcall(hatchEgg, st, kind)
+	if not ok or not res then
+		-- undo: a monster that was already stored goes, the egg comes back to its spot
+		warn("[SFM] egg hatch failed: " .. tostring(res))
+		for s = 1, d.cap do
+			if d.pen[s] and d.pen[s].id >= nid then d.pen[s] = false end
+		end
+		for b = #d.bag, 1, -1 do
+			if d.bag[b].id >= nid then table.remove(d.bag, b) end
+		end
 		d.eggs[kind] += 1
-		return false, "Couldn't open that egg."
+		table.insert(d.eggsPlaced, entry)
+		renderPen(st)
+		return false, "Couldn't open that egg. It is still yours!"
 	end
-	return true, (EGGS[kind].name or kind) .. "!", res
+	res.eggSlot = arg.slot
+	res.eggPlot = st.plot
+	renderEggs(st, arg.slot, "hatch")
+	return true, nil, res
 end
 
 function Actions.Seen(st)
@@ -1767,7 +1841,8 @@ local function grantProduct(st, prod): string
 		local n = math.max(1, math.floor(prod.amount or 1))
 		d.eggs[kind] = (d.eggs[kind] or 0) + n
 		local ename = (EGGS[kind] and EGGS[kind].name) or "Egg"
-		return "+" .. n .. " " .. string.upper(ename) .. (if n == 1 then "" else "S") .. "!"
+		return if n == 1 then ename .. " added! Place it in your pen to open."
+			else n .. " " .. ename .. "s added! Place them in your pen to open."
 	end
 	error("unknown product section " .. tostring(sec))
 end
@@ -1816,7 +1891,7 @@ local function processReceipt(info)
 	addReceipt(d, pid)
 	markDirty(st)
 	syncPlot(st)
-	notify(player, "THANK YOU! " .. tostring(msg), GOLD)
+	notify(player, (if prod.section == "Egg" then "" else "THANK YOU! ") .. tostring(msg), GOLD)
 	-- persist before confirming; if the save fails Roblox retries and the stored PurchaseId prevents a double grant
 	if not DataService.Save(player) then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
@@ -2235,7 +2310,8 @@ function Admin.GiveEggs(player: Player, kind: string, n: number): (boolean, stri
 	local added = d.eggs[kind] - have
 	adminTouched(st)
 	local ename = string.upper(EGGS[kind].name or kind)
-	notify(player, "ADMIN GIFT: +" .. added .. " " .. ename .. (if added == 1 then "" else "S") .. "!", GOLD)
+	notify(player, "ADMIN GIFT: +" .. added .. " " .. ename .. (if added == 1 then "" else "S") .. "! Place "
+		.. (if added == 1 then "it" else "them") .. " in your pen to open.", GOLD)
 	return true, "+" .. added .. " " .. ename .. (if added == 1 then "" else "S")
 end
 
@@ -2317,6 +2393,7 @@ function Admin.ResetData(player: Player): (boolean, string)
 	st.unlocked = unlockedCount(d.range)
 	st.plotInc, st.plotMul, st.tutSign, st.affDummy, st.affCap = nil, nil, nil, nil, nil
 	ensureQuests(st)
+	renderEggs(st)
 	renderPen(st)
 	plotCall("SetDummy", st.plot, d.dum)
 	setCapSign(st)

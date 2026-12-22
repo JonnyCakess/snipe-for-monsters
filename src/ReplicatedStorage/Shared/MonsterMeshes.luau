@@ -29,13 +29,15 @@
 --
 -- MUTATIONS on meshes (textured MeshParts ignore MeshPart.Color, so):
 --   * part with a SurfaceAppearance (Meshy PBR import): SurfaceAppearance.Color tint (multiplies the ColorMap;
---     scriptable, free to render). Silver / Gold / Ruby / Frost.
+--     scriptable, free to render), so baked colour + normal map detail (LEGO studs) stays. All five mutations; for
+--     Rainbow the SurfaceAppearance itself is tagged "Rainbow".
 --   * part with only TextureID: a translucent "MutationSkin" overlay = clone of the MeshPart without texture,
---     1.5% bigger, mutation colour + Reflectance, Transparency ~0.45, no shadow / query, welded to Body.
+--     1.5% bigger, mutation colour + Reflectance, Transparency ~0.6 so the texture shows through, no shadow / query, welded to Body.
 --     (Costs one extra draw of the mesh; only pens / reveals / thumbnails show mutated monsters - wilds are
 --     always Normal. Highlights were rejected: max 31 on screen and a full pen would exceed it.)
 --   * untextured part: MeshPart.Color + Reflectance like the voxel palette.
---   * Rainbow: always the overlay, tagged "Rainbow" (WildRenderer's cycler colours it).
+--   * Rainbow without a SurfaceAppearance: the overlay, tagged "Rainbow" (WildRenderer's cycler colours it).
+--   * separate parts named like a face (Eye, Pupil, Mouth, Teeth, Tongue) are never recoloured.
 --   Sparkles / lights per mutation + rarity come from MonsterBuilder's shared tier FX.
 -- RARITY accents relative to the mesh bounds: floating gold crown (5+, gem; Eternal big + rainbow gems), Divine
 -- halo, rarity aura disc ("Aura", welded to Root; wilds / pens remove it), Ethereal translucency, tier particles.
@@ -489,6 +491,17 @@ local function isTextured(p: BasePart): (boolean, Instance?)
 	return ok and type(tex) == "string" and tex ~= "", nil
 end
 
+local FACE_NAMES = { "eye", "pupil", "mouth", "teeth", "tongue" }
+local function isFace(p: BasePart): boolean
+	local n = string.lower(p.Name)
+	for _, w in ipairs(FACE_NAMES) do
+		if string.find(n, w, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function applyMutation(model: Model, body: BasePart, skins: { BasePart }, mut: number, helpers)
 	if mut <= 1 then
 		return
@@ -496,9 +509,20 @@ local function applyMutation(model: Model, body: BasePart, skins: { BasePart }, 
 	local pal = helpers and helpers.mut and helpers.mut(mut) or nil
 	local mcol = if helpers and helpers.mutationColor then helpers.mutationColor(mut) else WHITE
 	for i, p in ipairs(skins) do
+		if isFace(p) then
+			continue
+		end
 		if mut == 5 then
 			local off = (i * 0.17) % 1
-			local o = overlay(model, body, p, Color3.fromHSV(off, 0.8, 1), 0.05, 0.4)
+			local _, skin = isTextured(p)
+			if skin and pcall(function()
+				(skin :: any).Color = Color3.fromHSV(off, 0.55, 1)
+			end) then
+				skin:SetAttribute("HueOffset", off)
+				CollectionService:AddTag(skin, "Rainbow")
+				continue
+			end
+			local o = overlay(model, body, p, Color3.fromHSV(off, 0.8, 1), 0.05, 0.55)
 			o:SetAttribute("HueOffset", off)
 			CollectionService:AddTag(o, "Rainbow")
 		else
@@ -516,10 +540,10 @@ local function applyMutation(model: Model, body: BasePart, skins: { BasePart }, 
 					(sa :: any).Color = c1:Lerp(WHITE, 0.2) -- tint multiplies the ColorMap: keep it light
 				end)
 				if not ok then
-					overlay(model, body, p, c1, reflect + 0.15, 0.45)
+					overlay(model, body, p, c1, reflect + 0.15, 0.6)
 				end
 			else
-				overlay(model, body, p, c1, reflect + 0.15, if mut == 6 then 0.35 else 0.45)
+				overlay(model, body, p, c1, reflect + 0.15, 0.6)
 			end
 		end
 	end

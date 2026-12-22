@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Snipe for Monsters :: generate the 18 hero monster meshes with the Meshy CLI (0.4.0).
+# Snipe for Monsters :: generate the 18 hero monster meshes (or another list) with the Meshy CLI (0.4.0).
 #
 #   tools/meshy_batch.sh --dry-run            plan + free cost estimates (meshy make --dry-run), spends nothing
 #   tools/meshy_batch.sh                      generate all heroes (asks once before spending credits)
 #   tools/meshy_batch.sh --only 8,16 --yes    just these species ids, no question
-#   options: --polycount N (override every hero's target), --texres 1k|2k|4k (default 2k), --out DIR
+#   tools/meshy_batch.sh --list tools/meshy_guns.tsv     another list: meshy_guns.tsv, meshy_dummies.tsv, meshy_eggs.tsv
+#                                                        (default meshy_heroes.tsv; works with every option)
+#   options: --polycount N (override every target), --texres 1k|2k|4k (default 2k), --out DIR
 #
-# Per hero (prompts: tools/meshy_heroes.tsv, docs: research/MESHY_HEROES.md):
+# A list may set its own shared style in header lines: "# label:", "# style:", "# negative:", "# avoid:".
+#
+# Per item (prompts: the .tsv lists, docs: research/MESHY_HEROES.md and MESHY_GEAR.md):
 #   text-to-3d preview -> project init -> wait -> refine (PBR, textures) -> wait -> remesh (triangles, target
 #   polycount, glb + fbx) -> wait -> download GLB + FBX + the preview thumbnail into ./meshy_output/<Name>.glb
 # Resumable: every task id is saved in meshy_output/state/<Name>.env, a re-run continues where it stopped
@@ -29,10 +33,11 @@ while [ $# -gt 0 ]; do
 		--dry-run) DRY=1 ;;
 		--yes|-y) YES=1 ;;
 		--only) ONLY="$2"; shift ;;
+		--list) TSV="${2:-}"; shift ;;
 		--polycount) POLY="$2"; shift ;;
 		--texres) TEXRES="$2"; shift ;;
 		--out) OUT="$2"; shift ;;
-		-h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,21p' "$0"; exit 0 ;;
 		*) echo "unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -42,6 +47,7 @@ done
 STYLE="cute chunky stylized Roblox pet creature, collectible pet game style, toy-like rounded proportions, big head, big glossy eyes, short stubby limbs, clean hand-painted solid colors, simple color blocking, full body, standing, facing front, symmetrical, no base, no background, low poly stylized game asset"
 NEGATIVE="realistic, photorealistic, scary, horror, gore, blood, thin spindly limbs, tiny noisy details, fur strands, text, logo, letters, watermark, base, pedestal, platform, ground plane, background scene, multiple characters, cropped, cut off, lying down, sitting, T-pose, weapons, rider, human"
 AVOID_SHORT="Avoid: realistic, scary, thin limbs, text, base, background."
+LABEL="hero"
 COMMON=(--output-schema v1 --format json --no-update-check)
 
 log() { printf '%s\n' "$*" >&2; }
@@ -75,20 +81,30 @@ run() {
 	LAST="$("${MESHY[@]}" "$@")"
 	local rc=$?
 	if [ $rc -eq 9 ]; then
-		log "Meshy says: not enough credits (exit 9). Stopping; finished heroes are kept. Top up at https://www.meshy.ai and re-run."
+		log "Meshy says: not enough credits (exit 9). Stopping; finished models are kept. Top up at https://www.meshy.ai and re-run."
 		exit 9
 	fi
 	return $rc
 }
 
-# ---------------------------------------------------------------- heroes
+# ---------------------------------------------------------------- items
+[ -f "$TSV" ] || [ ! -f "$HERE/$TSV" ] || TSV="$HERE/$TSV"
+[ -f "$TSV" ] || die "no such list: $TSV"
+header() { sed -n "s/^# $1: *//p" "$TSV" | tr -d '\r' | head -n 1; }
+v="$(header label)"; [ -z "$v" ] || LABEL="$v"
+v="$(header style)"; [ -z "$v" ] || STYLE="$v"
+v="$(header negative)"; [ -z "$v" ] || NEGATIVE="$v"
+v="$(header avoid)"; [ -z "$v" ] || AVOID_SHORT="$v"
+KIND="$LABEL"; COL4="type"; [ "$LABEL" != hero ] || { KIND="species"; COL4="gait"; }
+PLURAL="${LABEL}s"
+case "$LABEL" in hero) PLURAL="heroes" ;; dummy) PLURAL="dummies" ;; esac
 IDS=(); NAMES=(); GAITS=(); TRIS=(); PROMPTS=()
 while IFS=$'\t' read -r id name biome gait tris desc; do
 	case "$id" in ''|'#'*) continue ;; esac
 	if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
 	IDS+=("$id"); NAMES+=("$name"); GAITS+=("$gait"); TRIS+=("${POLY:-$tris}"); PROMPTS+=("$desc, $STYLE")
-done < "$TSV"
-[ ${#IDS[@]} -gt 0 ] || die "no heroes selected (check --only)"
+done < <(tr -d '\r' < "$TSV"; echo)
+[ ${#IDS[@]} -gt 0 ] || die "no $PLURAL selected (check --only)"
 
 HELP="$("${MESHY[@]}" text-to-3d create --help 2>&1 || true)"
 HAS_NEG=0
@@ -106,14 +122,14 @@ file_for() { printf '%s' "${NAMES[$1]// /_}"; }
 
 # ---------------------------------------------------------------- dry run
 if [ $DRY -eq 1 ]; then
-	log "PLAN (${#IDS[@]} heroes) -> $OUT/<Name>.glb (+ .fbx, preview png)"
-	log "  per hero: text-to-3d preview -> refine (--enable-pbr true --texture-resolution $TEXRES) -> remesh (--topology triangle --target-polycount N --target-formats glb,fbx) -> download"
+	log "PLAN (${#IDS[@]} $PLURAL) -> $OUT/<Name>.glb (+ .fbx, preview png)"
+	log "  per $LABEL: text-to-3d preview -> refine (--enable-pbr true --texture-resolution $TEXRES) -> remesh (--topology triangle --target-polycount N --target-formats glb,fbx) -> download"
 	[ $HAS_NEG -eq 1 ] && log "  negative prompt: --negative-prompt" || log "  negative prompt: CLI has no --negative-prompt flag here, appending: $AVOID_SHORT"
 	TOTAL=0
 	for i in "${!IDS[@]}"; do
 		p="$(prompt_for "$i")"
 		log ""
-		log "[$((i + 1))/${#IDS[@]}] species ${IDS[$i]} ${NAMES[$i]}  gait ${GAITS[$i]}  ${TRIS[$i]} tris  -> $OUT/$(file_for "$i").glb"
+		log "[$((i + 1))/${#IDS[@]}] $KIND ${IDS[$i]} ${NAMES[$i]}  $COL4 ${GAITS[$i]}  ${TRIS[$i]} tris  -> $OUT/$(file_for "$i").glb"
 		log "  prompt (${#p} chars): $p"
 		if run make "$p" --dry-run "${COMMON[@]}"; then
 			c="$(printf '%s' "$LAST" | jget result.estimated_credits)"
@@ -142,7 +158,7 @@ if run balance "${COMMON[@]}"; then
 	log "Meshy balance: $(printf '%s' "$LAST" | jget result)"
 fi
 if [ $YES -eq 0 ]; then
-	log "About to generate ${#IDS[@]} hero meshes (preview + refine + remesh each = paid). Estimate first with --dry-run."
+	log "About to generate ${#IDS[@]} $LABEL meshes (preview + refine + remesh each = paid). Estimate first with --dry-run."
 	read -r -p "Continue? [y/N] " ans
 	case "$ans" in y|Y|yes|YES) ;; *) log "cancelled"; exit 0 ;; esac
 fi
@@ -256,4 +272,4 @@ if [ ${#FAILED[@]} -gt 0 ]; then
 	log "Unfinished: ${FAILED[*]} - run the script again to continue them (finished stages are not paid again)."
 	exit 1
 fi
-log "All done. Look at $OUT/*.preview.png, then import the .glb files into Studio (README: 3D monster meshes)."
+log "All done. Look at $OUT/*.preview.png, then import the .glb files into Studio (README: 3D meshes)."

@@ -2171,6 +2171,9 @@ local function onPrompt(prompt: ProximityPrompt, plr: Player)
 				Effects.Sound("err")
 			end
 		end)
+	elseif action == "OpenEgg" then
+		-- v14: a bought egg standing in our own pen (own plot + not busy: checked above, the server checks again)
+		uiCall("OpenEgg", pIdx, prompt:GetAttribute("Slot"))
 	elseif action == "Pen" then
 		local slot = prompt:GetAttribute("Slot")
 		local snap = Store.Get()

@@ -113,7 +113,7 @@ function methods.GetDescendants(o)
   local function rec(n) for _, c in ipairs(n._children) do table.insert(t, c) rec(c) end end
   rec(o) return t
 end
-function methods.FindFirstChild(o, n) for _, c in ipairs(o._children) do if c._p.Name == n then return c end end return nil end
+function methods.FindFirstChild(o, n, rec) for _, c in ipairs(if rec then methods.GetDescendants(o) else o._children) do if c._p.Name == n then return c end end return nil end
 function methods.WaitForChild(o, n) return methods.FindFirstChild(o, n) end
 function methods.FindFirstChildOfClass(o, cn) for _, c in ipairs(o._children) do if c.ClassName == cn then return c end end return nil end
 function methods.SetAttribute(o, k, v) o._attr[k] = v end

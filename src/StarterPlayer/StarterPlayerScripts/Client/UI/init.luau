@@ -38,9 +38,8 @@ local rootScale: UIScale? = nil
 local full: Frame? = nil
 local toastHolder: Frame? = nil
 local rollLayer: Frame? = nil
-local eggBusy = false -- an OpenEgg action/roll is running
-local eggFailAt = -100 -- os.clock() of the last OpenEgg that did not play (auto-open backs off 10 s)
-local eggSeen = -1 -- total unopened eggs at the last snapshot (-1 = no snapshot yet)
+local eggBusy = false -- an OpenEgg request is waiting for the server
+local eggToken: any = nil
 local shownGun: { [number]: boolean } = {}
 local shownDum: { [number]: boolean } = {}
 
@@ -113,7 +112,7 @@ end
 -- success sound per Action name (failures play "err"); OpenEgg/QuestClaim rolls play their own reveal sounds
 local ACTION_SOUND: { [string]: string } = {
 	BuyGun = "buy", EquipGun = "equip", BuyDummy = "upgrade", BuyCap = "upgrade", BuyDummySign = "upgrade",
-	BuyCapSign = "upgrade", Place = "equip", PickUp = "close", Sell = "sell", SellAll = "sell", EquipBest = "equip",
+	BuyCapSign = "upgrade", Place = "equip", PickUp = "close", PickUpEgg = "close", Sell = "sell", SellAll = "sell", EquipBest = "equip",
 	Chest = "claim", Code = "claim", Train2x = "bubble_claim", QuestReroll = "tab", QuestClaim = "quest", DevGrant = "buy",
 }
 
@@ -269,16 +268,6 @@ local function onSnap(snap)
 	scan(C.Guns, ownedHi, shownGun, "gun")
 	scan(C.Dummies, tonumber(snap.dum) or 1, shownDum, "dummy")
 
-	-- bought-but-unopened eggs (Robux Scaled/Rainbow): open them one at a time and play the roll
-	if type(snap.eggs) == "table" then
-		local total = 0
-		for _, n in pairs(snap.eggs) do total += math.max(0, tonumber(n) or 0) end
-		if total > 0 and not eggBusy and (total > eggSeen or os.clock() - eggFailAt > 10) then
-			UI.OpenEggs()
-		end
-		eggSeen = total
-	end
-
 	if snap.seen == false and not helpShown then
 		helpShown = true
 		UI.OpenPanel("Help")
@@ -430,7 +419,6 @@ function UI.Init()
 	ctx.SetTopHidden = function(on, key) Hud.SetTopHidden(on, key) end
 	ctx.HudTop = function() return Hud.TopBottom() end
 	ctx.CaughtBanner = function(result, seconds) UI.CaughtBanner(result, seconds) end
-	ctx.OpenEggs = function(kind) UI.OpenEggs(kind) end
 
 	Hud.Init(ctx)
 	Popups.Init(ctx, popupLayer, announceLayer)
@@ -579,54 +567,22 @@ function UI.ShowUnlock(kind: string, index: number)
 	Popups.ShowUnlock(kind, index)
 end
 
--- open every pending egg (snapshot.eggs) via Action "OpenEgg"(kind) and play res.roll, one at a time.
--- Single in-flight guard shared by the HUD auto-open (onSnap) and the Shop's OPEN (n) buttons (ctx.OpenEggs).
--- prefer: kind to open first ("Scaled" | "Rainbow"), if any are stored.
-function UI.OpenEggs(prefer: string?)
-	if eggBusy then return end
+-- v14: open the egg standing in spot `slot` of our own pen (its "Open" prompt). One at a time, never while another
+-- roll plays; the server removes the egg and answers with the roll, which hatches at the egg's place in the pen.
+function UI.OpenEgg(plot: any, slot: any)
+	if not inited or eggBusy or rolling then return end
 	eggBusy = true
-	task.spawn(function()
-		local okLoop, errLoop = pcall(function()
-		local first = true
-		for _ = 1, 50 do
-			local snap = Store.Get()
-			local kind: string? = nil
-			if snap and type(snap.eggs) == "table" then
-				if first and type(prefer) == "string" and (tonumber(snap.eggs[prefer]) or 0) > 0 then
-					kind = prefer
-				else
-					for k, n in pairs(snap.eggs) do
-						if (tonumber(n) or 0) > 0 then kind = k break end
-					end
-				end
-			end
-			first = false
-			if not kind then break end
-			local done = false
-			local played = false
-			local answered = false
-			UI.Action("OpenEgg", kind, function(res)
-				answered = true
-				if type(res) == "table" and res.ok ~= false and type(res.roll) == "table" then
-					played = true
-					UI.ShowRoll(res.roll, function() done = true end)
-				else
-					done = true
-				end
-			end)
-			local t0 = os.clock()
-			-- UI.Action never calls back when the remote errors: give up after 15 s without an answer
-			while not done and os.clock() - t0 < 120 and (answered or os.clock() - t0 < 15) do task.wait(0.2) end
-			if not played then
-				eggFailAt = os.clock()
-				break
-			end
-			-- wait for the next snapshot to reflect the opened egg
-			task.wait(0.5)
+	local token = {}
+	eggToken = token
+	UI.Action("OpenEgg", { plot = plot, slot = slot }, function(res)
+		if type(res) == "table" and res.ok and type(res.roll) == "table" then
+			UI.ShowRoll(res.roll)
 		end
-		end)
-		if not okLoop then warn("[UI] OpenEggs error", errLoop) end
-		eggBusy = false -- always release the shared in-flight guard
+		if eggToken == token then eggBusy = false end
+	end)
+	-- the server never answered: don't lock the player out (a late answer still plays)
+	task.delay(12, function()
+		if eggToken == token then eggBusy = false end
 	end)
 end
 
@@ -637,7 +593,7 @@ end
 -- true while the roll/card overlay runs or a centred modal window is open. The right-docked My Animals side
 -- panel does NOT count (in SFA it stays open while walking around; zones/shooting/prompts keep working).
 function UI.IsBusy(): boolean
-	return rolling or Panels.IsModal()
+	return rolling or eggBusy or Panels.IsModal()
 end
 
 return UI

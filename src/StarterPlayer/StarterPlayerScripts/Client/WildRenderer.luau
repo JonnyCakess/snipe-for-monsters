@@ -1449,7 +1449,7 @@ local function updateWilds(dt: number)
 end
 
 local function addRainbow(inst: Instance)
-	if inst:IsA("BasePart") then
+	if inst:IsA("BasePart") or inst:IsA("SurfaceAppearance") then -- (mesh monsters: the tint of their texture)
 		local off = inst:GetAttribute("HueOffset")
 		rainbow[inst] = (type(off) == "number") and off or rng:NextNumber()
 	end
@@ -1462,7 +1462,8 @@ local function updateRainbow()
 	local t = os.clock()
 	for part, off in pairs(rainbow) do
 		if part:IsDescendantOf(workspace) then
-			part.Color = Color3.fromHSV((t * 0.25 + off) % 1, 0.85, 1)
+			-- a tint multiplies the texture: keep it lighter so the studs and the face stay readable
+			(part :: any).Color = Color3.fromHSV((t * 0.25 + off) % 1, if part:IsA("BasePart") then 0.85 else 0.55, 1)
 		end
 	end
 end

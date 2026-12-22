@@ -91,6 +91,7 @@ local egg = nil -- { model, base, rel, born }
 local standIn = nil -- { model, base, rel }
 local reveal = nil -- { model, base, rel }
 local show = nil -- EggShow scene (egg stage .. done)
+local nestCF: CFrame? = nil -- v14: the egg hatches on its nest in the pen (ground frame)
 local fromShot = true -- the catch came from a shot at a wild (vortex + stand-in) vs an egg reward (mother monster)
 local camBase: CFrame? = nil -- camera frame before the shake offset
 local aborted = false -- stopped by death / respawn / ReturnToPlot / error: ignore stages until the next "start"
@@ -183,6 +184,25 @@ local function petField(result, key: string, default: number): number
 	local pet = type(result) == "table" and result.pet or nil
 	local v = type(pet) == "table" and tonumber(pet[key]) or nil
 	return v or default
+end
+
+-- v14: a bought egg opened in the pen: result.eggPlot / eggSlot say where it stood. Returns its ground frame.
+local PenEggs = nil
+local function penEggs(): any
+	if PenEggs == nil then
+		local ok, mod = pcall(function()
+			return require(Client:WaitForChild("PenEggs", 5))
+		end)
+		PenEggs = if ok and type(mod) == "table" then mod else false
+	end
+	return PenEggs or nil
+end
+local function nestOf(result): CFrame?
+	if type(result) ~= "table" or type(result.eggSlot) ~= "number" or type(result.eggPlot) ~= "number" or not penEggs() then
+		return nil
+	end
+	local ok, cf = pcall(PenEggs.Spot, result.eggPlot, result.eggSlot)
+	return if ok and typeof(cf) == "CFrame" then cf else nil
 end
 
 -- place a model with its bounding-box bottom on `ground`, facing `dir`; returns (bottom frame, relative, size)
@@ -654,10 +674,38 @@ local function pickCenter(result): (Vector3, boolean)
 	return Vector3.zero, false
 end
 
+local function endNest()
+	nestCF = nil
+	if PenEggs then
+		pcall(PenEggs.SceneEnd)
+	end
+end
+
+-- camera side for the nest scene: from inside the pen (the stalls stand in front of it), turned away from the player's
+-- own character when it would stand in the picture
+local function nestFacing(cf: CFrame, plot: number): Vector3
+	local o = Config.PlotOrigin(plot)
+	local lx = o:PointToObjectSpace(cf.Position).X
+	local want = -math.sign(lx) * 0.25 -- a little toward the middle of the pen
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		local d = o:VectorToObjectSpace(hrp.Position - cf.Position)
+		local ang = math.atan2(d.X, d.Z)
+		local shot = want + math.rad(19) -- EggShow looks 14..24 degrees beside toCam
+		if math.abs(ang) < math.pi / 2 and math.abs(ang - want) < 0.75 then
+			want = if ang > shot then ang - 0.95 else ang + 0.35
+			want = math.clamp(want, -0.9, 0.9)
+		end
+	end
+	return o:VectorToWorldSpace(Vector3.new(math.sin(want), 0, math.cos(want)))
+end
+
 local function begin(result)
 	if active then
 		setRevealMood(nil)
 		clearAll()
+		endNest()
 	end
 	-- v12: end the bullet cam (if any) BEFORE touching the camera; its last pose when the shot caught something
 	local handCF, handFov = nil, nil
@@ -680,7 +728,12 @@ local function begin(result)
 	if not saved then
 		saveCamera()
 	end
-	center, fromShot = pickCenter(result)
+	nestCF = nestOf(result)
+	if nestCF then
+		center, fromShot = nestCF.Position, false
+	else
+		center, fromShot = pickCenter(result)
+	end
 	local z = petField(result, "z", 1)
 	sizeScale = (Config.Sizes[z] and Config.Sizes[z].scale) or 1
 
@@ -772,6 +825,16 @@ local function begin(result)
 		end
 		Effects.Sound("vortex_hit")
 		Effects.Loop("vortex", 1, 1, 3) -- swirling wind while the vortex spins (faded out in clearVortex)
+	elseif nestCF then
+		-- v14: the camera glides from where it is to the egg on its nest
+		faceDir = nestFacing(nestCF, result.eggPlot)
+		fovGoal = 55
+		camSpeed = 5
+		if cam then
+			cam.CameraType = Enum.CameraType.Scriptable
+			camBase = cam.CFrame
+		end
+		pcall(PenEggs.SceneStart, result.eggPlot, result.eggSlot, result.eggKind)
 	else
 		-- egg reward (quest / Robux egg): no vortex and no spoiler stand-in; a "mother" monster brings the egg.
 		-- The scene faces the current view.
@@ -878,6 +941,16 @@ local function stageEgg(result)
 	local mut = petField(result, "m", 1)
 	local sp = Config.Species[s]
 	local ok, res = pcall(function()
+		if nestCF then
+			-- the very egg that stood in the pen: same model, same size, same place
+			local em = require(Shared:WaitForChild("EggModels"))
+			local look = CFrame.lookAt(center, center + faceDir):VectorToObjectSpace(nestCF.LookVector)
+			return EggShow.new({
+				folder = getFolder(), now = os.clock(), center = center, toCam = faceDir, scale = 1, rarity = (sp and sp.rarity) or 1,
+				config = Config, egg = em.Build(result.eggKind), mode = "nest", nestH = em.NEST_H, yaw0 = math.atan2(-look.X, -look.Z),
+				sound = Effects.Sound, flash = Effects.Flash, burst = Effects.Burst,
+			})
+		end
 		local eggModel = buildEgg(s, mut)
 		sanitize(eggModel)
 		scaleModel(eggModel, sizeScale)
@@ -1021,6 +1094,7 @@ function Cinematic.Stop()
 	end)
 	setRevealMood(nil)
 	clearAll()
+	endNest()
 	setDark(false)
 	pcall(ModeController.SetCinematic, false)
 	pcall(restoreCamera)

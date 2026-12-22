@@ -1,0 +1,29 @@
+# id	name	colour	type	target_tris	prompt
+# used by tools/meshy_batch.sh --list tools/meshy_dummies.tsv; prompt sent = prompt + ", " + style (docs: research/MESHY_GEAR.md)
+# label: dummy
+# style: friendly training target dummy, big head with two stitched X eyes and a small smile, short legs, arms slightly out, standing on a small round base, collectible pet game style, toy-like rounded chunky proportions, clean hand-painted solid colors, simple color blocking, full body, facing front, symmetrical, no background, low poly stylized game asset
+# negative: realistic, photorealistic, scary, horror, gore, blood, human skin, weapons, thin spindly limbs, tiny noisy details, text, logo, letters, numbers, watermark, large scenery, ground plane, background scene, multiple characters, cropped, cut off, lying down, sitting, square pedestal
+# avoid: Avoid: realistic, scary, weapons, thin limbs, text, background.
+1	Wood Dummy	#9b6a3c	wood	4000	a cute training dummy made of warm brown (#9b6a3c) wooden planks and logs with simple wood rings, a rope belt, a small sprouting leaf on its head
+2	Straw Dummy	#e8c46a	straw	4500	a cute training dummy stuffed with golden straw (#e8c46a), a wide straw hat with a red band, straw tufts at the hands, a stitched patch on the chest
+3	Stone Dummy	#9aa3ad	stone	4000	a cute training dummy built from smooth grey (#9aa3ad) boulders, small moss patches on the shoulders, a round pebble belt
+4	Cactus Dummy	#4fae4a	cactus	4500	a cute training dummy, a green (#4fae4a) cactus with chunky rounded spines, curved cactus arms, a pink flower on its head
+5	Knight Dummy	#b8c2cc	knight	5500	a cute training dummy in shiny silver (#b8c2cc) knight armor, an open helmet with a red plume, a small round shield with a gold rim on one arm
+6	Pirate Dummy	#7a4a2a	pirate	5500	a cute training dummy dressed as a pirate, brown (#7a4a2a) body, a black pirate hat with a plain gold trim, a red sash, a rounded hook hand
+7	Gold Dummy	#ffc93a	gold	4500	a cute training dummy made of polished gold (#ffc93a), a chunky gold crown with one red gem, a gold belt
+8	Candy Dummy	#ff8fc8	candy	5000	a cute training dummy made of pink (#ff8fc8) candy, red and white striped legs, a big swirl lollipop on its head, sprinkles on the shoulders
+9	Ice Dummy	#bfe9ff	ice	4500	a cute training dummy carved from pale blue (#bfe9ff) ice, chunky ice crystals on the shoulders, white snow on the head, icicle fingers
+10	Coral Dummy	#ff7a8a	coral	5000	a cute training dummy made of coral pink (#ff7a8a) reef, branching rounded corals on its head, a starfish on the chest, small shells on the base
+11	Zappy Dummy	#ffe600	electric	4500	a cute training dummy with a bright yellow (#ffe600) body, two lightning bolt antennas on its head, a big bolt shape on the chest, coil rings on the arms
+12	Tiki Dummy	#b5733a	tiki	5000	a cute training dummy, a brown (#b5733a) wooden tiki totem with a carved mask face, glowing orange X eyes, a crown of green leaves, a grass skirt
+13	Obsidian Dummy	#2a2233	obsidian	4500	a cute training dummy made of dark purple-black (#2a2233) volcanic glass with big flat facets, glowing violet cracks, crystal shoulder shards
+14	Pumpkin Dummy	#ff8c1a	pumpkin	4500	a cute training dummy with a big orange (#ff8c1a) carved pumpkin head, glowing yellow X eyes and a stitched smile, a green stem, a vine scarf, a straw body
+15	Fire Dummy	#ff4a1f	fire	5000	a cute training dummy made of red-orange (#ff4a1f) lava rock, a chunky flame on its head, small flames at the hands, glowing yellow cracks
+16	Samurai Dummy	#e8e8e8	samurai	6000	a cute training dummy in white (#e8e8e8) samurai armor with red shoulder plates, a black helmet with a gold crescent crest, a red cloth belt
+17	Robot Dummy	#8a9bb0	robot	5500	a cute training dummy, a steel blue-grey (#8a9bb0) boxy robot, a cyan visor with glowing X eyes, a red bulb antenna, round bolts at the ears
+18	Crystal Dummy	#7fe0ff	crystal	5000	a cute training dummy made of light cyan (#7fe0ff) crystal with big facets, a cluster of crystals on its head, crystal shoulder spikes
+19	Toxic Dummy	#6bff3a	toxic	5000	a cute training dummy, a bright green (#6bff3a) slime-covered figure, thick goo dripping from the head and arms, a round hazard barrel as body
+20	Space Dummy	#2b3a7a	space	5500	a cute training dummy in a navy blue (#2b3a7a) astronaut suit with white trim, a round clear bubble helmet, a small jetpack, one green antenna
+21	Dragon Dummy	#c4223a	dragon	6000	a cute training dummy dressed as a dragon, crimson red (#c4223a) scaly body, two cream horns, small wings on the back, a pale yellow belly
+22	Galaxy Dummy	#7a3cff	galaxy	6000	a cute training dummy with a violet (#7a3cff) body full of stars and pink nebula swirls, one thick planet ring around the waist, a small yellow planet on its head
+23	Void Dummy	#1a0b2e	void	5500	a cute training dummy with a near-black purple (#1a0b2e) body, glowing magenta swirl on the chest, thick curling shadow wisps at the shoulders, glowing white X eyes

@@ -20,10 +20,10 @@
 -- (prompt Action "Quests", PlotIndex 0 = shared), ONE shared set of the 3 leaderboards (1.5x) on the first back-cliff
 -- tier at x = 0, and the terraced side ends of the plateau at x = +-RowHalf.
 -- Decor.BuildWorld / Decor.BuildValley (VALLEY agent) build everything else (trench floor, lane, surroundings).
--- API: Init, Assign, Release, RenderPen, SetDummy, SetChestReady, SetRange (no-op), SetCap, SpawnCFrame,
+-- API: Init, Assign, Release, RenderPen, RenderEggs(plotIndex, slots, changed?, how?), SetDummy, SetChestReady, SetRange (no-op), SetCap, SpawnCFrame,
 --      SetSignAfford(plotIndex, dummyAffordable, capAffordable), SetLeaderboards(rows),
 --      SetPlotIncome(plotIndex, perSec, mult), SetTutorialSign(plotIndex, on).
--- Prompt Actions: Guns, Sell, Chest, Pen, Train, BuyDummySign, BuyCapSign, Quests (PlotIndex 0).
+-- Prompt Actions: Guns, Sell, Chest, Pen, OpenEgg (Slot 1..3), Train, BuyDummySign, BuyCapSign, Quests (PlotIndex 0).
 -- Tutorial anchors (children of each plot model): ObjSnipe (above the centre of the shared shooting strip),
 -- ObjDummySign, ObjGunShop, ObjTrain, ObjPen.
 local Players = game:GetService("Players")
@@ -174,6 +174,8 @@ type Plot = {
 	spawn: SpawnLocation,
 	penFolder: Folder,
 	penSlots: { [number]: PenEntry },
+	eggFolder: Folder?,
+	eggs: { [number]: { kind: string, part: BasePart } }, -- v14: placed eggs per spot (see RenderEggs)
 	chest: any,
 	range: number,
 	owner: Player?,
@@ -554,6 +556,11 @@ local function buildPen(plot: Plot, par: Instance)
 	folder.Parent = plot.model
 	plot.penFolder = folder
 	plot.penSlots = {}
+
+	local eggs = Instance.new("Folder")
+	eggs.Name = "PenEggs"
+	eggs.Parent = plot.model
+	plot.eggFolder = eggs
 end
 
 ----------------------------------------------------------------------------
@@ -688,6 +695,7 @@ local function buildCore(i: number)
 		spawn = nil :: any,
 		penFolder = nil :: any,
 		penSlots = {},
+		eggs = {},
 		chest = nil,
 		range = 0,
 		owner = nil,
@@ -770,6 +778,22 @@ local function penBounds(rad: number): (number, number, number, number)
 		z2 = z1
 	end
 	return x1, x2, z1, z2
+end
+
+-- v14: pets keep clear of the eggs standing in the pen. Returns the egg spot whose keep-out circle holds (x, z).
+local EGG_SPOTS: { Vector3 } = Config.EggSpots or {}
+local EGG_CLEAR = 3.2 -- nest radius + a little air
+local function eggNear(plot: Plot, rad: number, x: number, z: number): (Vector3?, number)
+	for slot in pairs(plot.eggs) do
+		local s = EGG_SPOTS[slot]
+		local r = rad + EGG_CLEAR
+		local dx, dz = x - s.X, z - s.Z
+		local d2 = dx * dx + dz * dz
+		if d2 < r * r then
+			return s, d2
+		end
+	end
+	return nil, 0
 end
 
 local SIZE_COLORS = { "ffffff", "5cff3a", "3fa9ff", "b35cff", "ffc21a", "ff3b3b", "ff5fd0", "ff8a1f" }
@@ -891,6 +915,17 @@ local function spawnPenMonster(plot: Plot, i: number, pet: any): PenEntry?
 	-- start inside the pen bounds for this size (big pets never start inside the fence)
 	local bx1, bx2, bz1, bz2 = penBounds(rad)
 	local px, pz = math.clamp(pos.X, bx1, bx2), math.clamp(pos.Z, bz1, bz2)
+	if eggNear(plot, rad, px, pz) then
+		-- its start spot is taken by an egg: first free place further back in the pen
+		for k = 1, 24 do
+			local x = bx1 + (bx2 - bx1) * ((k * 0.382) % 1)
+			local z = bz1 + (bz2 - bz1) * math.min(1, 0.35 + k / 30)
+			if not eggNear(plot, rad, x, z) then
+				px, pz = x, z
+				break
+			end
+		end
+	end
 	local base = plot.origin * CN(px, BY, pz) * ANG(0, yaw0, 0)
 	model:PivotTo(base)
 	for _, d in ipairs(model:GetDescendants()) do
@@ -1013,6 +1048,59 @@ function PlotService.RenderPen(plotIndex: number, pen: { any }?, cap: number?)
 	end
 end
 
+-- v14 PLACED EGGS. slots[1..#Config.EggSpots] = kind | false. The server only keeps one invisible part per egg (prompt
+-- "Open" + attributes, tag "SFMPenEgg"); every client builds and animates the egg itself (Client/PenEggs).
+-- changed / how: the spot that just got an egg ("place": clients play the drop-in) or was opened ("hatch": the part
+-- lives on for a moment with Gone = "hatch" so clients can play the burst / the owner's scene can take over).
+function PlotService.RenderEggs(plotIndex: number, slots: { any }?, changed: number?, how: string?)
+	local plot = plots[plotIndex]
+	if not plot or not plot.eggFolder then
+		return
+	end
+	for slot, spot in ipairs(EGG_SPOTS) do
+		local kind = slots and slots[slot]
+		kind = if type(kind) == "string" and Config.Eggs[kind] then kind else nil
+		local cur = plot.eggs[slot]
+		if cur and cur.kind ~= kind then
+			plot.eggs[slot] = nil
+			if how == "hatch" and changed == slot then
+				local part = cur.part
+				local pr = part:FindFirstChildOfClass("ProximityPrompt")
+				if pr then
+					pr:Destroy()
+				end
+				part:SetAttribute("Gone", "hatch")
+				task.delay(3, function()
+					part:Destroy()
+				end)
+			else
+				cur.part:Destroy()
+			end
+			cur = nil
+		end
+		if kind and not cur then
+			local pr, part = Build.prompt(nil :: any, at(plot.origin, spot.X, BY + 3, spot.Z), "OpenEgg", plot.index, "Open",
+				Config.Eggs[kind].name, slot, 9)
+			pr.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
+			part.Name = "Egg" .. slot
+			part:SetAttribute("EggKind", kind)
+			part:SetAttribute("Slot", slot)
+			part:SetAttribute("PlotIndex", plot.index)
+			part:SetAttribute("Fresh", how == "place" and changed == slot)
+			ambTag(part, "SFMPenEgg")
+			part.Parent = plot.eggFolder
+			plot.eggs[slot] = { kind = kind, part = part }
+			-- pets standing there walk off at once
+			for _, e in pairs(plot.penSlots) do
+				if eggNear(plot, e.rad, e.x, e.z) then
+					e.walking = false
+					e.waitUntil = 0
+				end
+			end
+		end
+	end
+end
+
 -- v9 PEN WANDER: ONE Heartbeat loop for all pens, fixed ~15 Hz steps, no table / closure allocations per step.
 -- Each pet: idle 1..4 s (soft breathing bob) -> pick a random free spot inside its pen (inset by its size) -> turn
 -- smoothly toward it (in place while it faces away) -> walk there at 4..6 studs/s (smaller = faster) with a walk
@@ -1039,6 +1127,9 @@ end
 
 -- is (x, z) far enough from every other pet (and from where a walking pet is heading)?
 local function spotFree(plot: Plot, e: PenEntry, x: number, z: number): boolean
+	if eggNear(plot, e.rad, x, z) then
+		return false
+	end
 	for _, o in pairs(plot.penSlots) do
 		if o ~= e then
 			local md = minDist(e, o)
@@ -1059,6 +1150,10 @@ end
 
 -- would stepping to (x, z) bring e closer than minDist to another pet (and closer than it already is)?
 local function stepBlocked(plot: Plot, e: PenEntry, x: number, z: number): boolean
+	local s, d2 = eggNear(plot, e.rad, x, z)
+	if s and d2 < (e.x - s.X) ^ 2 + (e.z - s.Z) ^ 2 then
+		return true
+	end
 	for _, o in pairs(plot.penSlots) do
 		if o ~= e then
 			local md = minDist(e, o)
@@ -1431,6 +1526,10 @@ end
 function PlotService.Release(player: Player)
 	for i, plot in ipairs(plots) do
 		if plot.owner == player then
+			PlotService.RenderEggs(i, {})
+			if plot.eggFolder then
+				plot.eggFolder:ClearAllChildren() -- also eggs that are just hatching
+			end
 			plot.owner = nil
 			plot.model:SetAttribute("OwnerUserId", nil)
 			pcall(showOwner, plot, nil)

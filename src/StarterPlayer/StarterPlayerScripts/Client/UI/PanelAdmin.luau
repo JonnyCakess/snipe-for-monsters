@@ -854,7 +854,7 @@ local function buildGive(body: Frame, cw: number)
 		local b, holder = card(scroll, 200, nextO())
 		local x0 = 14
 		local w = iw - 28
-		label(b, "EGGS HATCH AUTOMATICALLY FOR THE PLAYER", x0, 10, w, 22, { Max = 18, Stroke = 3 })
+		label(b, "EGGS GO TO THE INVENTORY: PLACE THEM IN THE PEN TO OPEN", x0, 10, w, 22, { Max = 18, Stroke = 3 })
 		local kinds = { "Scaled", "Rainbow" }
 		local tw = math.floor((w - 8) / 2)
 		for i, k in ipairs(kinds) do

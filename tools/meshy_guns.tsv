@@ -1,0 +1,27 @@
+# id	name	colour	type	target_tris	prompt
+# used by tools/meshy_batch.sh --list tools/meshy_guns.tsv; prompt sent = prompt + ", " + style (docs: research/MESHY_GEAR.md)
+# label: gun
+# style: fantasy toy blaster, collectible pet game style, toy-like rounded chunky proportions, clean hand-painted solid colors, simple color blocking, bright and playful, clearly a toy, single object, full side view, barrel pointing left, no hands, no base, no background, low poly stylized game asset
+# negative: realistic firearm, military weapon, real gun, photorealistic, scary, gore, blood, hands, arms, person, character holding it, thin fragile parts, tiny noisy details, text, logo, letters, numbers, watermark, base, stand, ground plane, background scene, multiple objects, loose bullets, cropped, cut off
+# avoid: Avoid: realistic firearm, hands, text, thin parts, base, background.
+1	Pip Popper	#3aa0ff	pistol	3000	a tiny round bubble-popping hand blaster, sky blue (#3aa0ff) body with white trim, one big clear bubble dome on top full of little balls, a short wide cork-stopped barrel, a fat rounded grip
+2	Goo Slinger	#8fdc3a	pistol	3000	a stubby slime blaster, lime green (#8fdc3a) body, a fat see-through drum filled with bubbling goo, green slime dripping from the wide barrel, a brown wooden grip
+3	Boomblob	#ff8a3a	shotgun	3500	a double-barrel jelly blob blaster, orange (#ff8a3a) body with cream trim, two fat round barrels like trumpet bells, an orange jelly blob sitting on top, a chunky wooden stock and pump
+4	Hayloader	#d9a066	carbine	3500	a farm hay launcher blaster, straw tan (#d9a066) body wrapped in rope, a small hay bale loaded on top, a wide funnel barrel with straw sticking out, a red barn-wood stock
+5	Clawshot	#5bd85b	carbine	3500	a monster paw blaster, bright green (#5bd85b) furry-looking smooth body, the muzzle is a big round paw with three cream claws, darker green stripes, a chunky cream stock
+6	Thornscope	#3f8f3a	rifle	4000	a long plant blaster, leaf green (#3f8f3a) body made of thick curled vines, big rounded thorns along the barrel, a pink rose at the muzzle, a flower-shaped scope on top, a chunky stock
+7	Spinecracker	#c4e538	rifle	4000	a long cactus-spine blaster, yellow-green (#c4e538) body, a row of rounded cream spikes along the top, a barrel of stacked round vertebra rings, a big round scope, a chunky dark stock
+8	Tuskhorn	#f2e6c9	rifle	4000	a long tusk blaster, ivory cream (#f2e6c9) body with brown leather wraps, two thick curved tusks framing the muzzle, a horn-shaped barrel, a round brass scope, a chunky brown stock
+9	Tidal Bubbler	#5ee0ff	rifle	4000	a long ocean bubble blaster, aqua blue (#5ee0ff) body with white wave shapes, a glass water tank with bubbles, a seashell muzzle, a coral scope on top, a fish-tail stock
+10	Frostbite Fang	#9fd8ff	rifle	4000	a long ice fang blaster, pale ice blue (#9fd8ff) body with white frosting snow on top, chunky ice crystals along the barrel, a muzzle like an open mouth with two big fangs, a round scope, a chunky stock
+11	Thunderpuff	#ffe14d	rifle	4000	a long storm cloud blaster, yellow (#ffe14d) body, a fluffy white cloud wrapped around the middle, a big lightning bolt on each side, a coil-ring barrel with a round spark ball tip, a round scope
+12	Toxic Stinger	#39ff6a	rifle	4500	a long wasp blaster, toxic green (#39ff6a) and black striped body, a thick rounded stinger at the muzzle, a glowing green venom tank, two short stubby wings at the back, a round bug-eye scope
+13	Hexwisp	#a64dff	rifle	4500	a long witch magic blaster, violet (#a64dff) body with gold trim, a purple ghost flame curling around the barrel, a small witch hat on the round crystal scope, a glowing orb muzzle, a curled stock
+14	Turbo Zapper	#00f0ff	rifle	4500	a long electric racer blaster, cyan (#00f0ff) and white body like a toy race car, three thick glowing coil rings around the barrel, two exhaust pipes, a lightning fin, a round scope
+15	Magma Muncher	#ff5a1f	rifle	4500	a long lava monster blaster, orange-red (#ff5a1f) and dark rock body with glowing lava cracks, the muzzle is a wide grinning monster mouth with rounded teeth, a small volcano on top, a round scope
+16	Solar Lance	#ffc21a	rifle	4500	a long sun lance blaster, golden yellow (#ffc21a) and white body, a big sun disc with chunky rays around the barrel, a thick glowing cone-shaped lance tip, an orange gem scope, a chunky stock
+17	Blazewing	#ff3d2e	rifle	5000	a long phoenix blaster, flame red (#ff3d2e) body with orange and yellow feather shapes, two chunky fire wings on the sides, a bird-beak muzzle, a tail-feather stock, a round gold scope
+18	Wyrmspitter	#d11f1f	rifle	5000	a long dragon blaster, crimson red (#d11f1f) scaly body, the muzzle is a cute dragon head with an open mouth and two small horns, rounded gold back spikes, folded wings, a curled tail stock, a round scope
+19	Void Gobbler	#5a2bd6	rifle	5000	a long black-hole blaster, deep purple (#5a2bd6) body with tiny stars, the muzzle is a round hungry mouth with a swirling dark vortex, two thick floating-look rings on the barrel, one big eye as scope
+20	Moonmaw	#c9a6ff	rifle	5000	a long moon blaster, pale lilac (#c9a6ff) body with moon craters, a big crescent moon forming a jaw around the muzzle, a glowing pearl between its tips, small stars on the stock, a round scope
+21	Saucer Snatcher	#6bff8f	rifle	5000	a long alien saucer blaster, mint green (#6bff8f) and silver body, a small flying saucer with a glass dome at the muzzle, a green tractor-beam cone tip, rainbow lights along the side, an antenna, a round scope

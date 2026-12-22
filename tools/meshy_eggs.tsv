@@ -1,0 +1,8 @@
+# id	name	colour	type	target_tris	prompt
+# used by tools/meshy_batch.sh --list tools/meshy_eggs.tsv; prompt sent = prompt + ", " + style (docs: research/MESHY_GEAR.md)
+# label: egg
+# style: closed whole egg, single object, standing upright, collectible pet game style, toy-like rounded chunky proportions, clean hand-painted solid colors, simple color blocking, facing front, symmetrical, glossy, no nest, no base, no background, low poly stylized game asset
+# negative: realistic, photorealistic, scary, gore, broken open egg, hatched, hole, creature, face, eyes, nest, straw, base, stand, pedestal, ground plane, background scene, multiple eggs, thin fragile parts, tiny noisy details, text, logo, letters, watermark, cropped, cut off
+# avoid: Avoid: open or broken egg, face, nest, base, text, background.
+1	MonsterEgg	#3fae4a	egg	5000	a chunky dragon-style monster egg, thick raised overlapping scales in leaf green (#3fae4a) and dark green with orange (#ff8a1f) scale tips, two small rounded cream horns on top, wide glowing neon green (#7cff3a) cracks between the scales
+2	RainbowEgg	#fff4fb	egg	5000	a magical rainbow egg, smooth pearly white (#fff4fb) shell with wide soft rainbow bands in pink (#ff7ad9), yellow, mint and blue, a chunky gold (#ffc93a) crown band around the upper part, small raised gold stars

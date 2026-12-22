@@ -11,6 +11,9 @@ mods = [  # (name, folder global, path)
     ('WildPath', 'SHARED', SH + 'WildPath.luau'),
     ('MonsterMeshes', 'SHARED', SH + 'MonsterMeshes.luau'),
     ('MonsterBuilder', 'SHARED', SH + 'MonsterBuilder.luau'),
+    ('GearMeshes', 'SHARED', SH + 'GearMeshes.luau'),
+    ('ModelKit', 'SHARED', SH + 'ModelKit.luau'),
+    ('EggModels', 'SHARED', SH + 'EggModels.luau'),
     ('Net', 'SHARED', D + '/stubs/Net.luau'),
     ('Effects', 'CLIENT', D + '/stubs/Effects.luau'),
     ('Store', 'CLIENT', D + '/stubs/Store.luau'),
@@ -23,5 +26,17 @@ rd = lambda p: open(p, encoding='utf-8').read()
 out = [rd(D + '/rt_base.luau'), rd(D + '/prelude.luau')]
 for name, folder, path in mods:
     out.append('DEFMOD(%r, %s, function(script)\n%s\nend)' % (name, folder, rd(path)))
+# the real callers of the gun / dummy models, cut out of their client scripts (used by test_gear.luau)
+def cut(path, a, b):
+    s = rd(path)
+    i = s.index(a)
+    return s[i:s.index(b, i)]
+MC = CL + 'ModeController.luau'
+out.append('function CALLERS(ModelKit, player, mode, gunIndex, gunColor, TweenService)\nlocal flashTween\n%s\n%s\n%s\n%s\n'
+           'return { muzzlePos = muzzlePos, flashDummy = flashDummy, buildDropGun = buildDropGun, gunTemplate = gunTemplate }\nend' % (
+    cut(MC, 'local function muzzlePos(', '\n----'),
+    cut(MC, 'local function flashDummy(', 'local function trainFire('),
+    cut(MC, 'local function buildDropGun(', 'local function cleanupDrop('),
+    cut(CL + 'UI/PanelShop.luau', 'local ReplicatedStorage', 'local function gunView(').replace('game:GetService("ReplicatedStorage")', 'RS')))
 out.append(rd(sys.argv[1]))
 open(sys.argv[2], 'w', encoding='utf-8').write('\n'.join(out))

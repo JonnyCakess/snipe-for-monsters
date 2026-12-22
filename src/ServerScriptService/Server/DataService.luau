@@ -4,7 +4,8 @@
 --             train2xEnd, train2xReadyAt, bestIncome, bestGun (highest blaster bought; gun = equipped, <= bestGun),
 --             quests = { {t=templateIndex, goal, progress, rerolled, p=param?} x3 }, questDay, questRewards = {bool x3},
 --             v3: luckyCharges, diceUp = {count per Config.Dice type}, receipts = {PurchaseId strings, capped},
---                 tutorial (1..#Config.Tutorial.steps+1 = done), eggs = {Scaled=n, Rainbow=n}, bestOdds, bestCatch,
+--                 tutorial (1..#Config.Tutorial.steps+1 = done), eggs = {Scaled=n, Rainbow=n} (all unopened eggs, placed or not),
+--                 eggsPlaced = {{k=kind, slot=1..3}, ...} (v14: the ones standing in the pen), bestOdds, bestCatch,
 --             v11: firstJoin (os.time of the first ever join; saves from before v11 get their lastOnline, else now) }
 -- (v11 player TAGS are NOT stored here: TagService keeps them in their own DataStore, so a data reset never touches them)
 -- schema 1 (v1 saves): 6 species per biome, 12 biomes, 7 guns, 10 dummies -> migrated on load (see migrateV1).
@@ -144,6 +145,7 @@ function DataService.Default()
 		receipts = {},
 		tutorial = 1,
 		eggs = { Scaled = 0, Rainbow = 0 },
+		eggsPlaced = {},
 		bestOdds = 0,
 		bestCatch = "",
 		firstJoin = os.time(), -- v11 (used by the automatic OG tag, Config.OGCutoff)
@@ -329,6 +331,21 @@ function DataService.Sanitize(raw: any)
 		end
 	end
 	d.eggs = eggs
+	-- v14: placement only says WHERE an owned egg stands: valid kind, one egg per spot, never more placed than owned
+	local placed, spotUsed, perKind = {}, {}, {}
+	if type(raw.eggsPlaced) == "table" then
+		for i = 1, 16 do
+			local e = arrayGet(raw.eggsPlaced, i)
+			local k = type(e) == "table" and e.k
+			local slot = type(e) == "table" and int(e.slot, 0, 0, 1e6) or 0
+			if type(k) == "string" and (eggs[k] or 0) > (perKind[k] or 0) and slot >= 1 and slot <= #Config.EggSpots and not spotUsed[slot] then
+				spotUsed[slot] = true
+				perKind[k] = (perKind[k] or 0) + 1
+				table.insert(placed, { k = k, slot = slot })
+			end
+		end
+	end
+	d.eggsPlaced = placed
 	d.bestOdds = num(raw.bestOdds, 0, 0, MAX_NUMBER)
 	d.bestCatch = if type(raw.bestCatch) == "string" then string.sub(raw.bestCatch, 1, 80) else ""
 	-- v11 first join: never in the future. Saves from before v11 have none: use their last visit (the player was

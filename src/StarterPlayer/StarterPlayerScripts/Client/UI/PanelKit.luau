@@ -566,46 +566,21 @@ function Kit.Gift(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?,
 	return a
 end
 
--- egg art. kind: "Scaled" (orange/green scaly), "Rainbow" (gold voxel), other = cream
-function Kit.Egg(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, z: number, kind: string?, order: number?): Frame
-	local a = art(parent, size, pos, anchor, z, "Egg", order)
-	local k = string.lower(kind or "")
-	local top, bottom = hex("fff3d6"), hex("e8c27a")
-	if k == "scaled" then
-		top, bottom = hex("ffb347"), hex("d8541a")
-	elseif k == "rainbow" then
-		top, bottom = hex("e8d9a0"), hex("b89a4a")
+-- v14 eggs: snap.eggs = all unopened eggs, snap.eggSlots = the ones standing in the pen (kind | false per spot)
+function Kit.EggsToPlace(snap: any, kind: string?): number
+	if type(snap) ~= "table" or type(snap.eggs) ~= "table" then return 0 end
+	local n = 0
+	for k, v in pairs(snap.eggs) do
+		if kind == nil or k == kind then n += math.max(0, tonumber(v) or 0) end
 	end
-	-- egg = tall rounded top + round bottom
-	bit(a, 18, 2, 64, 80, z, { Radius = UDim.new(0.5, 0), Stroke = 3, Top = top, Bottom = bottom })
-	bit(a, 12, 30, 76, 68, z, { Radius = UDim.new(0.5, 0), Stroke = 3, Top = top:Lerp(bottom, 0.4), Bottom = bottom })
-	-- cover the inner seam
-	bit(a, 20, 30, 60, 40, z + 1, { Radius = UDim.new(0.45, 0), Top = top:Lerp(bottom, 0.4), Bottom = top:Lerp(bottom, 0.75) })
-	if k == "scaled" then
-		-- green zigzag band of scales
-		for i = 0, 4 do
-			bit(a, 14 + i * 15, 50 + (i % 2) * 6, 14, 14, z + 2, { Radius = UDim.new(0.2, 0), Stroke = 1.5, Color = hex("2fae6a") }).Rotation = 45
+	if type(snap.eggSlots) == "table" then
+		for _, k in pairs(snap.eggSlots) do
+			if k and (kind == nil or k == kind) then n -= 1 end
 		end
-		for i = 0, 3 do
-			bit(a, 22 + i * 15, 70, 10, 10, z + 2, { Radius = UDim.new(0.2, 0), Color = hex("ffd23a") }).Rotation = 45
-		end
-		-- little head spikes
-		for i = 0, 2 do
-			bit(a, 34 + i * 12, -2 + (i % 2) * 4, 10, 12, z - 1, { Radius = UDim.new(0.2, 0), Stroke = 1.5, Color = hex("2fae6a") }).Rotation = 45
-		end
-	elseif k == "rainbow" then
-		for i = 0, 5 do
-			local x, y = 22 + (i % 3) * 20, 30 + (i // 3) * 26
-			bit(a, x, y, 12, 12, z + 2, { Radius = UDim.new(0.25, 0), Color = hex("fff6c9"), Transparency = 0.3 })
-		end
-	else
-		bit(a, 28, 44, 16, 12, z + 2, { Radius = UDim.new(1, 0), Color = hex("7ee36a") })
-		bit(a, 58, 62, 16, 12, z + 2, { Radius = UDim.new(1, 0), Color = hex("4fc3ff") })
 	end
-	-- shine
-	bit(a, 28, 12, 10, 22, z + 3, { Radius = UDim.new(1, 0), Color = Color3.new(1, 1, 1), Transparency = 0.45 }).Rotation = 18
-	return a
+	return math.max(0, n)
 end
+Kit.EggKinds = { "Scaled", "Rainbow" }
 
 local PIP_POS = {
 	[1] = { { 0.5, 0.5 } },

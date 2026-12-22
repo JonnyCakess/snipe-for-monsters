@@ -156,6 +156,10 @@ for _, s in ipairs({ 8, 16, 24, 32, 40 }) do
     for _, d in ipairs(model:GetDescendants()) do if d._p.Name == "MutationSkin" then overlays += 1 end end
     if m == 1 then
       check(overlays == 0, tag .. " no overlay for Normal")
+    elseif m == 5 and s == 16 then
+      local sa = body:FindFirstChildOfClass("SurfaceAppearance")
+      check(sa and TAGS[sa] == "Rainbow" and sa:GetAttribute("HueOffset") and math.min(sa.Color.R, sa.Color.G, sa.Color.B) < 0.6, tag .. " rainbow tints the SurfaceAppearance")
+      check(overlays == #skins - 1, tag .. " no overlay over the SurfaceAppearance part")
     elseif m == 5 then
       check(overlays == #skins, tag .. " rainbow overlay per mesh part")
       local o = find(model, "MutationSkin")
@@ -167,7 +171,8 @@ for _, s in ipairs({ 8, 16, 24, 32, 40 }) do
     elseif s == 24 then
       check(overlays == #skins, tag .. " TextureID parts get overlays")
       local o = find(model, "MutationSkin")
-      check(o and o.Transparency > 0.2 and o.CanQuery == false and o.CastShadow == false, tag .. " overlay flags")
+      for _, p in ipairs(skins) do check(p.TextureID == "rbxassetid://123" and p.Transparency < 0.5, tag .. " texture kept") end
+      check(o and o.Transparency >= 0.5 and o.CanQuery == false and o.CastShadow == false, tag .. " overlay flags")
     elseif m == 3 then
       check(body.Color.R == MUTC1.R and body.Color.G == MUTC1.G and body.Color.B == MUTC1.B, tag .. " untextured Gold recolour")
     end
@@ -187,6 +192,19 @@ for _, s in ipairs({ 8, 16, 24, 32, 40 }) do
     end
     model:Destroy()
   end
+end
+
+do -- separate eye parts keep their colour under every mutation
+  local a = fakeAsset(48, "Sultan Sandwyrm", 0, 1)
+  local eye = find(a, "Nose")
+  eye.Name, eye.Color = "LeftEye", Color3.new(0, 0, 0)
+  a.Parent = MESHFOLDER
+  for m = 1, 6 do
+    local e = find(MB.Build(48, m), "LeftEye")
+    check(e and e.Color.R == 0 and e.Color.G == 0 and e.Color.B == 0, "eye part keeps its colour, mutation " .. m)
+  end
+  a:Destroy()
+  MM.Clear()
 end
 
 -- fallback / switch

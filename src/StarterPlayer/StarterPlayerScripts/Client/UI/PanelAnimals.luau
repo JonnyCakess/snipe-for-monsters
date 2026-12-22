@@ -19,6 +19,10 @@ local function penList(snap: any): { any }
 	return if type(snap.pen) == "table" then snap.pen else {}
 end
 
+local function eggSlots(snap: any): { any }
+	return if type(snap.eggSlots) == "table" then snap.eggSlots else {}
+end
+
 local function bagMax(): number
 	return tonumber(Config.BagMax) or 60
 end
@@ -119,7 +123,66 @@ function M.AnimalsSig(snap: any): string
 	if type(snap.bag) == "table" then
 		for _, p in ipairs(snap.bag) do table.insert(parts, petKey(p)) end
 	end
+	for _, k in ipairs(Kit.EggKinds) do table.insert(parts, "e" .. Kit.EggsToPlace(snap, k)) end
+	for _, k in ipairs(eggSlots(snap)) do table.insert(parts, tostring(k)) end
 	return table.concat(parts, ",")
+end
+
+-- one egg row: art tile, name, sub line, one button
+local function eggRow(scroll: Instance, order: number, kind: string, cw: number, title: string, sub: string, subColor: Color3, btn: { any })
+	local h = 74
+	local def = Config.Eggs[kind]
+	local col = if typeof(def.color) == "Color3" then def.color else Theme.GoldText
+	local row = Kit.Row(scroll, order, h, Z)
+	row.Name = "Egg" .. kind
+	local strip = Kit.Box(row, UDim2.fromOffset(5, h - 18), UDim2.new(0, 3, 0.5, 0), Z + 1, { Name = "RarityStrip", Anchor = Vector2.new(0, 0.5),
+		Radius = UDim.new(1, 0), Color = col })
+	if kind == "Rainbow" then
+		strip.BackgroundColor3 = Color3.new(1, 1, 1)
+		New("UIGradient", { Rotation = 90, Color = Theme.RainbowSeq(), Parent = strip })
+	end
+	local tTop, tBot = Theme.CardTint(col, 0.45)
+	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 12, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
+		Stroke = 2.5, Top = tTop, Bottom = tBot })
+	Art.Egg(sq, 50, UDim2.fromScale(0.5, 0.52), nil, Z + 2, kind)
+	local tw = math.max(60, cw - 8 - 78 - 86 - 38)
+	local name = Theme.Text({ Name = "Name", Text = title, Size = UDim2.fromOffset(tw, 22), Position = UDim2.fromOffset(78, 14), XAlign = "Left", Max = 18,
+		Stroke = 2.5, ZIndex = Z + 2, Parent = row })
+	if kind == "Rainbow" then
+		New("UIGradient", { Color = Theme.RainbowSeq(), Parent = name })
+	else
+		name.TextColor3 = Color3.fromHex("a8f56a")
+	end
+	Theme.Text({ Name = "Sub", Text = sub, Size = UDim2.fromOffset(tw, 18), Position = UDim2.fromOffset(78, 38), XAlign = "Left", Max = 15, Stroke = 2,
+		Color = subColor, ZIndex = Z + 2, Parent = row })
+	Kit.Button({ Parent = row, Name = "Btn1", Color = btn[2], Text = btn[1], Max = 15, Size = UDim2.fromOffset(86, 36), Radius = 8,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, -2), ZIndex = Z + 1, OnClick = btn[3] })
+end
+
+-- v14 EGGS section (top of the list): unplaced eggs with PLACE, the ones standing in the pen with PICK UP
+local function eggSection(scroll: Instance, snap: any, cw: number, order: number, api: any): number
+	local placed = eggSlots(snap)
+	local toPlace, inPen = Kit.EggsToPlace(snap), 0
+	for _, k in ipairs(placed) do
+		if k and Config.Eggs[k] then inPen += 1 end
+	end
+	if toPlace + inPen == 0 then return order end
+	capsHeader(scroll, "EGGS", tostring(toPlace + inPen), order)
+	order += 1
+	for _, kind in ipairs(Kit.EggKinds) do
+		local n = Kit.EggsToPlace(snap, kind)
+		if n > 0 then
+			eggRow(scroll, order, kind, cw, Config.Eggs[kind].name, "x" .. n, Theme.GoldText, { "PLACE", "buy", function() api.Action("PlaceEgg", kind) end })
+			order += 1
+		end
+	end
+	for slot, kind in ipairs(placed) do
+		if kind and Config.Eggs[kind] then
+			eggRow(scroll, order, kind, cw, Config.Eggs[kind].name, "In your pen", Theme.CashGreen, { "PICK UP", "info", function() api.Action("PickUpEgg", slot) end })
+			order += 1
+		end
+	end
+	return order
 end
 
 function M.Animals(content: Frame, snap: any, c: any, api: any)
@@ -155,7 +218,7 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 	local footer = 62
 	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, 26), UDim2.new(1, 0, 1, -26 - footer), Z, 6)
 
-	local order = 1
+	local order = eggSection(scroll, snap, cw, 1, api)
 	if filled == 0 then
 		Kit.Note(scroll, "Your pen is empty! Press EQUIP BEST.", order, Z, 30)
 		order += 1

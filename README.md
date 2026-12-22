@@ -19,6 +19,24 @@ Robux purchases need products created on YOUR game:
    (`Config.Products` and `Config.Gamepasses`), then publish again.
 Until an ID is set, the button shows a reminder in the live game. In Studio it grants the item for free so you can test.
 
+## Exclusive eggs (Monster Egg, Rainbow Egg)
+- A bought (or admin-given) egg goes into the player's inventory. Nothing opens by itself. A red number on the **Pets**
+  button shows how many eggs are waiting.
+- **Place** it with PLACE in My Monsters (EGGS section at the top), PLACE (n) in the shop, or a click on the egg in the
+  hotbar. It drops into the first free of 3 spots inside the pen (`Config.EggSpots`). Eggs don't use pen space. PICK UP
+  in My Monsters takes one back.
+- **Open** it by walking up to it (only the owner sees the prompt). It hatches right there. If the pen and the backpack
+  are both full, the egg is not used.
+- Eggs from daily quests still hatch at once, as before.
+- Saves: `eggs` counts every unopened egg, placed or not. `eggsPlaced` only remembers where they stand. Eggs from older
+  saves show up in the inventory.
+- Looks: built from studded bricks in `Shared/EggModels.luau` and animated by `Client/PenEggs.luau` (fewer effects on slow
+  devices or with Effects: LITE / OFF). To use 3D models instead, put a model named `MonsterEgg` or `RainbowEgg` into
+  `ReplicatedStorage > EggMeshes`; the size is adjusted automatically. If it looks the wrong way, add the attribute `Yaw`
+  (also `Pitch`, `Roll`, `Scale`, `Y`). There is no asset-pack setting for eggs: insert the models again after the place
+  file is rebuilt.
+- Tests: `tests/eggs/run.sh`. Pictures: `research/renders/v14_eggs_*.png`.
+
 ## Admin menu
 A crown **ADMIN** button (right side, under the paw button) opens the admin panel; on a computer **F2** also toggles it.
 The button only appears for admins, and the server checks every admin request again, so other players can't use it.
@@ -38,7 +56,7 @@ Tabs:
 - **PLAYERS**: everyone in the server with cash, range and plot. Tap players to select them for GIVE. **KICK** and
   **RESET** (wipes all of that player's progress except their tags; asks for confirmation). Admins can't kick or reset other admins.
 - **GIVE**: choose who gets it (ME, ALL, the players you selected, or type part of a name), then give cash, range,
-  Lucky Snipe charges, dice upgrades, Monster Eggs / Rainbow Eggs (they hatch automatically), a specific monster
+  Lucky Snipe charges, dice upgrades, Monster Eggs / Rainbow Eggs (they go to the inventory; the player places and opens them), a specific monster
   (search by name or biome, pick size and mutation; it goes into the backpack, or the pen if the backpack is full), or
   turn the x2 Cash / x2 Range / x2 Luck game pass effects on/off for this session (not saved). Amounts accept 5M,
   2.5B, 1e15 and so on; a negative amount takes cash or range away.
@@ -239,12 +257,58 @@ right-click > Save to File and insert it again after a rebuild.
 How the game uses a mesh (`src/ReplicatedStorage/Shared/MonsterMeshes.luau`):
 - The mesh is made the same height as the block version (rarity size included). Its footprint is kept to at most
   1.25x the block version's, so it still fits the lane tunnels.
-- Mutations: PBR meshes (SurfaceAppearance) get a colour tint (Silver, Gold, Ruby, Frost). Meshes with a plain
-  texture get a see-through coloured shell. Rainbow always uses a shell that cycles colours. Sparkles and lights
-  are the same as before.
+- Mutations: PBR meshes (SurfaceAppearance) get a colour tint over their own texture, so studs in the texture and
+  normal map stay visible; for Rainbow the tint cycles. Meshes with a plain texture get a see-through coloured shell.
+  Separate parts named `Eye`, `Pupil`, `Mouth`, `Teeth` or `Tongue` keep their colour. Sparkles and lights are the
+  same as before.
 - Rarity: the gold crown (Legendary+) floats above the head, Divine adds the halo, Mythic+ the aura and particles,
   and Ethereal makes the mesh see-through.
 
+## 3D gun and dummy meshes
+The blasters and training dummies can use Meshy models too, the same way as the monsters. One with a mesh uses it
+everywhere (in the hand, the gun drop, the Gun Shop cards, the dummy on the plot). Without one it keeps its block
+model. Prompts and what to check in the previews: `research/MESHY_GEAR.md`.
+
+**1. Generate**
+```
+tools/meshy_batch.sh --list tools/meshy_guns.tsv --dry-run     # plan + credit estimate, spends nothing
+tools/meshy_batch.sh --list tools/meshy_guns.tsv               # 21 guns
+tools/meshy_batch.sh --list tools/meshy_dummies.tsv            # 23 dummies
+```
+
+**2. Import into Studio** as for the monsters (Import 3D, Rig Type **No Rig**), then:
+1. Drag guns into `ReplicatedStorage > GunMeshes` and dummies into `ReplicatedStorage > DummyMeshes`.
+2. **Name** the model like the item. The file name is already right: `Goo_Slinger`, `Straw_Dummy`. `Goo Slinger`,
+   `G02_Goo_Slinger`, `G02`, `Straw` and `D02_Straw` work too, or a `Gun` / `Dummy` attribute (number or name).
+3. Select the MeshParts and set **CollisionFidelity = Box** and **RenderFidelity = Automatic**.
+
+**3. Check it**
+- Command bar: `print(require(game.ReplicatedStorage.Shared.GearMeshes).Report())` lists what has a mesh.
+- Import ONE gun and ONE dummy first and press Play. If they face the wrong way, the others probably do too: set
+  `Config.GunMeshFixDefault = { yaw = 180 }` or `Config.DummyMeshFixDefault = { yaw = 180 }` once.
+- To fix a single model, add attributes on it (number values). Stop and press Play again to see the change.
+
+| Attribute | What it does |
+|---|---|
+| `Yaw` | turns it (degrees). `180` for a gun that points at you or a dummy that shows its back |
+| `Pitch`, `Roll` | for a model that was imported tilted |
+| `Scale` | `1.1` = 10 % bigger |
+| `Y` | studs up / down. For a gun: moves the grip in the hand |
+| `Z` (guns) | studs back / forward (minus = forward) |
+| `MuzzleX`, `MuzzleY`, `MuzzleZ` (guns) | move the point the shot comes from: right, up, back (studs) |
+| `AutoTurn` = false (guns) | don't lay the longer side along the barrel by itself (only for a gun that is wider than long) |
+
+The same keys work in `Config.GunMeshFix[number]` and `Config.DummyMeshFix[number]` (lower-case first letter).
+`Config.UseGearMeshes = false` turns them all off.
+
+**4. Keep them when the place file is rebuilt**: save each folder to Roblox like `MonsterMeshes` (step 4 above) and
+put the ids in `Config.GunMeshPackAssetIds` and `Config.DummyMeshPackAssetIds`.
+
+How the game uses them (`src/ReplicatedStorage/Shared/GearMeshes.luau`): a gun is made as long as its block version,
+its bottom sits where the bottom of the old grip was, and the shot starts at the front end, 60 % of the way up. A
+dummy is made as tall as its block version and stands on the ground. If it would be more than 1.25x as wide as the
+block version, it is made smaller. Lights and particles of the block version stay.
+
 ## Editing the code
 All scripts live in `src/` (Rojo layout, `default.project.json`). Rebuild the place with `python3 pack.py`.
-Mesh tests (mock Roblox, no Studio): `tests/mesh/run.sh`.
+Mesh tests for monsters, guns and dummies (mock Roblox, no Studio): `tests/mesh/run.sh`.

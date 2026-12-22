@@ -22,7 +22,6 @@ local PAL = Art.Pal
 
 local M = {}
 local Z = 4
-local eggOpening = false -- fallback guard (only used when the UI root's shared OpenEggs is unavailable)
 
 ----------------------------------------------------------------------------
 -- data (defensive defaults mirror SPEC3 so the shop always renders)
@@ -100,11 +99,6 @@ end
 
 local function diceMax(): number
 	return tonumber(Config.DiceUpMax) or 8
-end
-
-local function eggCount(snap: any, kind: string): number
-	local e = snap.eggs
-	return if type(e) == "table" then (tonumber(e[kind]) or 0) else 0
 end
 
 -- the player's best monster income over pen + bag (mirrors the server's Monster Egg rule; PetIncome includes pet.x)
@@ -321,7 +315,7 @@ function M.ShopSig(snap: any): string
 	for t = 1, 5 do table.insert(parts, tostring(diceCount(snap, t))) end
 	for _, gp in ipairs(passes()) do table.insert(parts, tostring(owns(snap, gp.key))) end
 	table.insert(parts, tostring(snap.luckyCharges))
-	table.insert(parts, tostring(eggCount(snap, "Scaled")) .. "/" .. tostring(eggCount(snap, "Rainbow")))
+	table.insert(parts, Kit.EggsToPlace(snap, "Scaled") .. "/" .. Kit.EggsToPlace(snap, "Rainbow"))
 	table.insert(parts, tostring(Kit.Unlocked(snap)))
 	-- Monster Egg odds show $/s relative to the best monster: rebuild when the pen / bag best changes
 	table.insert(parts, "best=" .. Kit.Fmt(bestIncome(snap)))
@@ -687,25 +681,14 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 	end
 
 	------------------------------------------------------------------ eggs
-	local function eggOpen(parent: Instance, kind: string, pos: UDim2, anchor: Vector2, w: number)
-		local nEgg = eggCount(snap, kind)
+	local function eggPlace(parent: Instance, kind: string, pos: UDim2, anchor: Vector2, w: number)
+		local nEgg = Kit.EggsToPlace(snap, kind)
 		if nEgg <= 0 then return end
-		Art.PriceButton({ Parent = parent, Name = "Open", Text = "OPEN (" .. nEgg .. ")", Colors = { hex("ffe46b"), hex("f08a12") }, Size = UDim2.fromOffset(w, 32),
+		Art.PriceButton({ Parent = parent, Name = "Place", Text = "PLACE (" .. nEgg .. ")", Colors = { hex("ffe46b"), hex("f08a12") }, Size = UDim2.fromOffset(w, 32),
 			AnchorPoint = anchor, Position = pos, ZIndex = Z + 60, TextSize = 17, OnClick = function()
-				-- shared queue with the HUD auto-open (UI.OpenEggs): never two OpenEgg requests in flight
-				if type(api.OpenEggs) == "function" and api.OpenEggs(kind) then
-					api.Close()
-					return
-				end
-				if eggOpening then return end
-				eggOpening = true
-				api.Action("OpenEgg", kind, function(res)
-					eggOpening = false
-					if type(res) == "table" and res.ok and type(res.roll) == "table" then
-						api.Close()
-						api.ShowRoll(res.roll)
-					end
-				end)
+				-- into the pen (first free spot); opened there with the egg's own prompt
+				api.Close()
+				api.Action("PlaceEgg", kind)
 			end })
 	end
 
@@ -753,7 +736,7 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		Art.Egg(body, eggSize, eggPos, Vector2.new(0.5, 0.5), zc, "Scaled")
 		Art.Sparkle(body, 16, if wide then UDim2.fromOffset(34, 52) else UDim2.fromOffset(20, 24), zc + 20, Color3.new(1, 1, 1), 10)
 		Art.Sparkle(body, 11, if wide then UDim2.fromOffset(142, 74) else UDim2.fromOffset(110, 30), zc + 20, hex("fff2a8"), 0)
-		eggOpen(body, "Scaled", if wide then UDim2.new(0, leftW / 2 + 6, 1, -16) else UDim2.new(0, 66, 0, 128), Vector2.new(0.5, 1), 128)
+		eggPlace(body, "Scaled", if wide then UDim2.new(0, leftW / 2 + 6, 1, -16) else UDim2.new(0, 66, 0, 128), Vector2.new(0.5, 1), 128)
 		-- title row
 		local left = if wide then leftW + 6 else 128
 		local tRight = W - 14
@@ -865,10 +848,11 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		oddsChip(body, UDim2.new(1, -62, 0, 12), zc + 10, function()
 			api.Toast(tostring(eggDef.desc or "Hatches a random Rainbow MASSIVE monster!"), Theme.GoldText)
 		end)
-		Art.Egg(body, 124, UDim2.new(0, 92, 0.5, 6), Vector2.new(0.5, 0.5), zc, "Rainbow")
+		local placeable = Kit.EggsToPlace(snap, "Rainbow") > 0 -- (the PLACE button sits under the egg)
+		Art.Egg(body, if placeable then 104 else 124, UDim2.new(0, 92, 0.5, if placeable then -4 else 6), Vector2.new(0.5, 0.5), zc, "Rainbow")
 		Art.Sparkle(body, 16, UDim2.fromOffset(40, 150), zc + 20, Color3.new(1, 1, 1), 0)
 		Art.Sparkle(body, 12, UDim2.fromOffset(150, 44), zc + 20, Color3.new(1, 1, 1), 20)
-		eggOpen(body, "Rainbow", UDim2.new(0, 92, 1, -10), Vector2.new(0.5, 1), 120)
+		eggPlace(body, "Rainbow", UDim2.new(0, 92, 1, -10), Vector2.new(0.5, 1), 120)
 		local left = 184
 		local tw = iw - left - 14
 		local title = Theme.Text({ Name = "Title", Text = string.upper(tostring(eggDef.name or "Rainbow Egg")), Size = UDim2.fromOffset(math.min(tw - 70, 300), 34),

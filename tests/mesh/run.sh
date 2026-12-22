@@ -5,3 +5,5 @@ D=$(cd "$(dirname "$0")" && pwd)
 LUAU=${LUAU:-/tmp/luau/luau}
 python3 "$D/bundle.py" "$D/test_mesh.luau" /tmp/sfm_mesh_test.luau
 "$LUAU" /tmp/sfm_mesh_test.luau
+python3 "$D/bundle.py" "$D/test_gear.luau" /tmp/sfm_gear_test.luau
+"$LUAU" /tmp/sfm_gear_test.luau

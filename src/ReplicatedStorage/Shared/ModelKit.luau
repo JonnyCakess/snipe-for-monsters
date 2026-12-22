@@ -3,6 +3,8 @@
 --   ModelKit.BuildDummy(dummyIndex) -> Model (PrimaryPart "Base", pivot at ground centre, faces +Z,
 --                                     Attachment "Target" in "Torso"). The "+N PER SHOT" sign is NOT part
 --                                     of the dummy (the world builds it).
+-- 3D MESHES (v12): both ask Shared/GearMeshes for an imported mesh first (ReplicatedStorage.GunMeshes / DummyMeshes);
+-- without one they return VoxelBlaster / VoxelDummy, the block models below.
 -- Look: Snipe-For-Animals gun shop renders (chunky two-tone rifles, square scopes, open-frame stocks, glowing
 -- details on high tiers) and the training-ring dummies (blocky figure with X eyes and a themed outfit on a
 -- small studded pedestal with red arrows).
@@ -11,6 +13,31 @@ local CollectionService = game:GetService("CollectionService")
 local Config = require(script.Parent:WaitForChild("Config"))
 
 local ModelKit = {}
+
+local Gear: any = nil -- nil = not tried, false = unavailable
+local function getGear(): any
+	if Gear == nil then
+		local ok, res = pcall(function()
+			return require(script.Parent:FindFirstChild("GearMeshes"))
+		end)
+		Gear = if ok and type(res) == "table" then res else false
+	end
+	return Gear
+end
+
+local function clampIndex(i: any, list: any): number
+	return math.clamp(math.floor(tonumber(i) or 1), 1, math.max(if type(list) == "table" then #list else 1, 1))
+end
+
+function ModelKit.BuildBlaster(gunIndex: number): Tool
+	local gear = getGear()
+	return gear and gear.BuildGun(clampIndex(gunIndex, Config.Guns), ModelKit.VoxelBlaster) or ModelKit.VoxelBlaster(gunIndex)
+end
+
+function ModelKit.BuildDummy(dummyIndex: number): Model
+	local gear = getGear()
+	return gear and gear.BuildDummy(clampIndex(dummyIndex, Config.Dummies), ModelKit.VoxelDummy) or ModelKit.VoxelDummy(dummyIndex)
+end
 
 local WHITE = Color3.fromHex("f2f4f8")
 local DARK = Color3.fromHex("2a2e38")
@@ -68,18 +95,8 @@ local function shade(c: Color3, f: number): Color3
 	return c
 end
 
-local function studs(p: BasePart, size: Vector3)
-	local S, N = Enum.SurfaceType.Studs, Enum.SurfaceType.Smooth
-	p.TopSurface = if size.X >= 0.7 and size.Z >= 0.7 then S else N
-	p.BottomSurface = N
-	p.FrontSurface = if size.X >= 0.7 and size.Y >= 0.7 then S else N
-	p.BackSurface = p.FrontSurface
-	p.LeftSurface = if size.Y >= 0.7 and size.Z >= 0.7 then S else N
-	p.RightSurface = p.LeftSurface
-end
-
--- v8 LEGO dummies: Plastic + Studs on ALL six faces (Roblox draws surface studs only on Plastic). Used by the
--- training dummies only; blasters keep their own `studs` helper above unchanged.
+-- LEGO look (v8 dummies, v14 blasters too): Plastic + Studs on ALL six faces, like the monsters. Roblox draws surface
+-- studs only on Plastic, so Metal / Wood / SmoothPlastic parts become Plastic (metals keep a sheen); Neon stays Neon.
 local SHINY = { [Enum.Material.Metal] = 0.12, [Enum.Material.Foil] = 0.12, [Enum.Material.DiamondPlate] = 0.12 }
 local function legoAll(p: BasePart, material: Enum.Material?)
 	local S = Enum.SurfaceType.Studs
@@ -142,11 +159,12 @@ local RAINBOW_SEQ = ColorSequence.new({
 ------------------------------------------------------------------------
 -- Blaster
 ------------------------------------------------------------------------
+-- v14: studded Plastic on every face (legoAll), glow parts are Neon.
 -- Handle space: barrel points along -Z, +Y is up. Tool.Grip puts the pistol grip in the right hand.
 -- Looks escalate with the index: 1 blocky pistol, 2 six-shooter, 3 double-barrel shotgun, 4 lever carbine,
 -- 5 carbine, 6+ long voxel sniper rifles (square scope when Config.Guns[g].scope), with neon stripes, fins,
 -- energy cells, floating cubes and a signature muzzle on the top tiers (21 = rainbow-cycling accents).
-function ModelKit.BuildBlaster(gunIndex: number): Tool
+function ModelKit.VoxelBlaster(gunIndex: number): Tool
 	local guns = type(Config.Guns) == "table" and Config.Guns or {}
 	local nGuns = math.max(#guns, 1)
 	local g = math.clamp(math.floor(tonumber(gunIndex) or 1), 1, math.max(nGuns, 1))
@@ -192,8 +210,7 @@ function ModelKit.BuildBlaster(gunIndex: number): Tool
 		p.Size = size
 		p.CFrame = cf
 		p.Color = color
-		p.Material = material or Enum.Material.SmoothPlastic
-		studs(p, size)
+		legoAll(p, material)
 		p.Anchored = false
 		p.CanCollide = false
 		p.CanTouch = false
@@ -506,7 +523,7 @@ function ModelKit.DummyTheme(dummyIndex: number): string
 	return THEME_BY_INDEX[d] or "galaxy"
 end
 
-function ModelKit.BuildDummy(dummyIndex: number): Model
+function ModelKit.VoxelDummy(dummyIndex: number): Model
 	local list = type(Config.Dummies) == "table" and Config.Dummies or {}
 	local d = math.clamp(math.floor(tonumber(dummyIndex) or 1), 1, math.max(#list, 1))
 	local dum = list[d]

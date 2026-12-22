@@ -17,6 +17,7 @@ local Store = require(script.Parent.Parent:WaitForChild("Store"))
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Hotbar = require(script.Parent:WaitForChild("Hotbar"))
+local Kit = require(script.Parent:WaitForChild("PanelKit"))
 
 local New = Theme.New
 local Hud = {}
@@ -391,6 +392,14 @@ local function buildSides(hud)
 	-- v13: same navy glass tile as Shop / Index (gold is reserved for luck / premium), blue paw, "Pets" caption
 	local ani = squareButton(right, "Animals", "Pets", "pawblue", 60, function() ctx.OpenPanel("Animals") end, Color3.fromHex("4fb2ff"))
 	ani.Position = UDim2.fromOffset(0, 0)
+	-- v14: red count badge while bought eggs wait to be placed in the pen
+	local bd = New("Frame", { Name = "EggBadge", BackgroundColor3 = Color3.fromHex("ff3b4a"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(24, 24), ZIndex = 12, Visible = false, Parent = ani })
+	Theme.Corner(bd, UDim.new(1, 0))
+	Theme.Stroke(bd, 2.5, Color3.new(1, 1, 1), true)
+	E.eggBadge = bd
+	E.eggBadgeText = Theme.Text({ Name = "N", Text = "1", Size = UDim2.new(1, -4, 1, -4), Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5), Max = 17, Stroke = 1.5, ZIndex = 13, Parent = bd })
 end
 
 -- bottom left: red crosshair + red range (x2) + grey gear / green money stack + cash (x2)
@@ -1150,6 +1159,15 @@ function Hud.Step(dt: number)
 		stepCashRoll(dt)
 		local cm0 = tonumber(snap and snap.cashMul) or 1
 		E.blCash.Text = Config.Format(cashShown or Store.Cash()) .. (if cm0 >= 2 then " (x" .. Config.Format(cm0) .. ")" else "")
+	end
+	if E.eggBadge then
+		local n = Kit.EggsToPlace(snap)
+		E.eggBadge.Visible = n > 0
+		if n > 0 then
+			local txt = if n > 99 then "99+" else tostring(n)
+			if E.eggBadgeText.Text ~= txt then E.eggBadgeText.Text = txt end
+			E.eggBadge.Position = UDim2.fromOffset(6, 6 - math.abs(math.sin(clockT * 3)) * 4)
+		end
 	end
 	if E.objPill and E.objPill.Visible and clockT > (E.objPopUntil or 0) then
 		E.objPillScale.Scale = 1 + 0.015 * math.sin(clockT * 3)
