@@ -3,7 +3,7 @@ from helpers_z7 import *
 k=zsetup('S052_Shiverfoot',pitch=.78)
 B,D,DD,L,INK,GL,ICE,W,FR='#5aa9e6','#2f73b8','#1c3f77','#a7d8f7','#081426','#ff8c1a','#d3f1ff','#ffffff','#171a33'
 # all stomp: a one-eyed mat of frozen fur slung between two colossal feet
-C=(0,.6,4.1); k.blob((5.8,5.0,3.9),B,e=.8,ev=.75,nu=20,nv=9,at=C); bd=Surf(k.parts[-1])
+C=(0,.6,4.4); k.blob((6.5,5.2,5.0),B,e=.8,ev=.75,nu=20,nv=9,at=C); bd=Surf(k.parts[-1])
 for s in (1,-1):
     limb(k,[(s*1.8,.8,4.1,1.5),(s*3.7,.7,4.0,1.35),(s*4.0,.5,2.4,1.15),(s*3.9,.4,1.2,1.3)],7,B,seg=11)
     for i in range(9):                                                                    # shaggy leg warmers
@@ -16,10 +16,10 @@ for s in (1,-1):
     k.group(n,T(s*4.1,-.2,0,rz=s*13,s=1.12))
 # face
 E_=[(-1.65,.35),(-1.0,-.3),(0,-.62),(1.0,-.3),(1.65,.35),(.8,.3),(0,.02),(-.8,.3)]
-E_=[(-1.5,.55),(-1.15,-.1),(-.5,-.48),(0,-.56),(.5,-.48),(1.15,-.1),(1.5,.55),(.75,.4),(0,.18),(-.75,.4)]
-blade(k,bd,0,4.75,E_,GL,INK,s=1.12,rim=1.22,mirror=False,slit=(.2,.72),bulge=.1,sub=2)
+E_=[(-1.5,.55),(-1.15,-.1),(-.55,-.68),(0,-.85),(.55,-.68),(1.15,-.1),(1.5,.55),(.75,.4),(0,.18),(-.75,.4)]
+blade(k,bd,0,5.0,E_,GL,INK,s=1.12,rim=1.26,mirror=False,slit=(.22,.95),bulge=.1,sub=2)
 # ear-to-ear clenched ice slabs
-m=lambda x:3.25+.0*x-.075*x*x
+m=lambda x:3.0-.12*x*x
 decal(k,bd,[(x,m(x)+.62-.0*abs(x)) for x in (-2.5,-1.9,-1.2,-.4,.4,1.2,1.9,2.5)]+[(x,m(x)-.72) for x in (2.45,1.8,1.1,.35,-.35,-1.1,-1.8,-2.45)],INK,lift=.06,rings=3,centre=(0,3.2))
 for up in (1,0):
     xs=[-2.3,-1.72,-1.02,-.38,.32,.98,1.6,2.22] if up else [-2.05,-1.4,-.72,-.02,.62,1.3,1.95]
@@ -30,12 +30,12 @@ for up in (1,0):
 for z,r,c in ((.78,.3,D),(-.9,.36,D)):
     P=[bd.at(x,m(x)+z) for x in (-2.55,-1.8,-.9,0,.9,1.8,2.55)]; k.tube([p+q*.08 for p,q in P],[.12]+[r]*5+[.12],c,seg=5,studs=False,smooth=False)
 # frozen fringe: matted locks thrown up and over the brow, frost on the tips
-for i,(x,z,l) in enumerate(((-2.35,5.2,1.5),(-1.75,5.6,1.9),(-1.05,5.75,2.0),(-.35,5.55,1.6),(.35,5.6,1.8),(1.0,5.75,2.2),(1.7,5.6,1.7),(2.3,5.2,1.6))):
+for i,(x,z,l) in enumerate(((-2.5,5.9,1.5),(-1.85,6.2,1.9),(-1.1,6.3,1.6),(-.38,6.1,1.5),(.38,6.1,1.5),(1.1,6.3,1.7),(1.85,6.2,1.7),(2.45,5.9,1.6))):
     p,q=bd.at(x,z-.15); a=p+q*.0+Vector((0,.35,.1)); b=a+Vector((x*.22,-.85,.35)); e=b+Vector((x*.12+(-.25 if x<0 else .25),-.55,-.45*l*.55)); k.tube([a,b,e],[.52,.42,.015],(D,DD)[i%2],seg=4,studs=False,smooth=False)
-for i,(x,y,z,l) in enumerate(((0,-.9,5.8,1.9),(-1.0,-.2,5.8,1.5),(1.0,-.1,5.8,1.7),(0,.7,5.9,2.1),(-1.1,1.4,5.6,1.5),(1.1,1.5,5.6,1.4),(0,2.1,5.4,1.6))): k.tube([(x,y,z-.3),(x*1.25,y+.5,z+l*.5),(x*1.5,y+1.3,z+l)],[.55,.42,.015],(DD,D,L)[i%3],seg=4,studs=False,smooth=False)
+for i,(x,y,z,l) in enumerate(((0,-.9,6.5,1.9),(-1.0,-.2,6.5,1.5),(1.0,-.1,6.5,1.7),(0,.7,6.7,2.1),(-1.1,1.4,6.2,1.5),(1.1,1.5,6.2,1.4),(0,2.1,6.0,1.6))): k.tube([(x,y,z-.3),(x*1.25,y+.5,z+l*.5),(x*1.5,y+1.3,z+l)],[.55,.42,.015],(DD,D,L)[i%3],seg=4,studs=False,smooth=False)
 # belly curtain
 for i in range(13):
-    a=360*i/13-84; p,q=bd.out(C,pit(a,-28)); l=1.2+.55*(i%3); 
+    a=360*i/13-84; p,q=bd.out(C,pit(a,-46)); l=1.0+.55*(i%3); 
     if abs(p.x)>2.35: continue
     k.tube([p-q*.2+Vector((0,0,.3)),p+q*.25-Vector((0,0,l*.45)),p+q*.2-Vector((0,0,l))],[.5,.4,.015],(D,L,B)[i%3],seg=4,studs=False,smooth=False)
 # tail: matted club bristling with ice

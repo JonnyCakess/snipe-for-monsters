@@ -1,5 +1,6 @@
 """helpers_z7: ice, snow crust and two-colour pieces for zone 7 (on top of helpers_z5 / helpers_z6)"""
 from helpers_z5 import *
+from helpers_z4 import fan, fishbone
 from helpers_z6 import pit, blade, plate, shards
 def icicle(k,a,l,r,col,lean=(0,0),seg=5,up=.15,**kw):
     """hanging icicle: a = root on the edge; up<0 not needed, negative l makes a stalagmite"""
@@ -75,3 +76,18 @@ def curtain(k,path,h,cols,lean=(0,0,0),amp=.35,waves=4,n=16,jag=.3,th=.16,seed=2
     names=list(dict.fromkeys(cols))
     for x in names[1:]: o.data.materials.append(k.mat(x))
     o.data.polygons.foreach_set('material_index',[names.index(cols[i]) for i in mi]); return o
+_zdone=zdone
+def zdone(k,**kw):
+    """QUICK=1: no bake, no export, plain colours; picture goes to $QUICK_DIR (default /tmp). For shapes only"""
+    if os.environ.get('QUICK'):
+        import legokit
+        def fin(*a,**q):
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in k.parts: o.select_set(True)
+            bpy.context.view_layer.objects.active=k.parts[0]; bpy.ops.object.join(); o=bpy.context.object; lo=min(v.co.z for v in o.data.vertices); o.data.transform(Matrix.Translation((0,0,-lo)))
+            sc=bpy.context.scene; sc.render.engine='CYCLES'; sc.cycles.device='CPU'; sc.cycles.max_bounces=2; w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; k.obj=o
+            bpy.context.view_layer.update(); d=o.dimensions; me=o.data; n=sum(len(p.vertices)-2 for p in me.polygons); print(f'MODEL {k.name} tris={n} studs={k.nstud} size={d.x:.1f}x{d.y:.1f}x{d.z:.1f}')
+            bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.quads_convert_to_tris(); bpy.ops.object.mode_set(mode='OBJECT')
+        sh=k.shots; k.finish=fin
+        k.shots=lambda path,**q: sh(os.environ.get('QUICK_DIR','/tmp')+'/'+k.name+'.png',**{**q,'res':520,'samples':5})
+    _zdone(k,**kw)

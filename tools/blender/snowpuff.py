@@ -1,16 +1,17 @@
 import sys; sys.path.insert(0,__file__.rsplit("/",1)[0])
 from helpers_z7 import *
 k=zsetup('S049_Snowpuff',pitch=.78)
-B,S,ICE,ID,INK,GL,WD,WL='#ffffff','#cfe0f2','#a9dcf7','#5f9fd0','#0c1526','#ff3b1f','#1f2638','#3d4a66'
+B,S,ICE,ID,INK,GL,WD,WL='#f4f9ff','#b4cfec','#a9dcf7','#5f9fd0','#0c1526','#ff3b1f','#1f2638','#3d4a66'
 # avalanche on legs: cracked snow slabs over a black hollow, dead branches for limbs
+def slab7(*a,**q): o=crust(*a,**q); tone(k,o,S,lambda c,n:n.z<.25); return o
 k.blob((7.6,5.8,3.4),S,e=.7,ev=.7,nu=20,nv=8,at=(0,.9,2.6))
-crust(k,4.5,1.7,B,(0,.3,4.0),rot=(-5,-5,20),seed=3,sy=.86,seg=17)
-crust(k,3.5,1.6,B,(.55,1.1,5.25),rot=(-9,7,0),seed=5,sy=.86,seg=14)
-crust(k,2.3,1.5,B,(-.45,1.8,6.45),rot=(-14,-9,40),seed=8,sy=.9,seg=11)
+slab7(k,4.5,1.7,B,(0,.3,4.0),rot=(-5,-5,20),seed=3,sy=.86,seg=17)
+slab7(k,3.5,1.6,B,(.55,1.1,5.25),rot=(-9,7,0),seed=5,sy=.86,seg=14)
+slab7(k,2.3,1.5,B,(-.45,1.8,6.45),rot=(-14,-9,40),seed=8,sy=.9,seg=11)
 for x,y,z,l,r,dx in ((-.3,1.7,6.9,1.9,.55,-.35),(.5,2.1,6.8,1.2,.42,.6),(-1.2,2.2,6.7,1.0,.4,-.7),(2.9,1.6,5.6,1.2,.45,.7),(-3.4,1.4,4.4,1.2,.45,-.8)): k.crystal((x,y,z-.3),(x+dx,y+.6,z+l),r,ICE if l>1.1 else ID,neck=.45)
 # the hollow
 k.blob((6.0,2.8,3.1),INK,e=.8,ev=.8,nu=20,nv=9,at=(0,-1.9,2.55),studs=False); fc=Surf(k.parts[-1])
-crust(k,3.7,1.15,B,(0,-1.0,.85),rot=(7,2,0),seed=11,sy=.8,seg=15,j=.12)
+slab7(k,3.7,1.15,B,(0,-1.0,.85),rot=(7,2,0),seed=11,sy=.8,seg=15,j=.12)
 E_=[(-.78,.0),(-.3,-.32),(.35,-.3),(.8,.42),(.1,.22)]
 blade(k,fc,1.22,2.72,E_,GL,'#451018',s=.98,rim=1.22,slit=(.13,.5),tilt=8)
 blade(k,fc,0,2.98,[(0,-.42),(.27,0),(0,.42),(-.27,0)],GL,'#451018',s=1.0,rim=1.3,mirror=False,slit=(.1,.5))

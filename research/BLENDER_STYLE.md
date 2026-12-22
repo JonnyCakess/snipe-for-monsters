@@ -109,3 +109,50 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - A single eye above a snout: no nose horn, brow at least .3 above the eye, head tilt under 12 degrees, or it vanishes from the front.
 - Two dark patches on a snout join into a frown or moustache: keep them narrow and .4 or more off the centre line.
 - A stone ball with a band round top and bottom reads as a drum: use cracks instead.
+
+## Zone 9 (Abyssal Trench), as a set: `research/renders/blender/zone09.png`
+- Seven real deep-sea body plans, each pushed to a monster: gulper eel, all pouch, its own tail hung over its head as bait (Glowgulp) / crawler whose ribs
+  grow out of its back and clutch a stolen light with a dead fish in it (Lanternbub) / vampire squid with its cloak flung open (Inkling Squib) / puffer
+  squeezed by iron hoops, dragging a ball (Pressure Puff) / biped whose jaws shoot out on gum stalks, lit heart between bare ribs (Trenchtooth) / ray
+  standing upright, pale underside as the face, wings as a cloak (Gloomray) / rearing sea louse with a lamp-lit belly and two scythes (Deepdweller).
+- Mouths used: hinged pouch; portcullis of needles over a lit throat; four crooked fangs between parted arms; split parrot beak with corner tusks; jaw
+  hoops on a sling; zigzag bolt with a fang at every corner; two crossing saw shears. Brows: fan of three quills, lantern hooks, torn-cloth lid, one fat lid
+  and one flat, lid ending in a comb of spines, none (torn slashes), shield rim under a spine crown.
+- `helpers_z9.py`: `lamp`/`lamps` (light organ, bead in a dark collar, 30 triangles), `bowl` (open pouch, outer and inner skin in two colours, studs outside
+  only), `needle` (thin curved fang, 4-sided).
+- "See-through": a near-black core, one glowing organ in front of it, pale rib tubes across that do not meet. Reads as glass, costs about 300 triangles.
+- A glowing ball with pale spots reads as an egg or a globe: use a saturated colour and one dark shape inside.
+- A long beak under two eyes reads as a trunk; two straight front plates read as dentures: one off-centre point, a crack and tusks at the corners fix it.
+- A flat blade seen from its edge (snout, scythe) vanishes from the front: turn it 40 degrees or use spines. A raised, mirrored slab needs rx AND rz mirrored.
+- Lights on the underside of a stalk are never seen: use a whole bead, not a `lamp`.
+- For a membrane between limbs define `arm(angle,t)` first and let the web ask it: move an arm and the skin follows (inkling_squib.py).
+
+## Zone 8 (Bubble Lagoon), as a set: `research/renders/blender/zone08.png`
+- Reef and shore, each with something it took from the sea floor: armoured seahorse on a curled tail (Bubblefin) / upright crab with coral antlers and one
+  giant maul claw (Coral Crab) / octopus wedged in a broken lobster pot (Squishtopus) / four-legged reef shark, coral on its back (Reefjaw) / thing in a
+  stolen murex shell with two club arms (Shellybop) / serpent whose neck, hump and tail break out of its own pool (Tide Serpent) / boat-sized stonefish that
+  carries a wreck's mast as a rod and an anchor as the hook (Abyss Angler).
+- Mouths used: horse's bared slab teeth; two shutter doors that slide sideways; hooked beak in a ring of hooks; shark gape with double rows of flat triangles;
+  rasp tongue out of a shell opening; arched whale lip with a blade curtain and two sabres; upturned drawbridge jaw whose fangs pass the eyes.
+  Brows: V slab, turret with horn slabs, rolls of flesh, flat fin slabs, none (lip claws as bars), breaking waves with foam claws, ship planks.
+- `helpers_z8.py`: `coral` (forked branches, flat fan or bush), `barnacle`, `sharkteeth` (flat triangles, 6 triangles each), `bands` (rings round a limb), `foam`.
+- Barnacles with a black hole read as googly eyes: brown hole, never in pairs near the face.
+- A shark seen from the front turns into a toad: tip the snout up 25 degrees and more, pale underside, nostrils below, nose well past the teeth.
+- A lure or prop in front of the face hides an eye in at least one view: hang it beside the head.
+- Strip meshes along a curve (tongues): never flip the frame per step, or the skin twists and bakes black.
+
+## Zone 7 (Frostbite Peaks), as a set: `research/renders/blender/zone07.png`
+- Eight uses of cold: avalanche slabs on dead-branch legs (Snowpuff) / fallen icicle that woke up in its crater (Icicle Imp) / bear half out of its
+  ice block (Brrrbear) / fur mat with one eye slung between two colossal feet (Shiverfoot) / leopard seal with a glacier on its back (Glacier
+  Gnasher) / storm spirit out of a broken snow globe on brass legs (Snowglobe Sprite) / owl-faced bear with aurora curtains for wings (Aurora Owlbear).
+- Mouths used: black hollow behind icicle bars (the eyes sit in it too); lance-long lower jaw with a saw edge; roar with a burst of ice breath;
+  ear-to-ear clenched ice slabs; seal gape with three-pronged teeth; whirlpool with teeth on the spiral; hooked beak over a bear's maw.
+  Brows: snow overhang, notched broken pane, rime swept up, fringe of matted locks, ice ledges, brow that curls into horns, feather horns.
+- `helpers_z7.py`: `icicle`, `crust` (broken snow slab / floe), `tone` (second colour on chosen faces of a part, studs follow), `trident`,
+  `dome` (broken glass bowl with its own inside colour), `curtain` (ruffled ribbon, one colour per row: 200 to 300 triangles).
+- `QUICK=1 QUICK_DIR=/tmp/x FAST=1` (scripts that import helpers_z7): no bake, no export, plain colours; under a minute even on a busy machine and
+  the triangle count is right. Set it inside the command each time: without it the script does a FULL run outside the queue.
+- White snow burns out in the pictures: use `#f4f9ff` on top and a clear blue on the sides (`tone` with n.z<.25). A black hollow makes white scary.
+- Glass must be opaque: a darker blue than the white creature, a dark inside and white glint strips, else the broken globe reads as an egg.
+- One wide eye in a pale head read as sunglasses, then as a moustache: put it in a black ragged mask, keep the top edge nearly straight and let the slit run full height.
+- A raised paw with short claws waves hello: claws long, hooked towards the front, paw above the ear.
