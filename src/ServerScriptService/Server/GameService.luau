@@ -94,6 +94,7 @@ local deliverCatch -- forward declaration (defined below)
 local applyRange -- forward declaration (defined below)
 local checkPolicy -- forward declaration (defined in the Robux section)
 local checkPasses -- forward declaration (defined in the Robux section)
+local chestWait -- forward declaration (next to Actions.Chest)
 local grantQuestReward -- forward declaration (defined next to Actions.QuestClaim)
 local lbDueAt = 0 -- next leaderboard push (os.time); pulled forward on join/leave
 local joining = {} -- players whose join is in progress
@@ -1113,8 +1114,8 @@ local function onJoin(player: Player)
 	plotCall("SetDummy", plot, data.dum)
 	setCapSign(st)
 	plotCall("SetRange", plot, data.range)
-	st.chestReady = now >= data.chestAt
-	plotCall("SetChestReady", plot, st.chestReady)
+	st.chestReady, st.chestWait = now >= data.chestAt, chestWait(data, now)
+	plotCall("SetChestReady", plot, st.chestReady, st.chestWait)
 	syncPlot(st)
 	lbDueAt = math.min(lbDueAt, os.time() + 3)
 
@@ -1615,19 +1616,26 @@ function Actions.EquipBest(st)
 	return true, "Equipped your best monsters!"
 end
 
+-- "5h 12m" / "12m" until the daily chest opens again, nil when it is ready
+function chestWait(d, now: number): string?
+	local left = d.chestAt - now
+	if left <= 0 then return nil end
+	local m = math.ceil(left / 60)
+	return if m >= 60 then string.format("%dh %02dm", m // 60, m % 60) else m .. "m"
+end
+
 function Actions.Chest(st)
 	local d = st.data
 	local now = os.time()
 	if now < d.chestAt then
-		local left = d.chestAt - now
-		return false, string.format("Chest ready in %dm %02ds", left // 60, left % 60)
+		return false, "Daily chest opened! Next one in " .. chestWait(d, now) .. "."
 	end
 	d.boostEnd = math.max(now, d.boostEnd) + Config.ChestBoostSeconds
-	d.chestAt = now + Config.ChestCooldown
-	st.chestReady = false
+	d.chestAt = nextQuestReset() -- once a day, new together with the daily quests
+	st.chestReady, st.chestWait = false, chestWait(d, now)
 	Guide.Did(d, "chest")
-	plotCall("SetChestReady", st.plot, false)
-	return true, "2X CASH & RANGE for " .. math.floor(Config.ChestBoostSeconds / 60) .. " minutes!"
+	plotCall("SetChestReady", st.plot, false, st.chestWait)
+	return true, "DAILY CHEST! 2X CASH & RANGE for " .. math.floor(Config.ChestBoostSeconds / 60) .. " minutes!"
 end
 
 function Actions.Code(st, text)
@@ -2287,9 +2295,10 @@ local function incomeLoop()
 				notify(st.player, "NEW DAILY QUESTS ARE READY!", GOLD)
 			end
 			local ready = now >= d.chestAt
-			if ready ~= st.chestReady then
-				st.chestReady = ready
-				plotCall("SetChestReady", st.plot, ready)
+			local wait = chestWait(d, now)
+			if ready ~= st.chestReady or wait ~= st.chestWait then -- (the text changes once a minute)
+				st.chestReady, st.chestWait = ready, wait
+				plotCall("SetChestReady", st.plot, ready, wait)
 			end
 			tutorialCheck(st)
 			if d.tutorial >= TUT_DONE then
@@ -2590,8 +2599,8 @@ function Admin.ResetData(player: Player): (boolean, string)
 	plotCall("SetDummy", st.plot, d.dum)
 	setCapSign(st)
 	plotCall("SetRange", st.plot, d.range)
-	st.chestReady = os.time() >= d.chestAt
-	plotCall("SetChestReady", st.plot, st.chestReady)
+	st.chestReady, st.chestWait = os.time() >= d.chestAt, chestWait(d, os.time())
+	plotCall("SetChestReady", st.plot, st.chestReady, st.chestWait)
 	giveBlaster(player, d.gun)
 	adminTouched(st)
 	lbDueAt = math.min(lbDueAt, os.time() + 3)

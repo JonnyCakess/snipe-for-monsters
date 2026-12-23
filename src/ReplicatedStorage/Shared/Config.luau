@@ -31,7 +31,7 @@ Config.ScopeTravel = {
 }
 Config.WildRespawn = 2.5
 Config.ChestBoostSeconds = 600
-Config.ChestCooldown = 1200
+Config.ChestCooldown = 86400 -- v20.2: the free chest opens once a day; it resets together with the daily quests
 Config.IndexBonus = 0.15    -- +15% cash per completed biome
 Config.OfflineRate = 0.5
 Config.OfflineCapSeconds = 8 * 3600

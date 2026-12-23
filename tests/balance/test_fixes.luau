@@ -238,6 +238,19 @@ do
 	check(text() == G.steps.chest.text, "guide: one step at a time")
 	local n0 = obj().n
 	check(act(p, "Chest").ok, "chest opens")
+	do -- v20.2: once a day, together with the daily quests
+		local r = act(p, "Chest")
+		check(not r.ok and string.find(r.msg, "Next one in ", 1, true) ~= nil, "chest: only once, says when: " .. tostring(r.msg))
+		check(d.chestAt % 86400 == (Config.Quests and Config.Quests.resetOffset or 0) % 86400, "chest: opens again at the daily reset")
+		check(d.chestAt > os.time() and d.chestAt <= os.time() + 86400, "chest: within a day")
+		local boost = d.boostEnd
+		act(p, "Chest")
+		check(d.boostEnd == boost, "chest: no second boost")
+		local at = d.chestAt
+		d.chestAt = os.time() - 1 -- the next day
+		check(act(p, "Chest").ok, "chest: opens the next day")
+		check(d.chestAt == at, "chest: again until the reset")
+	end
 	o = obj()
 	check(o.text == G.steps.equip.text and o.target == "pets" and o.n == n0 + 1, "guide: then EQUIP BEST")
 	act(p, "EquipBest")

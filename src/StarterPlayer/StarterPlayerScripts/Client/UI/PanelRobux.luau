@@ -1,6 +1,6 @@
 -- Snipe for Monsters :: "Shop" = the ROBUX shop (SFA layout; v19 look: saturated cards in one hue per section, 3D items that
 -- stand out of their card, value bands wrapped round it, one buy green, sunken plates for owned / maxed / not needed).
--- Sections: featured offer, Money & Range, Dice Upgrades, Lucky Snipe, Gamepasses, Monster Egg, Rainbow Egg, Codes.
+-- Sections: Monster Egg, Rainbow Egg (v20.2: first), featured offer, Money & Range, Dice Upgrades, Lucky Snipe, Gamepasses, Codes.
 -- Data: Config.Products / Config.Gamepasses / Config.Eggs (SERVER); snapshot productAmounts, diceUp, passes,
 -- luckyCharges, eggs, pen, bag. Buying prompts MarketplaceService directly; id == 0 -> toast (or Action DevGrant in Studio).
 -- Widgets + the 2D fallback art live in ShopArt.luau, the 3D item models in Shop3D.luau.
@@ -444,6 +444,158 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		for i, p in ipairs(list) do build(slots[i], p, i) end
 	end
 
+	------------------------------------------------------------------ eggs
+	-- into the pen (first free spot); opened there with the egg's own prompt
+	local function eggPlace(parent: Instance, kind: string, pos: UDim2, anchor: Vector2, w: number)
+		local nEgg = Kit.EggsToPlace(snap, kind)
+		if nEgg <= 0 then return end
+		Art.PriceButton({ Parent = parent, Name = "Place", Text = "PLACE (" .. nEgg .. ")", Color = "blue", Size = UDim2.fromOffset(w, if small then 48 else 40),
+			AnchorPoint = anchor, Position = pos, ZIndex = Z + 60, TextSize = 21, S = S, OnClick = function()
+				api.Close()
+				api.Action("PlaceEgg", kind)
+			end })
+	end
+
+	-- Buy xN buttons for an egg product list inside `parent` at (left, y) spanning width bw. Height 22 + BTN
+	local function buyRow(parent: Instance, list: { any }, left: number, y: number, width: number, z: number, ink: Color3)
+		local n = #list
+		local gap = 12
+		local bw = math.floor(math.min(190, (width - gap * (n - 1)) / n))
+		local total = n * bw + (n - 1) * gap
+		local x0 = left + (width - total) / 2
+		for k, p in ipairs(list) do
+			local x = x0 + (k - 1) * (bw + gap)
+			Theme.Text({ Name = "BuyLabel", Text = "Buy x" .. math.floor(tonumber(p.amount) or 1), Size = UDim2.fromOffset(bw, 22), Position = UDim2.fromOffset(x, y),
+				Max = T(17), Stroke = 2.5, StrokeColor = ink, ZIndex = z, Parent = parent })
+			Art.PriceButton({ Parent = parent, Robux = p.robux, Size = UDim2.fromOffset(bw, BTN), Position = UDim2.fromOffset(x, y + 23), ZIndex = z, TextSize = 26, S = S,
+				OnClick = function() buyProduct(api, p) end })
+		end
+	end
+
+	local scaled = section("Egg", "Scaled")
+	if #scaled > 0 then
+		local eggDef = (Config.Eggs and Config.Eggs.Scaled) or {}
+		local eggName = tostring(eggDef.name or "Monster Egg")
+		sectionBanner(eggName, HUE.egg, "egg")
+		-- wide: egg left, everything else beside it. Else the chances get the whole width under the egg (bigger on phones)
+		local wide = iw >= 600 and not small
+		local tileH, tileY = if wide then 128 else 152, if wide then 93 elseif small then 172 else 200
+		local bh = tileY + tileH + 12 + 23 + BTN + 14
+		local H = bh + LIP + TOP
+		local holder = New("Frame", { Name = "MonsterEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
+		add(holder, H)
+		local W = iw
+		local leftW = 212
+		local eggX = if wide then leftW / 2 + 2 else 104
+		local placing = Kit.EggsToPlace(snap, "Scaled") > 0 -- (the PLACE button sits under the egg)
+		local eggTop = -TOP + 2
+		local eggBottom = if wide then bh - (if placing then 50 else 6) else tileY - 12
+		local eggY = (eggTop + eggBottom) / 2
+		local body, _, _, pal = Art.CardShell(holder, UDim2.new(1, 0, 1, -TOP), UDim2.fromOffset(0, TOP), Z, { Color = HUE.egg, Anim = anim, Phase = nextPhase(), Radius = 22, Hover = false,
+			RayCX = eggX / W, RayCY = eggY / bh, GlowSize = if wide then 0.42 else 0.36, RayAlpha = 0.76 })
+		local zc = Z + 4
+		item3D({ Parent = body, Key = "Scaled", Size = UDim2.fromOffset(leftW + 6, eggBottom - eggTop), Position = UDim2.fromOffset(eggX, eggY),
+			ZIndex = zc, Scroll = scroll, Hover = body }, function()
+			return Art.Egg(body, 140, UDim2.fromOffset(eggX, eggY), Vector2.new(0.5, 0.5), zc, "Scaled")
+		end)
+		-- title row
+		local left = leftW + 8
+		local tRight = W - 16
+		local titleMax = if wide then 36 else 38
+		local tw = math.min(tRight - left - 160, textW(string.upper(eggName), titleMax) + 14)
+		Gloss.Title({ Name = "Title", Parent = body, Text = string.upper(eggName), Size = UDim2.fromOffset(tw, 44), Position = UDim2.fromOffset(left, 7), XAlign = "Left",
+			Max = titleMax, TextStroke = 4.5, Ink = pal.ink, ZIndex = zc + 4 })
+		Art.Ribbon(body, "New!", UDim2.fromOffset(left + tw + 38, 30), 66, 29, zc + 6, anim)
+		oddsChip(body, UDim2.new(1, if small then -80 else -70, 0, 12), zc + 6, function()
+			api.Open("Odds", "Scaled")
+		end)
+		Theme.Text({ Name = "Subtitle", Text = "Every monster beats your best!", Size = UDim2.fromOffset(tRight - left, 26), Position = UDim2.fromOffset(left, 50),
+			XAlign = "Left", Max = T(20), Stroke = 3, StrokeColor = pal.ink, ZIndex = zc + 4, Parent = body })
+		eggPlace(body, "Scaled", if wide then UDim2.new(0, eggX, 1, -10) else UDim2.fromOffset(left + 76, tileY - 28), Vector2.new(0.5, 1), 150)
+		-- odds tiles
+		local slots = (type(eggDef.slots) == "table" and eggDef.slots) or { 3, 4, 5, 6, 7, 8 }
+		local chances = (type(eggDef.chances) == "table" and eggDef.chances) or { 40, 27, 18, 10, 4, 1 }
+		local beat = (type(eggDef.beat) == "table" and eggDef.beat) or DEFAULT_BEAT
+		local minSize = tonumber(eggDef.minSize) or 2
+		local nT = math.min(#slots, 6)
+		local tgap = 9
+		local stripL = if wide then left else 16
+		local stripW = W - stripL - 16
+		local tileW = math.floor(math.min(112, (stripW - tgap * (nT - 1)) / math.max(1, nT)))
+		local stripX = stripL + (stripW - (nT * tileW + (nT - 1) * tgap)) / 2
+		local b = math.max(1, Kit.Unlocked(snap))
+		local best = bestIncome(snap)
+		for k = 1, nT do
+			local sIdx = Kit.SpeciesIndex(b, tonumber(slots[k]) or k)
+			local sp = Config.Species[sIdx]
+			local r = tonumber(sp and sp.rarity) or 1
+			local rcol = Gloss.Colors.Rarity[tostring(Kit.Rarity(r).name)] or Kit.RarityColor(r)
+			local x = stripX + (k - 1) * (tileW + tgap)
+			local tile = Gloss.Tile({ Name = "Odd", Parent = body, Color = rcol, Size = UDim2.fromOffset(tileW, tileH), Position = UDim2.fromOffset(x, tileY), Radius = 14, ZIndex = zc + 2 })
+			local ink = tile.Pal.ink
+			if k == nT then -- the rarest one
+				tile.Outline.Color, tile.Outline.Thickness = Color3.new(1, 1, 1), 4
+				New("UIGradient", { Color = Theme.RainbowSeq(), Rotation = 45, Parent = tile.Outline })
+			end
+			local thumb = math.min(tileW + 26, if small then 104 else 88) -- (a monster fills about 2/3 of its picture)
+			if sp then
+				Thumbs.Make({ Parent = tile.Content, s = sIdx, m = 1, Size = UDim2.fromOffset(thumb, thumb), Position = UDim2.new(0.5, 0, 0, 3), AnchorPoint = Vector2.new(0.5, 0),
+					ZIndex = zc + 4 })
+			end
+			-- chance, straddling the top edge
+			Art.Chip(tile.Content, tostring(chances[k] or 0) .. "%", UDim2.fromOffset(math.min(tileW - 10, 62), 26), UDim2.new(0.5, 0, 0, -11), zc + 10,
+				{ Anchor = Vector2.new(0.5, 0), Max = T(18), Stroke = 2.5 })
+			-- "+N% BETTER"
+			local pct = tonumber(beat[k]) or 0
+			local pctH, wordH = 22, if small then 20 else 14
+			local foot = if small then 26 else 23
+			Theme.Text({ Name = "Pct", Text = "+" .. pct .. "%", Size = UDim2.new(1, -2, 0, pctH + 2), Position = UDim2.new(0.5, 0, 1, -foot - wordH - pctH + 2), AnchorPoint = Vector2.new(0.5, 0),
+				Max = 22, Stroke = 3, StrokeColor = ink, Color = hex("fff27a"), ZIndex = zc + 13, Parent = tile.Content })
+			Theme.Text({ Name = "Word", Text = "BETTER", Size = UDim2.new(1, -4, 0, wordH + 1), Position = UDim2.new(0.5, 0, 1, -foot - wordH), AnchorPoint = Vector2.new(0.5, 0),
+				Max = T(13), Stroke = 2, StrokeColor = ink, ZIndex = zc + 13, Parent = tile.Content })
+			-- resulting income: at least best * (1 + beat%), never below the species' natural income at the egg's min size
+			if sp then
+				local natural = Kit.Income({ s = sIdx, z = minSize, m = 1 })
+				local inc = if best > 0 then math.max(best * (1 + pct / 100), natural) else natural
+				Theme.Text({ Name = "Income", Text = Kit.Money(inc) .. "/s", Size = UDim2.new(1, -4, 0, foot - 5), Position = UDim2.new(0.5, 0, 1, -foot), AnchorPoint = Vector2.new(0.5, 0),
+					Max = T(16), Stroke = 2.5, StrokeColor = ink, Color = hex("b8ff9a"), ZIndex = zc + 13, Parent = tile.Content })
+			end
+		end
+		buyRow(body, scaled, stripL, tileY + tileH + 10, stripW, zc + 20, pal.ink)
+	end
+
+	local rainbow = section("Egg", "Rainbow")
+	if #rainbow > 0 then
+		local eggDef = (Config.Eggs and Config.Eggs.Rainbow) or {}
+		sectionBanner(tostring(eggDef.name or "Rainbow Egg"), HUE.rainbow, "rainbow", { Rainbow = true })
+		local placeable = Kit.EggsToPlace(snap, "Rainbow") > 0 -- (the PLACE button sits under the egg)
+		local bh = 122 + 23 + BTN + 14
+		if placeable then bh += 20 end
+		local H = bh + LIP + TOP
+		local holder = New("Frame", { Name = "RainbowEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
+		add(holder, H)
+		local top, bottom = -TOP + 2, bh - (if placeable then (if small then 60 else 50) else 4)
+		local body, _, _, pal = Art.CardShell(holder, UDim2.new(1, 0, 1, -TOP), UDim2.fromOffset(0, TOP), Z, { Color = "purple", Seq = RAINBOW, GradRot = 12, Anim = anim, Phase = nextPhase(),
+			RayCX = 108 / iw, RayCY = 0.42, GlowSize = 0.4, Hover = false, Radius = 22 })
+		local zc = Z + 6
+		item3D({ Parent = body, Key = "Rainbow", Size = UDim2.fromOffset(212, bottom - top), Position = UDim2.fromOffset(108, (top + bottom) / 2),
+			ZIndex = zc, Scroll = scroll, Hover = body }, function()
+			return Art.Egg(body, 124, UDim2.fromOffset(104, (top + bottom) / 2), Vector2.new(0.5, 0.5), zc, "Rainbow")
+		end)
+		Art.Chip(body, "LIMITED", UDim2.fromOffset(if small then 96 else 88, 28), UDim2.fromOffset(-5, -7), zc + 10, { Max = T(16), Hue = "red", Stroke = 2.5 })
+		oddsChip(body, UDim2.new(1, if small then -80 else -70, 0, 12), zc + 10, function()
+			api.Open("Odds", "Rainbow")
+		end)
+		eggPlace(body, "Rainbow", UDim2.new(0, 108, 1, -10), Vector2.new(0.5, 1), 150)
+		local left = 220
+		local tw = iw - left - 16
+		Gloss.Title({ Name = "Title", Parent = body, Text = string.upper(tostring(eggDef.name or "Rainbow Egg")), Size = UDim2.fromOffset(math.min(tw - 84, 340), 44),
+			Position = UDim2.fromOffset(left, 7), XAlign = "Left", Max = 36, TextStroke = 4.5, Ink = pal.ink, ZIndex = zc + 4 })
+		Theme.Text({ Name = "Desc", Text = tostring(eggDef.desc or "Hatches a random Rainbow MASSIVE monster!"), Size = UDim2.fromOffset(tw, 56), Position = UDim2.fromOffset(left, 52),
+			XAlign = "Left", Max = T(20), Stroke = 3, StrokeColor = pal.ink, ZIndex = zc + 4, Parent = body })
+		buyRow(body, rainbow, left, bh - 14 - BTN - 23, tw, zc + 20, pal.ink)
+	end
+
 	------------------------------------------------------------------ the one featured offer
 	if randomOk then
 		local lucky = section("Lucky")
@@ -638,158 +790,6 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 				footButton(body, gp.robux, zc + 40, function() buyPass(api, gp) end)
 			end
 		end
-	end
-
-	------------------------------------------------------------------ eggs
-	-- into the pen (first free spot); opened there with the egg's own prompt
-	local function eggPlace(parent: Instance, kind: string, pos: UDim2, anchor: Vector2, w: number)
-		local nEgg = Kit.EggsToPlace(snap, kind)
-		if nEgg <= 0 then return end
-		Art.PriceButton({ Parent = parent, Name = "Place", Text = "PLACE (" .. nEgg .. ")", Color = "blue", Size = UDim2.fromOffset(w, if small then 48 else 40),
-			AnchorPoint = anchor, Position = pos, ZIndex = Z + 60, TextSize = 21, S = S, OnClick = function()
-				api.Close()
-				api.Action("PlaceEgg", kind)
-			end })
-	end
-
-	-- Buy xN buttons for an egg product list inside `parent` at (left, y) spanning width bw. Height 22 + BTN
-	local function buyRow(parent: Instance, list: { any }, left: number, y: number, width: number, z: number, ink: Color3)
-		local n = #list
-		local gap = 12
-		local bw = math.floor(math.min(190, (width - gap * (n - 1)) / n))
-		local total = n * bw + (n - 1) * gap
-		local x0 = left + (width - total) / 2
-		for k, p in ipairs(list) do
-			local x = x0 + (k - 1) * (bw + gap)
-			Theme.Text({ Name = "BuyLabel", Text = "Buy x" .. math.floor(tonumber(p.amount) or 1), Size = UDim2.fromOffset(bw, 22), Position = UDim2.fromOffset(x, y),
-				Max = T(17), Stroke = 2.5, StrokeColor = ink, ZIndex = z, Parent = parent })
-			Art.PriceButton({ Parent = parent, Robux = p.robux, Size = UDim2.fromOffset(bw, BTN), Position = UDim2.fromOffset(x, y + 23), ZIndex = z, TextSize = 26, S = S,
-				OnClick = function() buyProduct(api, p) end })
-		end
-	end
-
-	local scaled = section("Egg", "Scaled")
-	if #scaled > 0 then
-		local eggDef = (Config.Eggs and Config.Eggs.Scaled) or {}
-		local eggName = tostring(eggDef.name or "Monster Egg")
-		sectionBanner(eggName, HUE.egg, "egg")
-		-- wide: egg left, everything else beside it. Else the chances get the whole width under the egg (bigger on phones)
-		local wide = iw >= 600 and not small
-		local tileH, tileY = if wide then 128 else 152, if wide then 93 elseif small then 172 else 200
-		local bh = tileY + tileH + 12 + 23 + BTN + 14
-		local H = bh + LIP + TOP
-		local holder = New("Frame", { Name = "MonsterEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
-		add(holder, H)
-		local W = iw
-		local leftW = 212
-		local eggX = if wide then leftW / 2 + 2 else 104
-		local placing = Kit.EggsToPlace(snap, "Scaled") > 0 -- (the PLACE button sits under the egg)
-		local eggTop = -TOP + 2
-		local eggBottom = if wide then bh - (if placing then 50 else 6) else tileY - 12
-		local eggY = (eggTop + eggBottom) / 2
-		local body, _, _, pal = Art.CardShell(holder, UDim2.new(1, 0, 1, -TOP), UDim2.fromOffset(0, TOP), Z, { Color = HUE.egg, Anim = anim, Phase = nextPhase(), Radius = 22, Hover = false,
-			RayCX = eggX / W, RayCY = eggY / bh, GlowSize = if wide then 0.42 else 0.36, RayAlpha = 0.76 })
-		local zc = Z + 4
-		item3D({ Parent = body, Key = "Scaled", Size = UDim2.fromOffset(leftW + 6, eggBottom - eggTop), Position = UDim2.fromOffset(eggX, eggY),
-			ZIndex = zc, Scroll = scroll, Hover = body }, function()
-			return Art.Egg(body, 140, UDim2.fromOffset(eggX, eggY), Vector2.new(0.5, 0.5), zc, "Scaled")
-		end)
-		-- title row
-		local left = leftW + 8
-		local tRight = W - 16
-		local titleMax = if wide then 36 else 38
-		local tw = math.min(tRight - left - 160, textW(string.upper(eggName), titleMax) + 14)
-		Gloss.Title({ Name = "Title", Parent = body, Text = string.upper(eggName), Size = UDim2.fromOffset(tw, 44), Position = UDim2.fromOffset(left, 7), XAlign = "Left",
-			Max = titleMax, TextStroke = 4.5, Ink = pal.ink, ZIndex = zc + 4 })
-		Art.Ribbon(body, "New!", UDim2.fromOffset(left + tw + 38, 30), 66, 29, zc + 6, anim)
-		oddsChip(body, UDim2.new(1, if small then -80 else -70, 0, 12), zc + 6, function()
-			api.Open("Odds", "Scaled")
-		end)
-		Theme.Text({ Name = "Subtitle", Text = "Every monster beats your best!", Size = UDim2.fromOffset(tRight - left, 26), Position = UDim2.fromOffset(left, 50),
-			XAlign = "Left", Max = T(20), Stroke = 3, StrokeColor = pal.ink, ZIndex = zc + 4, Parent = body })
-		eggPlace(body, "Scaled", if wide then UDim2.new(0, eggX, 1, -10) else UDim2.fromOffset(left + 76, tileY - 28), Vector2.new(0.5, 1), 150)
-		-- odds tiles
-		local slots = (type(eggDef.slots) == "table" and eggDef.slots) or { 3, 4, 5, 6, 7, 8 }
-		local chances = (type(eggDef.chances) == "table" and eggDef.chances) or { 40, 27, 18, 10, 4, 1 }
-		local beat = (type(eggDef.beat) == "table" and eggDef.beat) or DEFAULT_BEAT
-		local minSize = tonumber(eggDef.minSize) or 2
-		local nT = math.min(#slots, 6)
-		local tgap = 9
-		local stripL = if wide then left else 16
-		local stripW = W - stripL - 16
-		local tileW = math.floor(math.min(112, (stripW - tgap * (nT - 1)) / math.max(1, nT)))
-		local stripX = stripL + (stripW - (nT * tileW + (nT - 1) * tgap)) / 2
-		local b = math.max(1, Kit.Unlocked(snap))
-		local best = bestIncome(snap)
-		for k = 1, nT do
-			local sIdx = Kit.SpeciesIndex(b, tonumber(slots[k]) or k)
-			local sp = Config.Species[sIdx]
-			local r = tonumber(sp and sp.rarity) or 1
-			local rcol = Gloss.Colors.Rarity[tostring(Kit.Rarity(r).name)] or Kit.RarityColor(r)
-			local x = stripX + (k - 1) * (tileW + tgap)
-			local tile = Gloss.Tile({ Name = "Odd", Parent = body, Color = rcol, Size = UDim2.fromOffset(tileW, tileH), Position = UDim2.fromOffset(x, tileY), Radius = 14, ZIndex = zc + 2 })
-			local ink = tile.Pal.ink
-			if k == nT then -- the rarest one
-				tile.Outline.Color, tile.Outline.Thickness = Color3.new(1, 1, 1), 4
-				New("UIGradient", { Color = Theme.RainbowSeq(), Rotation = 45, Parent = tile.Outline })
-			end
-			local thumb = math.min(tileW + 26, if small then 104 else 88) -- (a monster fills about 2/3 of its picture)
-			if sp then
-				Thumbs.Make({ Parent = tile.Content, s = sIdx, m = 1, Size = UDim2.fromOffset(thumb, thumb), Position = UDim2.new(0.5, 0, 0, 3), AnchorPoint = Vector2.new(0.5, 0),
-					ZIndex = zc + 4 })
-			end
-			-- chance, straddling the top edge
-			Art.Chip(tile.Content, tostring(chances[k] or 0) .. "%", UDim2.fromOffset(math.min(tileW - 10, 62), 26), UDim2.new(0.5, 0, 0, -11), zc + 10,
-				{ Anchor = Vector2.new(0.5, 0), Max = T(18), Stroke = 2.5 })
-			-- "+N% BETTER"
-			local pct = tonumber(beat[k]) or 0
-			local pctH, wordH = 22, if small then 20 else 14
-			local foot = if small then 26 else 23
-			Theme.Text({ Name = "Pct", Text = "+" .. pct .. "%", Size = UDim2.new(1, -2, 0, pctH + 2), Position = UDim2.new(0.5, 0, 1, -foot - wordH - pctH + 2), AnchorPoint = Vector2.new(0.5, 0),
-				Max = 22, Stroke = 3, StrokeColor = ink, Color = hex("fff27a"), ZIndex = zc + 13, Parent = tile.Content })
-			Theme.Text({ Name = "Word", Text = "BETTER", Size = UDim2.new(1, -4, 0, wordH + 1), Position = UDim2.new(0.5, 0, 1, -foot - wordH), AnchorPoint = Vector2.new(0.5, 0),
-				Max = T(13), Stroke = 2, StrokeColor = ink, ZIndex = zc + 13, Parent = tile.Content })
-			-- resulting income: at least best * (1 + beat%), never below the species' natural income at the egg's min size
-			if sp then
-				local natural = Kit.Income({ s = sIdx, z = minSize, m = 1 })
-				local inc = if best > 0 then math.max(best * (1 + pct / 100), natural) else natural
-				Theme.Text({ Name = "Income", Text = Kit.Money(inc) .. "/s", Size = UDim2.new(1, -4, 0, foot - 5), Position = UDim2.new(0.5, 0, 1, -foot), AnchorPoint = Vector2.new(0.5, 0),
-					Max = T(16), Stroke = 2.5, StrokeColor = ink, Color = hex("b8ff9a"), ZIndex = zc + 13, Parent = tile.Content })
-			end
-		end
-		buyRow(body, scaled, stripL, tileY + tileH + 10, stripW, zc + 20, pal.ink)
-	end
-
-	local rainbow = section("Egg", "Rainbow")
-	if #rainbow > 0 then
-		local eggDef = (Config.Eggs and Config.Eggs.Rainbow) or {}
-		sectionBanner(tostring(eggDef.name or "Rainbow Egg"), HUE.rainbow, "rainbow", { Rainbow = true })
-		local placeable = Kit.EggsToPlace(snap, "Rainbow") > 0 -- (the PLACE button sits under the egg)
-		local bh = 122 + 23 + BTN + 14
-		if placeable then bh += 20 end
-		local H = bh + LIP + TOP
-		local holder = New("Frame", { Name = "RainbowEgg", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = scroll })
-		add(holder, H)
-		local top, bottom = -TOP + 2, bh - (if placeable then (if small then 60 else 50) else 4)
-		local body, _, _, pal = Art.CardShell(holder, UDim2.new(1, 0, 1, -TOP), UDim2.fromOffset(0, TOP), Z, { Color = "purple", Seq = RAINBOW, GradRot = 12, Anim = anim, Phase = nextPhase(),
-			RayCX = 108 / iw, RayCY = 0.42, GlowSize = 0.4, Hover = false, Radius = 22 })
-		local zc = Z + 6
-		item3D({ Parent = body, Key = "Rainbow", Size = UDim2.fromOffset(212, bottom - top), Position = UDim2.fromOffset(108, (top + bottom) / 2),
-			ZIndex = zc, Scroll = scroll, Hover = body }, function()
-			return Art.Egg(body, 124, UDim2.fromOffset(104, (top + bottom) / 2), Vector2.new(0.5, 0.5), zc, "Rainbow")
-		end)
-		Art.Chip(body, "LIMITED", UDim2.fromOffset(if small then 96 else 88, 28), UDim2.fromOffset(-5, -7), zc + 10, { Max = T(16), Hue = "red", Stroke = 2.5 })
-		oddsChip(body, UDim2.new(1, if small then -80 else -70, 0, 12), zc + 10, function()
-			api.Open("Odds", "Rainbow")
-		end)
-		eggPlace(body, "Rainbow", UDim2.new(0, 108, 1, -10), Vector2.new(0.5, 1), 150)
-		local left = 220
-		local tw = iw - left - 16
-		Gloss.Title({ Name = "Title", Parent = body, Text = string.upper(tostring(eggDef.name or "Rainbow Egg")), Size = UDim2.fromOffset(math.min(tw - 84, 340), 44),
-			Position = UDim2.fromOffset(left, 7), XAlign = "Left", Max = 36, TextStroke = 4.5, Ink = pal.ink, ZIndex = zc + 4 })
-		Theme.Text({ Name = "Desc", Text = tostring(eggDef.desc or "Hatches a random Rainbow MASSIVE monster!"), Size = UDim2.fromOffset(tw, 56), Position = UDim2.fromOffset(left, 52),
-			XAlign = "Left", Max = T(20), Stroke = 3, StrokeColor = pal.ink, ZIndex = zc + 4, Parent = body })
-		buyRow(body, rainbow, left, bh - 14 - BTN - 23, tw, zc + 20, pal.ink)
 	end
 
 	------------------------------------------------------------------ Codes (bottom)

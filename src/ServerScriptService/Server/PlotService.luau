@@ -1386,7 +1386,8 @@ function PlotService.SetDummy(plotIndex: number, dummyIndex: number)
 	plot.dummyIndex = d
 end
 
-function PlotService.SetChestReady(plotIndex: number, ready: boolean)
+-- wait = "5h 12m" until the next one (nil: nobody's chest, no text)
+function PlotService.SetChestReady(plotIndex: number, ready: boolean, wait: string?)
 	local plot = plots[plotIndex]
 	if not plot or not plot.chest then
 		return
@@ -1394,7 +1395,12 @@ function PlotService.SetChestReady(plotIndex: number, ready: boolean)
 	local on = ready == true
 	plot.chest.light.Enabled = on
 	plot.chest.emitter.Enabled = on
-	plot.chest.gui.Enabled = on
+	plot.chest.gui.Enabled = on or wait ~= nil
+	local status = plot.chest.status
+	if typeof(status) == "Instance" then
+		status.Text = if on then "Ready to claim!" else "Next in " .. tostring(wait or "")
+		status.TextColor3 = if on then hex("fff3a0") else hex("ffffff")
+	end
 	plot.chest.glow.Material = if on then M.Neon else M.Plastic
 	plot.chest.glow.Color = if on then hex("fff3a0") else hex("c9a24a")
 end

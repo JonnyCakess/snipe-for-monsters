@@ -564,18 +564,18 @@ function Signs.Chest(par: Instance, C: CFrame, plotIndex: number): any
 		Acceleration = V3(0, 2, 0),
 		Enabled = false,
 	}, lid)
-	local top = Build.billboard(lid, 5, 1.6, V3(0, 3.1, 0), 140)
-	label(top, "FREE", "ffd23f", 0, 0, 1, 1, 3)
+	local top = Build.billboard(lid, 7.5, 1.5, V3(0, 3.1, 0), 140)
+	label(top, "DAILY CHEST", "ffd23f", 0, 0, 1, 1, 3)
 	local gui = Build.billboard(lid, 5.5, 0.8, V3(0, 2, 0), 140)
 	gui.Enabled = false
-	label(gui, "Ready to claim!", "fff3a0", 0, 0, 1, 1, 2)
-	Build.prompt(f, C * CN(0, 2.5, -3), "Chest", plotIndex, "Open", "Free Chest")
+	local status = label(gui, "Ready to claim!", "fff3a0", 0, 0, 1, 1, 2)
+	Build.prompt(f, C * CN(0, 2.5, -3), "Chest", plotIndex, "Open", "Daily Chest")
 	-- loose coins beside the chest (outside its folder: the chest bobs, these do not)
 	for _, e in ipairs({ { 3.4, -0.9, 0.9, 0.5 }, { 3.9, 0.3, 0.8, 0.9 }, { -3.5, -0.6, 0.8, 0.4 } }) do
 		P(par, V3(e[3], e[4], e[3]), C * CN(e[1], e[4] / 2 + 0.1, e[2]), "f0bf3e", M.Plastic, STUDS_NS)
 	end
 	f.Parent = par
-	return { light = lightObj, emitter = emitter, gui = gui, glow = glow }
+	return { light = lightObj, emitter = emitter, gui = gui, glow = glow, status = status }
 end
 
 ----------------------------------------------------------------------------
