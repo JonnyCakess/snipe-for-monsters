@@ -97,7 +97,7 @@ def setup(name,**kw):
             return True
         cut=0
         for a,o in enumerate(ps):
-            V=D[a][0]; lo,hi=D[a][2],D[a][3]; near=[j for j in range(len(ps)) if j!=a and all(D[j][2][i]<hi[i] and D[j][3][i]>lo[i] for i in range(3))]
+            V=D[a][0]; lo,hi=D[a][2],D[a][3]; near=[j for j in range(len(ps)) if j!=a and not ps[j].get('shell') and all(D[j][2][i]<hi[i] and D[j][3][i]>lo[i] for i in range(3))]
             kill=set(); 
             for j in near:
                 iv=[inside(v,j) for v in V]

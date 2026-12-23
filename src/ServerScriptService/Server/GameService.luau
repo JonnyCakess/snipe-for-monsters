@@ -1184,7 +1184,15 @@ end
 ----------------------------------------------------------------------------
 -- Catch delivery (shared by Shoot and the egg reward)
 ----------------------------------------------------------------------------
-deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean, source: string, force: { z: number?, m: number?, minZ: number?, beat: number? }?)
+-- longest time from the answer of the server to the hatch on the catcher's screen: bullet camera, dice tray, egg show.
+-- EGG_SHOW[z] = plop + growth + cracks, the same times as EggShow.GrowPlan (Client; tests/egggrow compares them)
+local EGG_SHOW = { 2.55, 3.6, 4.4, 5.1, 5.76, 6.42, 7.12, 8.77 }
+local function showSeconds(z: number, m: number, shot: boolean, dice: number): number
+	local t = (EGG_SHOW[z] or 8.77) + (if m > 1 then 0.45 else 0) + 0.3
+	return if shot then t + 1.5 + 1.4 + 0.67 * dice else t
+end
+
+deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean, source: string, force: { z: number?, m: number?, minZ: number?, beat: number?, dice: number? }?)
 	local d = st.data
 	local player = st.player
 	-- v10: admin server luck stacks multiplicatively with dice / Lucky Snipe / x2 Luck (skipped when size AND
@@ -1280,7 +1288,8 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		-- "hamishdown5 caught RUBY COSMIC MAMMOTH (1 in 231,347)"
 		local text = player.DisplayName .. " caught " .. string.upper(Config.FullName(pet)) .. " (1 in " .. commas(odds) .. ")"
 		local color = (rar and rar.color) or GOLD
-		task.delay(if source == "shoot" then 3 else 1, function()
+		-- not before the catcher has seen the egg reach its size (it would give the result away)
+		task.delay(showSeconds(z, m, source == "shoot", force and force.dice or 0), function()
 			AnnounceRemote:FireAllClients(text, color, "catch")
 		end)
 	end
@@ -1373,7 +1382,7 @@ local function onShoot(player: Player, wildId: any)
 		luck *= 2
 	end
 
-	local res = deliverCatch(st, w.s, w.b, luck, isLucky, "shoot")
+	local res = deliverCatch(st, w.s, w.b, luck, isLucky, "shoot", { dice = #types })
 	res.wildId = wildId
 	res.dice = dice
 	res.diceType = types[1]

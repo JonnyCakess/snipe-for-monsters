@@ -1,5 +1,5 @@
 -- Snipe for Monsters :: Robux shop art + widgets (v9 shop redesign). Everything is built from GUI frames (no images):
--- glossy card shells with rotating sunburst rays, ribbons, section banners, Robux price buttons, and product icons
+-- v19: card shells, wrapped ribbons, section plates, price buttons and sunken state plates on top of UI/Gloss, and product icons
 -- (banded bill stacks, money bag, gold-trimmed treasure chests, scope targets, clovers, tiered dice, eggs, robux hex).
 -- Composite shapes use an "ink pass": every piece is drawn first a little bigger in the outline colour, then filled
 -- on top, so unions (bag, clover, egg) get one clean outer outline. Used by PanelRobux.luau.
@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 
 local New = Theme.New
 local hex = Kit.Hex
@@ -134,15 +135,21 @@ end
 ----------------------------------------------------------------------------
 -- animation: one RenderStepped connection per shop build drives rays + shines
 ----------------------------------------------------------------------------
-export type Animator = { Add: (self: Animator, fn: (t: number) -> ()) -> (), Stop: (self: Animator) -> () }
+export type Animator = { Add: (self: Animator, fn: (t: number) -> (), what: GuiObject?) -> (), Stop: (self: Animator) -> () }
 
+-- owner = what lives as long as the animation (usually the scroll). Add(fn, what): fn rests while `what` is scrolled out of it
 function Art.Animator(owner: Instance): Animator
-	local fns: { (number) -> () } = {}
+	local fns: { any } = {}
+	local function away(what: GuiObject?): boolean
+		if not what or not owner:IsA("ScrollingFrame") then return false end
+		local p, s, q, w = what.AbsolutePosition, what.AbsoluteSize, owner.AbsolutePosition, owner.AbsoluteSize
+		return p.Y > q.Y + w.Y or p.Y + s.Y < q.Y or p.X > q.X + w.X or p.X + s.X < q.X
+	end
 	local t0 = os.clock()
 	local conn: RBXScriptConnection? = nil
 	local an: any = {}
-	function an:Add(fn: (number) -> ())
-		table.insert(fns, fn)
+	function an:Add(fn: (number) -> (), what: GuiObject?)
+		table.insert(fns, { fn, what })
 		pcall(fn, 0)
 		if not conn then
 			conn = RunService.RenderStepped:Connect(function()
@@ -152,7 +159,9 @@ function Art.Animator(owner: Instance): Animator
 					return
 				end
 				local t = os.clock() - t0
-				for _, f in ipairs(fns) do f(t) end
+				for _, f in ipairs(fns) do
+					if not away(f[2]) then f[1](t) end
+				end
 			end)
 		end
 	end
@@ -195,43 +204,49 @@ function Art.Hoverable(target: GuiObject, sc: UIScale, up: number?, down: number
 	end)
 end
 
--- slowly rotating sunburst inside `parent` (clipped by an inset frame). Returns the clip frame.
+-- sunburst inside `parent` (clipped by an inset frame): rays that start behind the item and fade out before the card's edge, on a
+-- soft light. Turns slowly on FxTier FULL only. Returns the clip frame ("Spin" + "Glow" can be moved by the caller).
 function Art.Rays(parent: Instance, z: number, anim: Animator?, o: { [string]: any }?): Frame
 	local op = o or {}
 	local inset = op.Inset or 3
 	local clip = New("Frame", { Name = "RayClip", BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(inset, inset),
 		Size = UDim2.new(1, -2 * inset, 1, -2 * inset), ZIndex = z, Parent = parent })
+	local at = UDim2.fromScale(op.CX or 0.5, op.CY or 0.42)
 	local spin = New("Frame", { Name = "Spin", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(op.CX or 0.5, op.CY or 0.42), Size = UDim2.fromScale(1.6, 1.6), ZIndex = z, Parent = clip })
+		Position = at, Size = UDim2.fromScale(1.7, 1.7), ZIndex = z, Parent = clip })
 	New("UIAspectRatioConstraint", { AspectRatio = 1, AspectType = Enum.AspectType.ScaleWithParentSize, DominantAxis = Enum.DominantAxis.Width, Parent = spin })
-	local n = op.Count or 10
-	local alpha = op.Alpha or 0.8
+	local n = op.Count or 7
+	local alpha = op.Alpha or 0.72
+	local mid = alpha + (1 - alpha) * 0.45
 	for i = 1, n do
-		local r = New("Frame", { Name = "Ray", BackgroundColor3 = op.Color or WHITE, BackgroundTransparency = alpha, BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(op.Width or 0.13, 1),
+		local r = New("Frame", { Name = "Ray", BackgroundColor3 = op.Color or WHITE, BackgroundTransparency = 0, BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(op.Width or 0.105, 1),
 			Rotation = (i - 1) * (180 / n), ZIndex = z, Parent = spin })
 		New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.15),
-			NumberSequenceKeypoint.new(0.4, 0.55),
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.18, mid),
+			NumberSequenceKeypoint.new(0.4, alpha),
 			NumberSequenceKeypoint.new(0.5, 1),
-			NumberSequenceKeypoint.new(0.6, 0.55),
-			NumberSequenceKeypoint.new(1, 0.15),
+			NumberSequenceKeypoint.new(0.6, alpha),
+			NumberSequenceKeypoint.new(0.82, mid),
+			NumberSequenceKeypoint.new(1, 1),
 		}), Parent = r })
 	end
-	-- soft glow behind the icon
-	local glow = New("Frame", { Name = "Glow", BackgroundColor3 = op.GlowColor or WHITE, BackgroundTransparency = op.GlowAlpha or 0.72, BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(op.CX or 0.5, op.CY or 0.42), Size = UDim2.fromScale(op.GlowSize or 0.62, op.GlowSize or 0.62),
-		ZIndex = z, Parent = clip })
-	New("UIAspectRatioConstraint", { AspectRatio = 1, Parent = glow })
-	New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = glow })
-	if anim then
-		local base = op.Phase or 0
+	-- soft light behind the item: three discs, so there is no hard edge
+	local glowAlpha, glowSize = op.GlowAlpha or 0.86, op.GlowSize or 0.8
+	for _, k in ipairs({ 1, 0.78, 0.55 }) do
+		local glow = New("Frame", { Name = "Glow", BackgroundColor3 = op.GlowColor or WHITE, BackgroundTransparency = glowAlpha, BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = at, Size = UDim2.fromScale(glowSize * k, glowSize * k), ZIndex = z, Parent = clip })
+		New("UIAspectRatioConstraint", { AspectRatio = 1, Parent = glow })
+		New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = glow })
+	end
+	local base = op.Phase or 0
+	spin.Rotation = base
+	if anim and Gloss.Tier() == "FULL" then
 		local speed = op.Speed or 9
 		anim:Add(function(t)
 			spin.Rotation = (base + t * speed) % 360
-		end)
-	else
-		spin.Rotation = op.Phase or 0
+		end, clip)
 	end
 	return clip
 end
@@ -259,7 +274,7 @@ function Art.Shine(parent: GuiObject, radius: UDim?, z: number, anim: Animator?,
 		local k = ((t + phase) % period) / sweep
 		g.Offset = Vector2.new(if k <= 1 then -1 + 2 * k else 1, 0)
 	end
-	if anim then anim:Add(at) else at(0) end
+	if anim then anim:Add(at, parent) else at(0) end
 	return f
 end
 
@@ -278,7 +293,7 @@ end
 -- small glyphs
 ----------------------------------------------------------------------------
 -- Robux hexagon (pointy top) with a rounded square hole. hole = colour behind the glyph
-function Art.Robux(parent: Instance?, size: number, z: number, hole: Color3?, pos: UDim2?, anchor: Vector2?, order: number?): Frame
+function Art.Robux(parent: Instance?, size: number, z: number, hole: Color3?, pos: UDim2?, anchor: Vector2?, order: number?, inkColor: Color3?): Frame
 	local a = Art.Canvas(parent, size, pos, anchor, z, "Robux", order)
 	local function hexa(rad: number, col: Color3, zz: number, name: string)
 		for i = 0, 2 do
@@ -286,7 +301,7 @@ function Art.Robux(parent: Instance?, size: number, z: number, hole: Color3?, po
 		end
 	end
 	local ink = math.max(1.2, size * 0.07) / size * 100
-	hexa(48, INK, z, "Ink")
+	hexa(48, inkColor or INK, z, "Ink")
 	hexa(48 - ink, WHITE, z + 1, "Hex")
 	hexa(27, hole or hex("2fae3a"), z + 2, "Hole")
 	box(a, 50, 50, 24, 24, z + 3, { Color = WHITE, R = 0.22, Name = "Core" })
@@ -667,252 +682,291 @@ function Art.ProductIcon(parent: Instance, kind: string, tier: number, size: num
 end
 
 ----------------------------------------------------------------------------
--- widgets
+-- widgets (v19): bodies, buttons and pills come from UI/Gloss, this part only puts shop shapes together.
+-- finishes: CANDY = buy / equip buttons, ribbons; CARD = item cards; WELL = locked, owned, equipped, section names
 ----------------------------------------------------------------------------
--- card shell: drop shadow, gradient body with thick outline, inner rim light, rays, gloss. Returns (body, holder, scale)
--- o: Top, Bottom | Seq + GradRot, Radius, Stroke, RayAlpha, RayCY, Phase, Anim, Hover (bool), Name, Order
-function Art.CardShell(parent: Instance, size: UDim2, pos: UDim2?, z: number, o: { [string]: any }): (Frame, Frame, UIScale)
-	local radius = UDim.new(0, o.Radius or 14)
+-- one colour from what the callers pass: a palette name / Color3 / palette, or the old { top, bottom } pair
+local function hueOf(c: any): any
+	if type(c) == "table" and not c.hi then
+		return Gloss.Palette(Gloss.Lift(c[1]):Lerp(Gloss.Lift(c[2] or c[1]), 0.4))
+	end
+	return Gloss.Palette(c)
+end
+Art.HueOf = hueOf
+
+-- the matte version of a card colour (can't be bought now): same hue, dusty but not grey. For CardShell { Locked = true }
+function Art.Dusty(c: Color3): any
+	local h, s = c:ToHSV()
+	return Gloss.Palette(Color3.fromHSV(h, math.clamp(s * 0.78, 0, 0.62), 0.7))
+end
+
+-- height in px of a frame of `size` inside `parent` (nil when it hangs on an automatic size)
+local function pxHeight(parent: Instance?, size: UDim2): number?
+	if size.Y.Scale == 0 then return size.Y.Offset end
+	if parent and parent:IsA("GuiObject") and (parent :: any).Size.Y.Scale == 0 then
+		local h = (parent :: any).Size.Y.Offset * size.Y.Scale + size.Y.Offset
+		if h > 0 then return h end
+	end
+	return nil
+end
+
+-- card shell: shadow, lip and outline in the card's own hue, one light line, a calm sunburst. Returns (body, holder, scale, palette)
+-- o: Color (Gloss colour) | Top + Bottom | Seq + GradRot (Color still gives lip and outline), Locked (matte and sunken: no lip,
+--    light, burst or shadow), Selected (white outline), Radius, Stroke, StrokeColor, Rays (false), RayAlpha, RayCY, Phase, Anim,
+--    Hover (bool), Name, Order, Lip (px)
+function Art.CardShell(parent: Instance, size: UDim2, pos: UDim2?, z: number, o: { [string]: any }): (Frame, Frame, UIScale, any)
+	local p = if o.Color ~= nil then Gloss.Palette(o.Color) else hueOf({ o.Top or hex("4a4f5c"), o.Bottom or hex("2c2f37") })
+	local r = o.Radius or 16
+	local radius = UDim.new(0, r)
+	local lip = if o.Locked then 0 else o.Lip or 6
+	local h = pxHeight(parent, size)
+	if h and h < 90 then lip = math.min(lip, 4) end
 	local holder = New("Frame", { Name = o.Name or "Card", BackgroundTransparency = 1, Size = size, Position = pos or UDim2.new(),
 		AnchorPoint = o.Anchor or Vector2.zero, LayoutOrder = o.Order or 0, ZIndex = z, Parent = parent })
 	local sc = New("UIScale", { Parent = holder })
-	local shadow = New("Frame", { Name = "Shadow", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 5), Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = holder })
-	New("UICorner", { CornerRadius = radius, Parent = shadow })
-	local body = New("Frame", { Name = "Body", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = z + 1, Parent = holder })
+	local base = New("Frame", { Name = "Lip", BackgroundColor3 = p.lip, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = holder })
+	New("UICorner", { CornerRadius = radius, Parent = base })
+	local line = Theme.Stroke(base, if o.Selected then 4.5 else (o.Stroke or 3), if o.Selected then WHITE else (o.StrokeColor or p.ink), true)
+	;(line :: any).BorderStrokePosition = Enum.BorderStrokePosition.Outer
+	if not o.Locked and Gloss.Tier() == "FULL" then
+		New("UIShadow", { BlurRadius = UDim.new(0, 8), Offset = UDim2.fromOffset(0, 7), Transparency = 0.62, Color = hex("070a2a"), ZIndex = -1, Parent = base })
+	end
+	local body = New("Frame", { Name = "Body", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -lip), ZIndex = z + 1, Parent = holder })
 	New("UICorner", { CornerRadius = radius, Parent = body })
-	Theme.Stroke(body, o.Stroke or 3.5, o.StrokeColor or INK, true)
 	local g = New("UIGradient", { Rotation = o.GradRot or 90, Parent = body })
 	if o.Seq then
 		g.Color = o.Seq
+	elseif o.Locked then
+		g.Color = ColorSequence.new(p.low, p.mid)
 	else
-		g.Color = ColorSequence.new(o.Top or hex("4a4f5c"), o.Bottom or hex("2c2f37"))
+		g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, p.hi:Lerp(p.mid, 0.45)), ColorSequenceKeypoint.new(0.4, p.mid), ColorSequenceKeypoint.new(1, p.low) })
 	end
-	if o.Rays ~= false then
-		Art.Rays(body, z + 1, o.Anim, { Alpha = o.RayAlpha or 0.78, CY = o.RayCY or 0.4, Phase = o.Phase or 0, GlowAlpha = o.GlowAlpha })
+	if o.Locked then
+		-- shade under the upper edge = lies deeper than the window
+		local sh = New("Frame", { Name = "Shade", BackgroundColor3 = p.ink, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 26), ZIndex = z + 1, Parent = body })
+		New("UICorner", { CornerRadius = radius, Parent = sh })
+		New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.45, 1), Parent = sh })
+	else
+		if o.Rays ~= false then
+			Art.Rays(body, z + 1, o.Anim, { Alpha = o.RayAlpha or 0.72, CX = o.RayCX, CY = o.RayCY or 0.4, Phase = o.Phase or 0, GlowAlpha = o.GlowAlpha, GlowColor = p.hi:Lerp(WHITE, 0.15), Color = p.hi:Lerp(WHITE, 0.35),
+				GlowSize = o.GlowSize, Inset = math.ceil(r * 0.32) })
+		end
+		Gloss.Rim(body, 2.5)
 	end
-	-- inner rim light
-	local rim = New("Frame", { Name = "Rim", BackgroundTransparency = 1, Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), ZIndex = z + 2, Parent = body })
-	New("UICorner", { CornerRadius = UDim.new(0, math.max(2, (o.Radius or 14) - 2)), Parent = rim })
-	local rs = Theme.Stroke(rim, 2, WHITE, true)
-	rs.Transparency = 0.55
-	New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.7), NumberSequenceKeypoint.new(1, 1) }), Parent = rs })
-	Art.Gloss(body, z + 2, radius, 0.32, 0.72)
 	if o.Hover ~= false then Art.Hoverable(body, sc) end
-	return body, holder, sc
+	return body, holder, sc, p
 end
 
--- glossy Robux price button: [hex] 64. opts: Parent, Size, Position, AnchorPoint, ZIndex, Robux, Text (instead of a price),
--- Colors {top, bottom}, TextSize, OnClick, Name, LayoutOrder, Icon (false = no robux glyph), Sound
-function Art.PriceButton(opts: { [string]: any }): { Holder: Frame, Btn: TextButton }
-	local z = opts.ZIndex or 5
-	local cols = opts.Colors or { hex("7df25f"), hex("25a93a") }
-	local holder = New("Frame", { Name = opts.Name or "Price", BackgroundTransparency = 1, Size = opts.Size, Position = opts.Position or UDim2.new(),
-		AnchorPoint = opts.AnchorPoint or Vector2.zero, LayoutOrder = opts.LayoutOrder or 0, ZIndex = z, Parent = opts.Parent })
-	local sc = New("UIScale", { Parent = holder })
-	local radius = UDim.new(0, opts.Radius or 10)
-	local shadow = New("Frame", { Name = "Shadow", BackgroundColor3 = Theme.Darker(cols[2], 0.5), BorderSizePixel = 0, Position = UDim2.fromOffset(0, 4),
-		Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = holder })
-	New("UICorner", { CornerRadius = radius, Parent = shadow })
-	Theme.Stroke(shadow, 3, INK, true)
-	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = WHITE, BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1), ZIndex = z + 1, Parent = holder })
-	New("UICorner", { CornerRadius = radius, Parent = btn })
-	Theme.Stroke(btn, 3, INK, true)
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, cols[1]),
-		ColorSequenceKeypoint.new(0.5, cols[1]:Lerp(cols[2], 0.45)),
-		ColorSequenceKeypoint.new(0.52, cols[1]:Lerp(cols[2], 0.62)),
-		ColorSequenceKeypoint.new(1, cols[2]),
-	}), Parent = btn })
-	local gl = New("Frame", { Name = "Gloss", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 3),
-		Size = UDim2.new(1, -10, 0.42, 0), ZIndex = z + 1, Parent = btn })
-	New("UICorner", { CornerRadius = UDim.new(0, math.max(3, (opts.Radius or 10) - 3)), Parent = gl })
-	New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0.85) }), Parent = gl })
-	local row = New("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z + 2, Parent = btn })
+-- [hex] 64 in the middle of `parent` (price of a button). Returns the amount label
+function Art.PriceRow(parent: Instance, text: string, ts: number, z: number, pal: any, robux: boolean): TextLabel
+	local row = New("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = parent })
 	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
-	local ts = opts.TextSize or 20
-	if opts.Icon ~= false and opts.Text == nil then
-		Art.Robux(row, math.floor(ts * 1.05), z + 3, cols[1]:Lerp(cols[2], 0.55), nil, nil, 1)
-	end
-	local l = Theme.Text({ Name = "Amount", Text = opts.Text or tostring(opts.Robux or "?"), Size = UDim2.fromOffset(0, ts + 6), Max = ts, Stroke = 2.5,
-		ZIndex = z + 3, LayoutOrder = 2, Parent = row })
+	if robux then Art.Robux(row, math.floor(ts * 1.1), z + 1, pal.low, nil, nil, 1, pal.ink) end
+	local l = Theme.Text({ Name = "Amount", Text = text, Size = UDim2.fromOffset(0, ts + 6), Max = ts, Stroke = math.clamp(ts * 0.11, 2, 3.5), StrokeColor = pal.ink,
+		ZIndex = z + 1, LayoutOrder = 2, Parent = row })
 	l.TextScaled = false
 	l.TextSize = ts
 	l.AutomaticSize = Enum.AutomaticSize.X
-	local hovering, pressed = false, false
-	local function rest()
-		Theme.Tween(sc, 0.22, { Scale = if hovering then 1.06 else 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	end
-	btn.MouseEnter:Connect(function()
-		if not hoverAllowed() then return end
-		if not hovering then Theme.Sound("hover") end
-		hovering = true
-		if not pressed then rest() end
-	end)
-	btn.MouseLeave:Connect(function()
-		hovering = false
-		pressed = false
-		rest()
-	end)
-	btn.MouseButton1Down:Connect(function()
-		pressed = true
-		Theme.Tween(sc, 0.06, { Scale = 0.9 })
-	end)
-	btn.MouseButton1Up:Connect(function()
-		pressed = false
-		rest()
-	end)
-	btn.Activated:Connect(function()
-		pressed = false
-		rest()
-		if opts.Sound ~= false then Theme.Sound(opts.Sound or "click") end
-		if opts.OnClick then task.spawn(opts.OnClick) end
-	end)
-	return { Holder = holder, Btn = btn, Label = l }
+	return l
 end
 
--- value ribbon ("Good Value" blue, "Most Value"/"Best!"/"New!" rainbow, other gold), centred at pos
-function Art.Ribbon(parent: Instance, text: string, pos: UDim2, w: number, h: number, z: number, anim: Animator?): Frame
-	local t = string.lower(text)
-	local f = New("Frame", { Name = "ValueTag", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos,
-		Size = UDim2.fromOffset(w, h), ZIndex = z, Parent = parent })
-	New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = f })
-	Theme.Stroke(f, 2.5, INK, true)
-	local g = New("UIGradient", { Rotation = 90, Parent = f })
-	local rainbow = string.find(t, "most") or string.find(t, "best") or string.find(t, "new")
-	if rainbow then
-		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, hex("ff5f8a")),
-			ColorSequenceKeypoint.new(0.3, hex("ffb347")),
-			ColorSequenceKeypoint.new(0.55, hex("c76bff")),
-			ColorSequenceKeypoint.new(1, hex("5f8bff")),
-		})
-		g.Rotation = 0
-	elseif string.find(t, "good") then
-		g.Color = ColorSequence.new(hex("7fd4ff"), hex("1f74e0"))
-	else
-		g.Color = ColorSequence.new(hex("ffe066"), hex("f08a12"))
+-- candy button with a Robux price or a word. opts: Parent, Size, Position, AnchorPoint, ZIndex, Robux, Text (instead of a price),
+-- Color (Gloss colour, default the one buy green) | Colors {top, bottom}, TextSize, OnClick, Name, LayoutOrder, Icon (false = no glyph),
+-- Sound, Radius, S (Kit.Scale: gives phones a 44 px target)
+function Art.PriceButton(opts: { [string]: any }): { Holder: Frame, Btn: TextButton }
+	local color = if opts.Colors then hueOf(opts.Colors) else opts.Color or "green"
+	local h = opts.Size.Y.Offset
+	local b = Gloss.BubbleButton({ Name = opts.Name or "Price", Parent = opts.Parent, Size = opts.Size, Position = opts.Position, AnchorPoint = opts.AnchorPoint,
+		LayoutOrder = opts.LayoutOrder, ZIndex = opts.ZIndex or 5, H = if h > 0 then h else 40, Color = color, Radius = opts.Radius, Sound = opts.Sound, OnClick = opts.OnClick })
+	local label = Art.PriceRow(b.Content, opts.Text or tostring(opts.Robux or "?"), opts.TextSize or 20, (opts.ZIndex or 5) + 3, b.Pal, opts.Icon ~= false and opts.Text == nil)
+	if opts.S then Gloss.Touch(b.Btn, nil, h, opts.S) end
+	return { Holder = b.Holder, Btn = b.Btn, Label = label, Bubble = b } :: any
+end
+
+-- white tick with its own dark edge, centred at pos
+function Art.Tick(parent: Instance, s: number, pos: UDim2, z: number, ink: Color3)
+	local a = Art.Canvas(parent, s, pos, Vector2.new(0.5, 0.5), z, "Tick")
+	for pass = 1, 2 do
+		local g = if pass == 1 then 16 else 0
+		box(a, 27, 62, 20 + g, 48 + g, z + pass - 1, { Color = if pass == 1 then ink else WHITE, R = 0.5, Rot = -45, Name = "T" })
+		box(a, 62, 49, 20 + g, 84 + g, z + pass - 1, { Color = if pass == 1 then ink else WHITE, R = 0.5, Rot = 40, Name = "T" })
 	end
-	local gl = New("Frame", { Name = "Gloss", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2),
-		Size = UDim2.new(1, -8, 0.42, 0), ZIndex = z, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = gl })
-	New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.4, 0.85), Parent = gl })
-	Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -14, 1, -5), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-		Max = math.floor(h * 0.68), Stroke = 2, ZIndex = z + 2, Parent = f })
-	if rainbow and anim then
-		Art.Shine(f, UDim.new(0.5, 0), z + 1, anim, { Alpha = 0.35, Period = 2.6, Sweep = 0.7, Phase = 0.3 })
+end
+
+-- round green badge with the tick (owned / equipped)
+function Art.CheckBadge(parent: Instance, pos: UDim2, s: number, z: number, color: any?)
+	local b = Gloss.Bubble({ Name = "Check", Parent = parent, Color = color or "green", Size = UDim2.fromOffset(s, s), Radius = UDim.new(0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = pos, ZIndex = z, Shadow = false, Glint = false, Lip = 3 })
+	Art.Tick(b.Content, s * 0.6, UDim2.fromScale(0.5, 0.5), z + 4, b.Pal.ink)
+end
+
+-- the opposite of a button: sunken and matte (OWNED, EQUIPPED, MAX, too expensive). With OnClick or Select it still takes a
+-- tap / the gamepad cursor. opts: like PriceButton + Tick (bool), Select (bool)
+function Art.StateWell(opts: { [string]: any }): any
+	local z = opts.ZIndex or 5
+	local h = opts.Size.Y.Offset
+	local w = Gloss.Well({ Name = opts.Name or "State", Parent = opts.Parent, Size = opts.Size, Position = opts.Position, AnchorPoint = opts.AnchorPoint, ZIndex = z,
+		Color = opts.Color, H = h, Radius = math.floor(h * 0.36) })
+	local pal = Gloss.Palette(opts.Color or "indigo")
+	local ts = opts.TextSize or 20
+	local row = New("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z + 1, Parent = w.Holder })
+	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
+	if opts.Tick then
+		local slot = New("Frame", { Name = "TickSlot", BackgroundTransparency = 1, Size = UDim2.fromOffset(ts * 0.9, ts), LayoutOrder = 1, ZIndex = z + 1, Parent = row })
+		Art.Tick(slot, ts * 0.9, UDim2.fromScale(0.5, 0.5), z + 1, pal.ink)
+	end
+	local l = Theme.Text({ Name = "Label", Text = opts.Text, Size = UDim2.fromOffset(0, ts + 6), Max = ts, Stroke = 2.5, StrokeColor = pal.ink, Color = opts.TextColor, ZIndex = z + 2,
+		LayoutOrder = 2, Parent = row })
+	l.TextScaled = false
+	l.TextSize = ts
+	l.AutomaticSize = Enum.AutomaticSize.X
+	if opts.OnClick or opts.Select then
+		local hit = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z + 5, Parent = w.Holder })
+		if opts.S then Gloss.Touch(hit, nil, h, opts.S) end
+		if opts.OnClick then
+			hit.Activated:Connect(function()
+				Theme.Sound("click")
+				task.spawn(opts.OnClick)
+			end)
+		end
+	end
+	return w
+end
+
+local function rainbowPair(): ColorSequence
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, hex("ff4f8a")),
+		ColorSequenceKeypoint.new(0.3, hex("ff9a2e")),
+		ColorSequenceKeypoint.new(0.62, hex("c04dff")),
+		ColorSequenceKeypoint.new(1, hex("3f7bff")),
+	})
+end
+
+-- colours of a value tag: "Good" blue, "Most" / "Best" / "New" rainbow, others gold. Returns palette, rainbow sequence?
+local function tagHue(text: string): (any, ColorSequence?)
+	local t = string.lower(text)
+	if string.find(t, "most") or string.find(t, "best") or string.find(t, "new") then return Gloss.Palettes.purple, rainbowPair() end
+	return if string.find(t, "good") then Gloss.Palettes.blue else Gloss.Palettes.gold, nil
+end
+
+local function tagBody(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2, radius: UDim, z: number): (Frame, any)
+	local pal, seq = tagHue(text)
+	local f = New("Frame", { Name = name, BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = size, ZIndex = z, Parent = parent })
+	New("UICorner", { CornerRadius = radius, Parent = f })
+	Theme.Stroke(f, 2.5, pal.ink, true)
+	New("UIGradient", { Rotation = if seq then 0 else 90, Color = seq or Gloss.BodySeq(pal), Parent = f })
+	Gloss.Rim(f, 1.5)
+	Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -10, 1, -2), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+		Max = math.floor(size.Y.Offset * 0.7), Stroke = 2.5, StrokeColor = pal.ink, ZIndex = z + 2, Parent = f })
+	return f, pal
+end
+
+-- value tag as a pill, centred at pos
+function Art.Ribbon(parent: Instance, text: string, pos: UDim2, w: number, h: number, z: number, anim: Animator?): Frame
+	local f = tagBody(parent, "ValueTag", text, UDim2.fromOffset(w, h), pos, UDim.new(0.5, 0), z)
+	if anim and Gloss.Tier() == "FULL" then
+		Art.Shine(f, UDim.new(0.5, 0), z + 1, anim, { Alpha = 0.5, Period = 4.5, Sweep = 0.8, Phase = 0.3 })
 	end
 	return f
 end
 
--- small dark chip ("ODDS", "LIMITED", "OWNED")
+-- value tag as a cloth band wrapped round a card: wider than the card, its ends fold away behind it.
+-- `holder` = the card's holder (cards are drawn from ZIndex z0 up), y = middle of the band
+function Art.Strap(holder: Instance, text: string, y: number, h: number, z0: number, z: number): Frame
+	local f, pal = tagBody(holder, "ValueTag", text, UDim2.new(1, 8, 0, h), UDim2.new(0.5, 0, 0, y), UDim.new(0, 5), z)
+	for _, sx in ipairs({ -1, 1 }) do
+		local fold = New("Frame", { Name = "Fold", BackgroundColor3 = pal.lip, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5 + sx * 0.5, sx * -2, 0, y + 6),
+			Size = UDim2.fromOffset(12, h), ZIndex = z0 - 1, Parent = holder })
+		New("UICorner", { CornerRadius = UDim.new(0, 4), Parent = fold })
+		Theme.Stroke(fold, 2.5, pal.ink, true)
+	end
+	return f
+end
+
+-- small pill ("LIMITED", "OWNED", "40%")
 function Art.Chip(parent: Instance, text: string, size: UDim2, pos: UDim2, z: number, o: { [string]: any }?): (Frame, TextLabel)
 	local op = o or {}
+	local pal = if op.Hue then Gloss.Palette(op.Hue) elseif op.Top then hueOf({ op.Top, op.Bottom }) else Gloss.Palettes.indigo
 	local f = New("Frame", { Name = op.Name or "Chip", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = size, Position = pos, AnchorPoint = op.Anchor or Vector2.zero,
 		ZIndex = z, Parent = parent })
 	New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = f })
-	Theme.Stroke(f, op.Stroke or 2, INK, true)
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(op.Top or hex("33363f"), op.Bottom or hex("17181d")), Parent = f })
-	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -10, 1, -5), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-		Max = op.Max or 14, Stroke = 1.5, Color = op.Color, ZIndex = z + 1, Parent = f })
+	Theme.Stroke(f, op.Stroke or 2, pal.ink, true)
+	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(pal.mid, pal.low), Parent = f })
+	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -8, 1, -2), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+		Max = op.Max or 14, Stroke = 2, StrokeColor = pal.ink, Color = op.Color, ZIndex = z + 1, Parent = f })
 	return f, l
 end
 
--- section banner: fading side rules + glossy coloured ribbon with an icon badge and title.
--- pal = { top, bottom, dark }; iconFn(canvas, size, z) draws the badge icon. Returns holder (Name "Section", label Name "Label")
-function Art.Section(parent: Instance, title: string, pal: { Color3 }, order: number, z: number, iconFn: ((Frame, number, number) -> ())?, o: { [string]: any }?): Frame
+-- section name: a sunken plate in the section's hue between two lines (matte on purpose, so it is not taken for a button) with
+-- the section's picture on a bubble. pal = Gloss colour or { top, bottom }; iconFn(canvas, size, z) draws the picture.
+-- Returns holder (Name "Section", label Name "Label"). o: Rainbow, Max (text size)
+function Art.Section(parent: Instance, title: string, pal: any, order: number, z: number, iconFn: ((Frame, number, number) -> ())?, o: { [string]: any }?): Frame
 	local op = o or {}
 	local H = 46
+	local p = hueOf(pal)
 	local holder = New("Frame", { Name = "Section", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), LayoutOrder = order, ZIndex = z, Parent = parent })
 	holder:SetAttribute("Title", title)
-	local w = math.clamp(#title * 13 + 92, 190, 340)
+	local w = math.clamp(#title * 13 + 100, 190, 340)
 	for _, side in ipairs({ -1, 1 }) do
-		local rule = New("Frame", { Name = "Rule", BackgroundColor3 = pal[1], BorderSizePixel = 0, AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
-			Position = UDim2.new(0.5, side * (w / 2 + 6), 0.5, 2), Size = UDim2.new(0.5, -(w / 2 + 10), 0, 4), ZIndex = z, Parent = holder })
+		local rule = New("Frame", { Name = "Rule", BackgroundColor3 = p.hi, BorderSizePixel = 0, AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
+			Position = UDim2.new(0.5, side * (w / 2 + 8), 0.5, 1), Size = UDim2.new(0.5, -(w / 2 + 12), 0, 5), ZIndex = z, Parent = holder })
 		New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = rule })
-		New("UIGradient", { Rotation = 0, Transparency = NumberSequence.new(if side < 0 then 1 else 0.15, if side < 0 then 0.15 else 1), Parent = rule })
+		New("UIGradient", { Rotation = 0, Transparency = NumberSequence.new(if side < 0 then 1 else 0.1, if side < 0 then 0.1 else 1), Parent = rule })
 	end
-	local rib = New("Frame", { Name = "Pill", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(w, 36), ZIndex = z + 1, Parent = holder })
-	New("UICorner", { CornerRadius = UDim.new(0, 12), Parent = rib })
-	Theme.Stroke(rib, 3, INK, true)
-	local g = New("UIGradient", { Rotation = 90, Parent = rib })
+	local well = Gloss.Well({ Name = "Pill", Parent = holder, Color = p, Size = UDim2.fromOffset(w, 36), Radius = UDim.new(0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), ZIndex = z + 1 })
+	local rib = well.Holder
 	if op.Rainbow then
-		g.Color = Theme.RainbowSeq()
-		g.Rotation = 0
-	else
-		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, pal[1]),
-			ColorSequenceKeypoint.new(0.5, pal[1]:Lerp(pal[2], 0.5)),
-			ColorSequenceKeypoint.new(0.52, pal[1]:Lerp(pal[2], 0.7)),
-			ColorSequenceKeypoint.new(1, pal[2]),
-		})
+		local g = rib:FindFirstChildOfClass("UIGradient")
+		if g then
+			g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("b0204e")), ColorSequenceKeypoint.new(0.3, hex("b85a10")), ColorSequenceKeypoint.new(0.55, hex("1f8a3c")),
+				ColorSequenceKeypoint.new(0.78, hex("1c62b8")), ColorSequenceKeypoint.new(1, hex("6a2cc0")) })
+			g.Rotation = 0
+		end
 	end
-	Art.Gloss(rib, z + 1, UDim.new(0, 12), 0.45, 0.6)
-	-- bottom shade band
-	local sh = New("Frame", { Name = "Shade", BackgroundColor3 = pal[3] or Theme.Darker(pal[2], 0.6), BackgroundTransparency = 0.55, BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 6), ZIndex = z + 1, Parent = rib })
-	New("UICorner", { CornerRadius = UDim.new(0, 12), Parent = sh })
 	local hasIcon = iconFn ~= nil
-	local lbl = Theme.Text({ Name = "Label", Text = title, Size = UDim2.new(1, if hasIcon then -62 else -24, 1, -8), Position = UDim2.new(0.5, if hasIcon then 14 else 0, 0.5, -1),
-		AnchorPoint = Vector2.new(0.5, 0.5), Max = 22, Stroke = 3, ZIndex = z + 3, Parent = rib })
+	Theme.Text({ Name = "Label", Text = title, Size = UDim2.new(1, if hasIcon then -64 else -24, 1, -4), Position = UDim2.new(0.5, if hasIcon then 15 else 0, 0.5, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5), Max = op.Max or 23, Stroke = 3, StrokeColor = p.ink, ZIndex = z + 3, Parent = rib })
 	if hasIcon then
-		local badge = New("Frame", { Name = "Badge", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0, 6, 0.5, 0), Size = UDim2.fromOffset(46, 46), ZIndex = z + 4, Parent = rib })
-		New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = badge })
-		Theme.Stroke(badge, 3, INK, true)
-		New("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, hex("d6dae6")), Parent = badge })
-		local cv = Art.Canvas(badge, 38, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z + 5, "Icon")
-		;(iconFn :: any)(cv, 38, z + 5)
+		local badge = Gloss.Bubble({ Name = "Badge", Parent = rib, Color = "white", Size = UDim2.fromOffset(50, 50), Radius = 17, AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, 10, 0.5, 0), ZIndex = z + 4, Shadow = false, Glint = false })
+		badge.Holder.Rotation = -8
+		local cv = Art.Canvas(badge.Content, 42, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z + 8, "Icon")
+		;(iconFn :: any)(cv, 42, z + 8)
 	end
-	local _ = lbl
 	return holder
 end
 
 ----------------------------------------------------------------------------
--- header polish for the shop window (idempotent; window built by PanelKit.Window)
+-- the shop window's own title icon (idempotent; the window comes from PanelKit.Window)
 ----------------------------------------------------------------------------
-function Art.PolishHeader(win: any)
+-- make(content, z) draws another picture than the shopping bag
+function Art.PolishHeader(win: any, make: ((Frame, number) -> ())?)
 	local header = win and win.Header
 	if not header or header:FindFirstChild("ShopPolish") then return end
-	local anim = Art.Animator(header) -- lives as long as the window (the scroll is rebuilt on refresh)
+	New("Folder", { Name = "ShopPolish", Parent = header })
 	local z = header.ZIndex
-	local mark = New("Folder", { Name = "ShopPolish", Parent = header })
-	local _ = mark
-	-- glossy top band + deeper bottom
-	local gl = Art.Gloss(header, z + 1, UDim.new(0, 16), 0.5, 0.62)
-	gl.Name = "HeaderGloss"
-	local g = header:FindFirstChildOfClass("UIGradient")
-	if g then
-		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, hex("b682ff")),
-			ColorSequenceKeypoint.new(0.55, hex("8446f2")),
-			ColorSequenceKeypoint.new(1, hex("5a22c8")),
-		})
-	end
-	Art.Shine(header, UDim.new(0, 16), z + 1, anim, { Alpha = 0.6, Period = 5, Sweep = 1.2, Phase = 3.6, Rot = 15 })
-	-- title: basket icon + gradient text
+	local d = 66
+	local b = Gloss.Bubble({ Name = "TitleIcon", Parent = header, Color = "white", Size = UDim2.fromOffset(d, d), Radius = math.floor(d * 0.32), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(d * 0.42, Kit.HEADER_H * 0.42), ZIndex = z + 2 })
+	b.Holder.Rotation = -8
 	local title = win.Title
-	if title then
-		title.Position = UDim2.fromOffset(62, 6)
-		local st = title:FindFirstChildOfClass("UIStroke")
-		if st then st.Thickness = 4 end
-		New("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, hex("ffe9a8")), Parent = title })
-		local cv = Art.Canvas(header, 42, UDim2.fromOffset(14, Kit.HEADER_H / 2 - 2), Vector2.new(0, 0.5), z + 4, "TitleIcon")
-		cv.Rotation = -8
-		-- shopping bag with a robux tag
-		blob(cv, 42, { { 50, 60, 74, 66, 0.18 } }, z + 4, { Top = hex("ffe46b"), Bottom = hex("f08a12"), Ink = 2.5 })
-		local handle = box(cv, 50, 24, 36, 30, z + 3, { R = 0.5, T = 1, Name = "Handle" })
-		Theme.Stroke(handle, 3, INK, true)
-		Art.Robux(cv, 22, z + 7, hex("f4a020"), UDim2.fromScale(0.5, 0.62), Vector2.new(0.5, 0.5))
-		box(cv, 26, 48, 7, 18, z + 7, { Color = WHITE, T = 0.4, R = 0.5, Name = "Shine" })
+	if title then title.Position = UDim2.fromOffset(72, title.Position.Y.Offset) end
+	if make then
+		make(b.Content, z + 6)
+		return
 	end
-	-- sparkles on the header
-	Art.Sparkle(header, 12, UDim2.new(0, 160, 0, 14), z + 3, WHITE, 10)
-	Art.Sparkle(header, 8, UDim2.new(0, 182, 0, 36), z + 3, hex("ffe9a8"), 0)
+	local cv = Art.Canvas(b.Content, 48, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z + 6, "BagArt")
+	-- shopping bag: handle, bag, fold, robux tag
+	local gold = Gloss.Palettes.gold
+	local handle = box(cv, 50, 28, 40, 40, z + 6, { R = 0.5, T = 1, Name = "Handle" })
+	Theme.Stroke(handle, 4, gold.ink, true)
+	local bag = box(cv, 50, 62, 78, 64, z + 7, { Top = gold.hi, Bottom = gold.low, R = 0.2, Stroke = 2.5, StrokeColor = gold.ink, Name = "Bag" })
+	Gloss.Rim(bag, 1.5)
+	box(cv, 50, 38, 66, 5, z + 8, { Color = gold.lip, T = 0.45, R = 0.5, Name = "Fold" })
+	Art.Robux(cv, 24, z + 9, gold.mid, UDim2.fromScale(0.5, 0.66), Vector2.new(0.5, 0.5), nil, gold.ink)
 end
 
 return Art

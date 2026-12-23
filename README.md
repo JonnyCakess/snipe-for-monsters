@@ -442,7 +442,7 @@ Mesh tests for monsters, guns and dummies (mock Roblox, no Studio): `tests/mesh/
 ## Importing the 3D models (v15)
 
 1. Open the place in Studio, then **File > Import 3D**.
-2. Import `models/packs/SFM_monsters_zones1to6.glb`, `SFM_monsters_zones7to18.glb`, then `SFM_guns.glb`, `SFM_dummies.glb` and `SFM_props.glb`. Leave "Merge Meshes" off.
+2. Import `models/packs/SFM_monsters_zones1to6.glb`, `SFM_monsters_zones7to12.glb`, `SFM_monsters_zones13to18.glb`, then `SFM_guns.glb`, `SFM_dummies.glb` and `SFM_props.glb`. Leave "Merge Meshes" off.
 3. Leave the imported models wherever they land and save the place. When the game starts, `Shared/ModelImport` files each model,
    stands it upright and turns it the right way (every model carries three tiny marker parts for this). No renaming or dragging.
 

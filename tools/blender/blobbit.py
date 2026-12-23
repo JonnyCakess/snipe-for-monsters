@@ -9,8 +9,8 @@ body=Surf(k.parts[:])
 hb.lathe(k,[(0,0),(3.0,0),(3.05,.22),(2.55,.5),(0,.62)],D,seg=28,sy=.88,mod=lambda a,i:1+.11*sin(rad(a*7))+.05*sin(rad(a*3+40)),at=(0,.3,0),studs=False)
 # crooked jack-o-lantern grin made of interlocking shards
 top=lambda t:1.95+.95*t*t+.12*t; bot=lambda t:.85+1.75*t*t+.18*t
-decal(k,body,grin(1.95,top,bot,12),INK,lift=.05,rings=3)
-decal(k,body,grin(1.5,lambda t:1.52+.5*t*t,lambda t:1.05+1.0*t*t,8),'#a3270c',lift=.09)
+mouthstrip(k,body,1.95,top,bot,INK,lift=.05)
+mouthstrip(k,body,1.5,lambda t:1.52+.5*t*t,lambda t:1.05+1.0*t*t,'#a3270c',lift=.09,n=8,rows=2)
 X=[-.8,-.6,-.36,-.12,.12,.36,.6,.8]
 teeth(k,body,[(1.95*t,top(t)+.02) for t in X],[.42,.72,.5,.85,.55,.8,.62,.4],BONE,r=.25,out=.2,seg=4)
 teeth(k,body,[(1.95*t,bot(t)-.02) for t in (-.72,-.48,-.24,0,.24,.48,.72)],[.5,.42,.62],BONE,down=False,r=.23,out=.16,seg=4)

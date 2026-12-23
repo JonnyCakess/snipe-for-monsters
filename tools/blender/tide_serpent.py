@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z8 import *
 from helpers_z5 import rope
-k=zsetup('S062_Tide_Serpent',pitch=.86)
+k=zsetup('S062_Tide_Serpent',pitch=.86); k.safe=1
 B,D,DD,L,INK,GL,BONE,WA,FO='#3a5bff','#2036b8','#121c5c','#a9c4ff','#060a24','#ffe83a','#fdf6e0','#35b8ee','#f2fdff'
 # sea serpent that brings its own piece of sea: neck, hump and tail break out of a churning pool
 puddle(k,5.0,WA,h=.6,at=(0,.7,0),seg=20,ph=20,sx=1.16)

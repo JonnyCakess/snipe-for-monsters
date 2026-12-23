@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Store = require(script.Parent.Parent:WaitForChild("Store"))
 local Theme = require(script.Parent:WaitForChild("Theme"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 
 local New = Theme.New
@@ -25,6 +26,11 @@ Kit.Body = { hex("30333c"), hex("24262d") }
 Kit.RowBg = { hex("3b3f4a"), hex("2c2f37") }
 Kit.Slot = hex("1d1f25")
 Kit.Dark = hex("d3d8e0") -- secondary text (light, on the dark body)
+if Gloss.On then -- v19: bright indigo instead of charcoal (same names, same meaning)
+	local W = Gloss.Colors.Window
+	Kit.Ink = Theme.Ink
+	Kit.Body, Kit.RowBg, Kit.Slot, Kit.Dark = W.Body, W.Sub, W.Well[1], W.SubText
+end
 Kit.Purple = { hex("a46bff"), hex("6a32d6") }
 Kit.PurpleDark = hex("3d1a7a")
 Kit.Headers = {
@@ -302,7 +308,12 @@ function Kit.Box(parent: Instance?, size: UDim2, pos: UDim2?, z: number, opts: {
 		Theme.Corner(f, if typeof(r) == "UDim" then r else UDim.new(0, r or 10))
 	end
 	if (o.Stroke or 0) > 0 then
-		Theme.Stroke(f, o.Stroke, o.StrokeColor or Kit.Ink, true)
+		local sc = o.StrokeColor
+		if not sc then -- v19: the outline is a dark version of the fill
+			local fillC = o.Bottom or o.Color
+			sc = if Gloss.On and fillC and not o.Rainbow and (o.Transparency or 0) < 0.5 then Gloss.Ink(fillC) else Kit.Ink
+		end
+		Theme.Stroke(f, o.Stroke, sc, true)
 	end
 	if o.Rainbow then
 		f.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -370,6 +381,16 @@ end
 -- opts: Top, Bottom | Rainbow, Rays (bool), Stroke, StrokeColor, Radius, Order, Name
 function Kit.Card(parent: Instance?, size: UDim2, pos: UDim2?, z: number, opts: { [string]: any }?): Frame
 	local o = opts or {}
+	if Gloss.On then
+		local W = Gloss.Colors.Window
+		local top, bottom = Gloss.Lift(o.Top or W.Sub[1]), Gloss.Lift(o.Bottom or W.Sub[2])
+		local card = Kit.Box(nil, size, pos, z, { Name = o.Name or "Card", Radius = o.Radius or 16, Stroke = math.min(o.Stroke or 3, 3), StrokeColor = o.StrokeColor,
+			Top = top, Bottom = bottom, Rainbow = o.Rainbow, GradRot = o.GradRot, Order = o.Order, Anchor = o.Anchor })
+		if o.Rays then Kit.Rays(card, z, o.RayCount, o.RayAlpha) end
+		Gloss.Rim(card)
+		if parent then card.Parent = parent end
+		return card
+	end
 	local card = Kit.Box(nil, size, pos, z, {
 		Name = o.Name or "Card", Radius = o.Radius or 12, Stroke = o.Stroke or 3.5, StrokeColor = o.StrokeColor or Kit.Ink,
 		Top = o.Top or hex("4a4f5c"), Bottom = o.Bottom or hex("2c2f37"), Rainbow = o.Rainbow, GradRot = o.GradRot,
@@ -390,8 +411,10 @@ end
 function Kit.DarkPill(parent: Instance, text: string, size: UDim2, pos: UDim2?, z: number, opts: { [string]: any }?): (Frame, TextLabel)
 	local o = opts or {}
 	local f = Kit.Box(parent, size, pos, z, { Name = o.Name or "Pill", Radius = UDim.new(1, 0), Stroke = o.Stroke or 2.5,
-		Top = o.Top or hex("3a404c"), Bottom = o.Bottom or hex("262a32"), Anchor = o.Anchor, Order = o.Order,
+		Top = if Gloss.On then (if o.Top then Gloss.Lift(o.Top) else hex("4a5cd0")) else (o.Top or hex("3a404c")),
+		Bottom = if Gloss.On then (if o.Bottom then Gloss.Lift(o.Bottom) else hex("3545ac")) else (o.Bottom or hex("262a32")), Anchor = o.Anchor, Order = o.Order,
 		Transparency = o.Transparency })
+	if Gloss.On and (o.Transparency or 0) < 0.5 then Gloss.Rim(f, 1.5) end
 	local l = Theme.Text({ Name = "Label", Text = text, Size = UDim2.new(1, -(o.PadX or 14), 1, -(o.PadY or 6)), Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5), Max = o.Max or 18, Stroke = o.TextStroke or 2, Color = o.Color, ZIndex = z + 1, Parent = f })
 	return f, l
@@ -403,6 +426,7 @@ function Kit.SectionPill(parent: Instance, text: string, order: number, z: numbe
 	local w = width or math.clamp(#text * 11 + 70, 150, 300)
 	local pill = Kit.DarkPill(holder, text, UDim2.fromOffset(w, 30), UDim2.fromScale(0.5, 0.5), z, { Anchor = Vector2.new(0.5, 0.5), Max = 18,
 		Top = hex("434a58"), Bottom = hex("2b3039"), Stroke = 2.5 })
+	if Gloss.On then return holder end
 	-- little slanted accent on the right end
 	local acc = New("Frame", { Name = "Accent", BackgroundColor3 = hex("5a6272"), BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(10, 20), Rotation = 24, ZIndex = z + 1, Parent = pill })
@@ -424,6 +448,7 @@ function Kit.ValueTag(parent: Instance, text: string, size: UDim2, pos: UDim2, a
 		opts.Top, opts.Bottom = hex("ffd23a"), hex("f08a12")
 	end
 	local f = Kit.Box(parent, size, pos, z, opts)
+	if Gloss.On then Gloss.Rim(f, 1.5) end
 	Theme.Text({ Text = text, Size = UDim2.new(1, -10, 1, -4), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 		Max = 16, Stroke = 2, ZIndex = z + 1, Parent = f })
 	return f
@@ -678,6 +703,12 @@ end
 -- recolour a Widgets.Button (gradient + shadow) to any two colours
 function Kit.Recolor(b: any, top: Color3, bottom: Color3)
 	if type(b) ~= "table" or not b.Btn then return end
+	if Gloss.On and b.SetColor then
+		local _, sat = top:Lerp(bottom, 0.5):ToHSV()
+		local light = top.R + top.G + top.B > 2.4
+		b:SetColor(if sat < 0.16 then (if light then "white" else "grey") else top:Lerp(bottom, 0.35))
+		return
+	end
 	local g = b.Btn:FindFirstChildOfClass("UIGradient")
 	if g then g.Color = ColorSequence.new(top, bottom) end
 	local sh = b.Holder and b.Holder:FindFirstChild("Shadow")
@@ -713,6 +744,11 @@ end
 -- v13: calm navy glass rows (chrome S <= 35 %, V <= 25 %); a tint becomes a muted wash of that hue so the row's
 -- buttons stay the brightest thing on it. Inner top highlight line for depth.
 function Kit.RowColors(tint: Color3?): (Color3, Color3)
+	if Gloss.On then
+		if not tint then return Gloss.Colors.Window.Sub[1], Gloss.Colors.Window.Sub[2] end
+		local h, sat = tint:ToHSV()
+		return Color3.fromHSV(h, math.min(sat, 0.55), 0.92), Color3.fromHSV(h, math.min(sat, 0.66), 0.74)
+	end
 	if tint then
 		local h, sat = tint:ToHSV()
 		return Color3.fromHSV(h, math.min(sat, 0.55), 0.5), Color3.fromHSV(h, math.min(sat, 0.6), 0.3)
@@ -722,8 +758,12 @@ end
 
 function Kit.Row(parent: Instance, order: number, height: number, z: number, tint: Color3?): Frame
 	local top, bottom = Kit.RowColors(tint)
-	local row = Kit.Box(parent, UDim2.new(1, -8, 0, height), nil, z, { Name = "Row", Radius = 12, Stroke = 3,
+	local row = Kit.Box(parent, UDim2.new(1, -8, 0, height), nil, z, { Name = "Row", Radius = if Gloss.On then 16 else 12, Stroke = if Gloss.On then 2.5 else 3,
 		Top = top, Bottom = bottom, Order = order })
+	if Gloss.On then
+		Gloss.Rim(row)
+		return row
+	end
 	local hl = New("Frame", { Name = "Highlight", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.86, BorderSizePixel = 0,
 		Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 2), ZIndex = z, Parent = row })
 	Theme.Corner(hl, UDim.new(1, 0))
@@ -743,6 +783,10 @@ end
 
 -- progress bar: returns frame, fill, label
 function Kit.Bar(parent: Instance, pos: UDim2, size: UDim2, frac: number, text: string, colorName: string?, z: number): (Frame, Frame, TextLabel)
+	if Gloss.On then
+		local b = Gloss.Bar({ Parent = parent, Position = pos, Size = size, ZIndex = z, Value = frac, Text = text, Color = if colorName == "slate" then "blue" else colorName or "green" })
+		return b.Holder, b.Fill, b.Label
+	end
 	local pair = Theme.Pair(colorName or "green")
 	local bg = Kit.Box(parent, size, pos, z, { Name = "Bar", Radius = UDim.new(1, 0), Stroke = 2.5, Top = hex("0f111a"), Bottom = hex("1d2030") })
 	local fill = Kit.Box(bg, UDim2.fromScale(math.clamp(frac, 0, 1), 1), nil, z + 1, { Name = "Fill", Radius = UDim.new(1, 0), Top = pair[1], Bottom = pair[2] })
@@ -763,6 +807,63 @@ function Kit.HList(parent: Instance, pos: UDim2, size: UDim2, pad: number, z: nu
 	return f
 end
 
+Kit.Scale = Gloss.Scale
+
+-- text size (design units) that is never smaller than `px` real pixels on this screen
+function Kit.TextSize(inst: Instance, want: number, px: number?): number
+	return math.max(want, math.ceil((px or 11) / Kit.Scale(inst) * 2) / 2)
+end
+
+-- v19 culling for long lists. A row is built when it comes within half a window height of the view and hidden again when it
+-- is further away. scroll = a Kit.Scroll, viewH = its height, pad = its list padding (design units).
+-- cross = a holder height: the list runs sideways instead (viewH = its width, heights = widths, no Widgets.Scroll padding: 8).
+-- list:Add(height, build?(holder), name?) -> holder;  list:Y(index) -> offset of a row;  list:Start(y0?) after the last Add
+function Kit.LazyList(scroll: ScrollingFrame, viewH: number, pad: number, cross: number?): any
+	local rows: { any } = {}
+	local lead = if cross then 8 else 6 -- padding before the first row
+	local at = lead
+	local list: any = { Rows = rows }
+	function list:Add(height: number, build: ((Frame) -> ())?, name: string?): Frame
+		local holder = New("Frame", { Name = name or "Item", BackgroundTransparency = 1, Size = if cross then UDim2.fromOffset(height, cross) else UDim2.new(1, -8, 0, height), LayoutOrder = #rows + 1, ZIndex = 1, Parent = scroll })
+		table.insert(rows, { holder = holder, y = at, h = height, build = build, shown = false })
+		at += height + pad
+		return holder
+	end
+	function list:Y(i: number): number
+		return if rows[i] then rows[i].y - lead else 0
+	end
+	-- design units -> CanvasPosition pixels
+	function list:Ratio(): number
+		local px = if cross then scroll.AbsoluteCanvasSize.X else scroll.AbsoluteCanvasSize.Y
+		return if px > 0 and at > viewH then px / math.max(1, at - pad + 10) else Kit.Scale(scroll)
+	end
+	local function update(y: number)
+		for _, row in ipairs(rows) do
+			local on = row.y + row.h > y - viewH * 0.5 and row.y < y + viewH * 1.5
+			if on ~= row.shown then
+				row.shown = on
+				if on and row.build then
+					local fn = row.build
+					row.build = nil
+					local ok, err = pcall(fn, row.holder)
+					if not ok then warn("[UI] list row failed", err) end
+				else
+					for _, ch in ipairs(row.holder:GetChildren()) do
+						if ch:IsA("GuiObject") then ch.Visible = on end
+					end
+				end
+			end
+		end
+	end
+	function list:Start(y0: number?)
+		update(y0 or 0)
+		scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+			update((if cross then scroll.CanvasPosition.X else scroll.CanvasPosition.Y) / list:Ratio())
+		end)
+	end
+	return list
+end
+
 -- section heading inside a scroll (dark pill)
 function Kit.Heading(parent: Instance, text: string, order: number, z: number): Frame
 	return Kit.SectionPill(parent, text, order, z)
@@ -776,7 +877,7 @@ end
 -- vertical scroll with a dark thin scrollbar
 function Kit.Scroll(parent: Instance, pos: UDim2, size: UDim2, z: number, pad: number?): ScrollingFrame
 	local sf = Widgets.Scroll(parent, pos, size, z)
-	sf.ScrollBarImageColor3 = hex("8a92a0")
+	sf.ScrollBarImageColor3 = if Gloss.On then hex("c4d2ff") else hex("8a92a0")
 	sf.ScrollBarThickness = 6
 	local l = sf:FindFirstChildOfClass("UIListLayout")
 	if l and pad then l.Padding = UDim.new(0, pad) end
@@ -790,7 +891,7 @@ Kit.HEADER_H = 54
 
 -- v13: header glyph per window (Widgets.Icon names), chosen from the title
 local TITLE_ICONS = {
-	{ "gun", "rifle" }, { "animal index", "bookblue" }, { "index", "bookblue" }, { "animals", "pawblue" }, { "monster", "pawblue" },
+	{ "gun", "rifle" }, { "index", "book" }, { "animals", "pawblue" }, { "monster", "pawblue" },
 	{ "sell", "coin" }, { "quest", "scroll" }, { "lucky", "clover" }, { "how to", "help" },
 }
 function Kit.TitleIcon(title: string?): string?
@@ -799,6 +900,68 @@ function Kit.TitleIcon(title: string?): string?
 		if string.find(t, e[1], 1, true) then return e[2] end
 	end
 	return nil
+end
+
+-- opening motion of a window: side panels slide in, the others pop
+local function windowIn(overlay: any, holder: Frame, opts: { [string]: any })
+	local w = opts.w
+	if opts.side then
+		local sc = Theme.ScaleOf(holder)
+		sc.Scale = 1
+		holder.Position = UDim2.new(1, w + 20, 0.5, opts.sideY or 0)
+		Theme.Tween(holder, 0.25, { Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	else
+		-- v13: dim fades in, window eases in from 0.82 with a soft Back overshoot
+		local target = overlay.BackgroundTransparency
+		overlay.BackgroundTransparency = 1
+		Theme.Tween(overlay, 0.2, { BackgroundTransparency = target })
+		Theme.Pop(holder, 0.32, 0.82)
+	end
+end
+
+local function giftButton(holder: Frame, opts: { [string]: any }, xs: number, headerH: number, z: number)
+	local at = { Name = "Gift", Parent = holder, Size = UDim2.fromOffset(112, xs), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(10 + xs + 10), 0, headerH / 2 - 2),
+		ZIndex = z, OnClick = opts.gift } :: { [string]: any }
+	local face: Instance
+	if Gloss.On then
+		at.Color, at.Glint = "blue", false
+		local b = Gloss.BubbleButton(at)
+		face = b.Content
+		Gloss.Touch(b.Btn, 112, xs)
+	else
+		at.Color, at.Text, at.Max, at.Radius = "gold", "", 1, 10
+		local gb = Widgets.Button(at)
+		Kit.Recolor(gb, hex("5fb8ff"), hex("2a6fe0"))
+		face = gb.Btn
+	end
+	Kit.Gift(holder, xs + 10, UDim2.new(1, -(10 + xs + 10 + 112 - 14), 0, headerH / 2 - 4), Vector2.new(0.5, 0.5), z + 3)
+	Theme.Text({ Text = "GIFT!", Size = UDim2.new(1, -40, 1, -12), Position = UDim2.new(1, -8, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5),
+		Max = 22, Stroke = 2.5, StrokeColor = if Gloss.On then Gloss.Ink("blue") else nil, ZIndex = z + 3, Parent = face })
+end
+
+-- v19 window: glossy bezel in the header colour, bright indigo inside, icon and close button break the frame
+function Kit._GlossWindow(overlay: any, holder: Frame, opts: { [string]: any }, Z: number, HEADER_H: number)
+	local w = opts.w
+	local pal = Gloss.Palette(opts.header or "green")
+	local main = Gloss.Card({ Name = "Main", Parent = holder, Size = UDim2.fromScale(1, 1), H = opts.h, ZIndex = Z + 1, Bezel = 6, Radius = 22, Color = pal }).Holder
+	main:FindFirstChild("Content"):Destroy()
+	local icon = if opts.gift then nil else (opts.icon or Kit.TitleIcon(opts.title))
+	local hd = Gloss.Header({ Name = "Header", Parent = main, Size = UDim2.new(1, 0, 0, HEADER_H), ZIndex = Z + 2, Color = pal, Radius = 22, IconSize = 66,
+		IconMake = if icon then function(parent: Instance, z: number)
+			Widgets.Icon(icon, parent, UDim2.fromScale(0.74, 0.68), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z)
+		end else nil })
+	local header = hd.Holder
+	local tx = if icon then 70 else 18
+	local titleLabel = Gloss.Title({ Name = "Title", Parent = header, Text = opts.title or "", Size = UDim2.fromOffset(w - 60 - tx - (if opts.gift then 130 else 0), HEADER_H - 10),
+		Position = UDim2.fromOffset(tx, 2), XAlign = "Left", Max = opts.titleMax or 36, TextStroke = 4, Ink = pal.ink, ZIndex = Z + 5 })
+	local d = 52
+	Gloss.Close({ Name = "Close", Parent = holder, Diameter = d, AnchorPoint = Vector2.new(0.5, 0.5), Position = if opts.side then UDim2.new(1, -24, 0, 22) else UDim2.new(1, -16, 0, 16),
+		ZIndex = Z + 7, OnClick = opts.onClose })
+	if opts.gift then giftButton(holder, opts, 42, HEADER_H, Z + 7) end
+	local content = New("Frame", { Name = "Content", BackgroundTransparency = 1, Position = UDim2.fromOffset(12, HEADER_H + 8),
+		Size = UDim2.new(1, -24, 1, -(HEADER_H + 18)), ZIndex = Z + 2, Parent = main })
+	windowIn(overlay, holder, opts)
+	return { Overlay = overlay, Holder = holder, Main = main, Content = content, Title = titleLabel, Header = header, Side = opts.side == true }
 end
 
 -- opts: title, header (colour name), w, h, onClose, side (right-docked, no dim), gift (fn), z
@@ -821,6 +984,7 @@ function Kit.Window(parent: Instance, opts: { [string]: any })
 		holder.AnchorPoint = Vector2.new(0.5, 0.5)
 		holder.Position = UDim2.new(0.5, 0, 0.5, 6)
 	end
+	if Gloss.On then return Kit._GlossWindow(overlay, holder, opts, Z, HEADER_H) end
 	-- v13: soft drop shadow under the whole window (depth, separates it from the world)
 	Theme.Shadow(holder, UDim2.fromScale(1, 1), UDim2.new(), nil, Z, UDim.new(0, 18), 0.55, 7)
 	local main = Kit.Box(holder, UDim2.fromScale(1, 1), nil, Z + 1, { Name = "Main", Radius = 18, Stroke = 5, StrokeColor = Kit.Ink,
@@ -876,30 +1040,11 @@ function Kit.Window(parent: Instance, opts: { [string]: any })
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0, HEADER_H / 2 - 2), Radius = 10, ZIndex = Z + 7, OnClick = opts.onClose })
 	local _ = closeBtn
 
-	if opts.gift then
-		local gb = Widgets.Button({ Name = "Gift", Parent = holder, Color = "gold", Text = "", Max = 1, Size = UDim2.fromOffset(112, xs),
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(10 + xs + 10), 0, HEADER_H / 2 - 2), Radius = 10, ZIndex = Z + 7,
-			OnClick = opts.gift })
-		Kit.Recolor(gb, hex("5fb8ff"), hex("2a6fe0"))
-		Kit.Gift(holder, xs + 10, UDim2.new(1, -(10 + xs + 10 + 112 - 14), 0, HEADER_H / 2 - 4), Vector2.new(0.5, 0.5), Z + 10)
-		Theme.Text({ Text = "GIFT!", Size = UDim2.new(1, -40, 1, -12), Position = UDim2.new(1, -8, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5),
-			Max = 22, Stroke = 2.5, ZIndex = Z + 10, Parent = gb.Btn })
-	end
+	if opts.gift then giftButton(holder, opts, xs, HEADER_H, Z + 7) end
 
 	local content = New("Frame", { Name = "Content", BackgroundTransparency = 1, Position = UDim2.fromOffset(12, HEADER_H + 8),
 		Size = UDim2.new(1, -24, 1, -(HEADER_H + 18)), ZIndex = Z + 2, Parent = main })
-	if opts.side then
-		local sc = Theme.ScaleOf(holder)
-		sc.Scale = 1
-		holder.Position = UDim2.new(1, w + 20, 0.5, opts.sideY or 0)
-		Theme.Tween(holder, 0.25, { Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	else
-		-- v13: dim fades in, window eases in from 0.82 with a soft Back overshoot
-		local target = overlay.BackgroundTransparency
-		overlay.BackgroundTransparency = 1
-		Theme.Tween(overlay, 0.2, { BackgroundTransparency = target })
-		Theme.Pop(holder, 0.32, 0.82)
-	end
+	windowIn(overlay, holder, opts)
 	return { Overlay = overlay, Holder = holder, Main = main, Content = content, Title = titleLabel, Header = header, Side = opts.side == true }
 end
 

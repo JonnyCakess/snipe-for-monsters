@@ -74,6 +74,8 @@ local TOASTS = {}
 local noop = setmetatable({}, { __index = function() return function() return nil end end })
 STUB(uiMod, "Theme", setmetatable({ New = function(cn, props) local o = Instance.new(cn) o.AbsoluteSize = Vector2.new(1280, 720) o.AbsolutePosition = Vector2.new(0, 0) for k, v in pairs(props) do o[k] = v end return o end, OkGreen = 1, FailRed = 2,
 	Sound = function(n) table.insert(SND, n) end }, { __index = function() return function() return Instance.new("Frame") end end }))
+local GPAL = setmetatable({}, { __index = function() return { ink = Color3.new(0, 0, 0) } end })
+STUB(uiMod, "Gloss", { Palettes = GPAL, Palette = function() return GPAL.x end, Toast = function(o) table.insert(TOASTS, o.Text) return { Dismiss = function() end } end }) -- v19
 STUB(uiMod, "Widgets", noop) STUB(uiMod, "Thumbs", noop)
 STUB(uiMod, "Hud", setmetatable({ TopBottom = function() return 60 end }, { __index = function() return function() end end }))
 STUB(uiMod, "Popups", setmetatable({ Toast = function(_, t) table.insert(TOASTS, t) end }, { __index = function() return function() end end }))
@@ -88,12 +90,15 @@ local function stage(ctx, n, r) table.insert(STAGES, n) ctx.Stage(n, r) end
 -- same clock as UI/Dice.Play for a result without dice, then UI/Card
 STUB(uiMod, "Dice", { Play = function(_, r, ctx)
 	stage(ctx, "egg", r)
-	local poop, gap, final = EggShow.PoopLeft(), EggShow.HatchTiming(3)
+	local poop = EggShow.PoopLeft()
 	POOP = poop
 	if not SKIP then task.wait(poop) end
 	stage(ctx, "settle", r)
-	for i = 1, 3 do if SKIP then break end task.wait(gap) stage(ctx, "crack" .. i, r) end
-	if not SKIP then task.wait(final) end
+	local plan, t = EggShow.Current.plan, 0 -- v19: grows first (one hit per size), all times from the show's own plan
+	local function till(at) if not SKIP and at > t then task.wait(at - t) t = at end end
+	for _, h in ipairs(plan.hits) do till(h.at) if SKIP then break end stage(ctx, "grow" .. h.k, r) end
+	for i = 1, 3 do till(plan.cracks[i]) if SKIP then break end stage(ctx, "crack" .. i, r) end
+	till(plan.burst)
 	stage(ctx, "hatch", r)
 end })
 STUB(uiMod, "Card", { Show = function(_, r, ctx) stage(ctx, "reveal", r) task.wait(1.5) end })
@@ -161,8 +166,8 @@ check(jump < 4, "camera glides, no cut: " .. jump)
 check(POOP > 0.5 and POOP < 0.8, "short lead-in: " .. POOP)
 local eggPos = show.eggCF and show.eggCF.Position check(eggPos and (eggPos - EGG1).Magnitude < 1.2, "egg stands on its nest")
 press(1, 2) RUN(0.1) check(SV.calls == 1, "second egg blocked during the scene")
-RUN(2.3) check(show.hatched and show.rev ~= nil, "hatched and revealed") check(BUILT == 5, "the rolled monster")
-check(table.concat(STAGES, " ") == "egg settle crack1 crack2 crack3 hatch reveal", "stages: " .. table.concat(STAGES, " "))
+local z8 = show.z RUN(4.7) check(show.k == 5 and z8 == 5, "grown to the server's size: " .. show.k) check(show.hatched and show.rev ~= nil, "hatched and revealed") check(BUILT == 5, "the rolled monster")
+check(table.concat(STAGES, " ") == "egg settle grow2 grow3 grow4 grow5 crack1 crack2 crack3 hatch reveal", "stages: " .. table.concat(STAGES, " "))
 RUN(3) idleOK("after opening") check((HRP.CFrame.Position - at0).Magnitude < 1e-3, "the player stays where they are")
 check(clientEggs() == 2 * 3, "only the two other eggs left (nest, egg, fx each): " .. clientEggs())
 
@@ -174,7 +179,7 @@ SV.fail = "error" press(1, 2) RUN(0.5) idleOK("server error") SV.fail = nil
 SKIP = true putEgg(1, 3, "Scaled") RUN(0.2) press(1, 3) RUN(0.3) check(EggShow.Current and EggShow.Current.hatched, "skip hatches at once") RUN(4) idleOK("skipped") SKIP = false
 
 -- a new egg placed in the same spot while the old one is still hatching keeps standing
-putEgg(1, 1, "Scaled") RUN(0.2) SV.delay = 0.1 press(1, 1) RUN(0.4) local new = putEgg(1, 1, "Rainbow", true) RUN(1) check(PenEggs._Recs[new] and not PenEggs._Recs[new].dead, "new egg in the same spot") RUN(5) idleOK("same spot") check(PenEggs._Recs[new] ~= nil, "still there")
+putEgg(1, 1, "Scaled") RUN(0.2) SV.delay = 0.1 press(1, 1) RUN(0.4) local new = putEgg(1, 1, "Rainbow", true) RUN(1) check(PenEggs._Recs[new] and not PenEggs._Recs[new].dead, "new egg in the same spot") RUN(7.5) idleOK("same spot") check(PenEggs._Recs[new] ~= nil, "still there")
 
 -- death during the scene, respawn
 press(1, 1) RUN(1) check(Cin.Active(), "scene runs") HUM.Health = 0 HUM.Died:Fire() RUN(0.1) check(not Cin.Active() and not MC.IsCinematic() and PLOTM[1]:FindFirstChild("PenMonsters") ~= nil, "death ends the scene")
@@ -182,7 +187,7 @@ CHAR:Destroy() CHAR, HUM, HRP = makeChar(CFrame.new(EGG1 + Vector3.new(0, 3, -20
  idleOK("after death")
 
 -- server never answers in time: unlocked after 12 s, a late answer still plays
-SV.delay = 15 press(1, 2) RUN(1) check(UI.IsBusy(), "waiting") RUN(11.5) check(not UI.IsBusy(), "unlocked after 12 s") RUN(3) check(Cin.Active(), "late answer plays") RUN(6) idleOK("late") SV.delay = 0.1
+SV.delay = 15 press(1, 2) RUN(1) check(UI.IsBusy(), "waiting") RUN(11.5) check(not UI.IsBusy(), "unlocked after 12 s") RUN(3) check(Cin.Active(), "late answer plays") RUN(8) idleOK("late") SV.delay = 0.1
 
 for _, k in ipairs({ "Scaled", "Rainbow" }) do for _, m in ipairs({ require(SHARED.EggModels).Build(k), require(SHARED.EggModels).BuildNest(k) }) do for _, p in ipairs(m:GetDescendants()) do
 	if p.Transparency < 0.99 and p.Material ~= Enum.Material.Neon then

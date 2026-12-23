@@ -2,6 +2,7 @@
 -- SCENE.snap = tab id ("players" | "give" | "luck" | "broadcast" | "server") or "hud" (SERVER LUCK banner + announcement)
 local UI = CLIENT_UI
 local Kit = require(UI:FindFirstChild("PanelKit"))
+local Gloss = require(UI:FindFirstChild("Gloss"))
 local PanelAdmin = require(UI:FindFirstChild("PanelAdmin"))
 local Config = require(SHARED_FOLDER:FindFirstChild("Config"))
 local Players = game:GetService("Players")
@@ -101,27 +102,24 @@ if SCENE.snap == "hud" then
 	local b = PanelAdmin.Banner(root, "Double luck weekend starts NOW! Server luck x10 for everyone - go catch a Cosmic!", bw, 3)
 	b.AnchorPoint = Vector2.new(0.5, 0)
 	b.Position = UDim2.new(0.5, 0, 0, 64 + 6)
-	-- the crown button as it sits in the right column
-	local Widgets = require(UI:FindFirstChild("Widgets"))
-	local right = Instance.new("Frame")
-	right.Name = "Right"
-	right.BackgroundTransparency = 1
-	right.AnchorPoint = Vector2.new(1, 0.5)
-	right.Position = UDim2.new(1, -10, 0, 300)
-	right.Size = UDim2.fromOffset(60, 60)
-	right.Parent = hud
-	local paw = Widgets.Button({ Parent = right, Name = "Animals", Color = "gold", Text = "", Size = UDim2.fromOffset(60, 60), Radius = 12, ZIndex = 2 })
-	Widgets.Icon("pawblue", paw.Btn, UDim2.fromOffset(40, 36), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 5)
-	local Theme = require(UI:FindFirstChild("Theme"))
-	local ab = Widgets.Button({ Parent = right, Name = "Admin", Color = "purple", Text = "", Size = UDim2.fromOffset(60, 60), Radius = 12, ZIndex = 2,
-		Position = UDim2.fromOffset(0, 70) })
-	ab.Label.Visible = false
-	Kit.Recolor(ab, Kit.Hex("a46bff"), Kit.Hex("4a1fb0"))
-	PanelAdmin.Crown(ab.Btn, 42, UDim2.new(0.5, 0, 0, 22), Vector2.new(0.5, 0.5), 6)
-	Theme.Text({ Name = "Caption", Text = "ADMIN", Size = UDim2.new(1, 4, 0, 18), Position = UDim2.new(0.5, 0, 1, -3), AnchorPoint = Vector2.new(0.5, 1),
-		Max = 15, Stroke = 2.5, ZIndex = 9, Parent = ab.Btn })
-	Theme.Text({ Name = "Key", Text = "F2", Size = UDim2.fromOffset(26, 16), Position = UDim2.new(1, 4, 0, -6), AnchorPoint = Vector2.new(1, 0),
-		Max = 13, Stroke = 2, Color = Kit.Hex("ffe066"), ZIndex = 9, Parent = ab.Btn })
+	-- the real HUD around it, with the real ADMIN button
+	lb.Parent, card.Parent = nil, nil
+	hud:Destroy()
+	local Hud = require(UI:FindFirstChild("Hud"))
+	local hctx = { root = root, full = root, s = s, W = W, H = H, portrait = portrait, topInset = 64 / s, topFreeL = 170 / s, topFreeR = 70 / s, Fire = function() end,
+		Action = function() end, Toast = function() end, OpenPanel = function() end, IsBusy = function() return false end }
+	Hud.Init(hctx)
+	Hud.SetMode("base")
+	Hud.Layout(W, H, s, A, portrait)
+	Hud.Step(0.2)
+	lb.Parent = root:FindFirstChild("Hud")
+	rawget(Players.LocalPlayer, "_props").GetAttributeChangedSignal = function() return NEW_SIGNAL() end
+	local spawn0 = task.spawn
+	task.spawn = function() end
+	print("#SIG admin", pcall(PanelAdmin.Init, hctx))
+	task.spawn = spawn0
+	local TH = require(UI:FindFirstChild("Thumbs"))
+	if TH._Step then for _ = 1, 20 do TH._Step() end end
 else
 	local st = { tab = SCENE.snap }
 	if SCENE.snap == "players" or SCENE.snap == "give" then
@@ -143,7 +141,7 @@ else
 	h = math.max(300, h)
 	local HEADER_H = Kit.HEADER_H
 	c = { name = "Admin", w = w, h = h, cw = w - 24, ch = h - (HEADER_H + 18), live = {}, firstBuild = true, alive = true }
-	c.win = Kit.Window(panelLayer, { title = "Admin Panel", header = "purple", w = w, h = h, onClose = function() end })
+	c.win = Kit.Window(panelLayer, { title = "Admin Panel", header = Gloss.Colors.Header.admin, icon = "gear", w = w, h = h, onClose = function() end })
 	PanelAdmin.Admin(c.win.Content, SNAP, c, api)
 	for _, f in ipairs(LIVE) do pcall(f) end
 	for _, f in ipairs(DEFERRED) do pcall(f) end

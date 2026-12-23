@@ -3,7 +3,8 @@
 -- The monster model itself is staged in the world via ctx.Stage("reveal", result); if no ctx.Stage exists a
 -- spinning thumbnail is drawn in the middle instead. init.luau shows the "YOU CAUGHT" banner afterwards.
 -- v3 (SFA): letterbox bars + "CLICK TO CONTINUE"; name in CAPS at the top (mutation word coloured, rest white),
--- rarity mixed case in rarity colour, "+$X/s" and the size word in its colour at the bottom.
+-- rarity + odds as candy pills in the rarity's colour, "+$X/s" and the size word in its colour at the bottom.
+-- v19: every word has a two-layer outline in its OWN dark hue (name = rarity hue, income = green, size = size colour).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -11,6 +12,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Dice = require(script.Parent:WaitForChild("Dice"))
 
 local New = Theme.New
@@ -55,19 +57,28 @@ local function rarityOf(sp: any): (any, number)
 	return rar, r
 end
 
--- big centred line of text with an optional gradient
+-- big centred line: the word, its outline in `ink` and a second dark copy just below (chunky). Returns (holder, label);
+-- the holder is what pops. rich = rich text for the front copy
 local function line(parent: Instance, name: string, text: string, w: number, h: number, y: number, max: number, color: Color3,
-	seq: ColorSequence?, strokeColor: Color3?, z: number): TextLabel
-	local t = Theme.Text({ Name = name, Text = text, Size = UDim2.fromOffset(w, h), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, y), Max = max, Stroke = math.clamp(max / 11, 3, 6), StrokeColor = strokeColor or hex("1a1020"),
-		Color = if seq then Color3.new(1, 1, 1) else color, ZIndex = z, Parent = parent })
+	seq: ColorSequence?, ink: Color3?, z: number, rich: string?): (Frame, TextLabel)
+	local f = New("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromOffset(w, h), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, y), ZIndex = z, Parent = parent })
+	local t = Gloss.Title({ Name = name, Text = text, Size = UDim2.fromScale(1, 1), Position = UDim2.new(), Max = max, TextStroke = math.clamp(max / 10, 2.5, 6),
+		Ink = ink or Theme.Ink, TextColor = if seq then Color3.new(1, 1, 1) else color, ZIndex = z, Parent = f })
 	if seq then
 		local g = Instance.new("UIGradient")
 		g.Color = seq
 		g.Rotation = 90
 		g.Parent = t
 	end
-	return t
+	if rich then
+		-- only the front copy: the dark copy below stays one colour
+		t.RichText = true
+		local dark = f:FindFirstChild("LabelDepth")
+		t.Text = rich
+		if dark then (dark :: TextLabel).Text = text end
+	end
+	return f, t
 end
 
 function Card.Show(parent: Instance, result: any, ctx: any)
@@ -119,7 +130,8 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local centre = New("Frame", { Name = "Centre", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), ZIndex = 2, Parent = overlay })
 	local rays = {}
-	local nRays = if huge then 12 else 9
+	local tier = Gloss.Tier()
+	local nRays = if tier == "OFF" then 0 elseif huge then 12 else 9
 	local rayLen = math.floor(math.max(W, H) * 1.1)
 	-- v13 (VFX colour language): Epic+ rays take the rarity colour ("withhold, then spend"); commons stay white.
 	-- The glow discs are only for the 2D card: with the monster staged in the world this overlay is IN FRONT of it, so
@@ -180,72 +192,76 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local tw = math.min(W - 30, 1000)
 	-- top: "SILVER LION" (mutation word coloured, rest white with dark stroke)
 	local mut = Config.Mutations and Config.Mutations[p.m]
-	local baseName = Kit.RichEscape(string.upper(sp.name or "?"))
-	local rich = baseName
+	local plain = string.upper(sp.name or "?")
+	local rich = Kit.RichEscape(plain)
 	if p.m > 1 and mut and mut.name then
-		local mw = Kit.RichEscape(string.upper(mut.name))
+		local word = string.upper(mut.name)
+		local mw = Kit.RichEscape(word)
 		if Kit.IsRainbowMut(p.m) then
-			rich = Kit.RainbowRich(mw) .. " " .. baseName
+			rich = Kit.RainbowRich(mw) .. " " .. rich
 		else
-			rich = '<font color="#' .. Kit.MutHex(p.m) .. '">' .. mw .. "</font> " .. baseName
+			rich = '<font color="#' .. Kit.MutHex(p.m) .. '">' .. mw .. "</font> " .. rich
+		end
+		plain = word .. " " .. plain
+	end
+	local rarPaint: any = Gloss.Colors.Rarity[rar and rar.name or ""] or rcolor
+	local ink = Gloss.Ink(rarPaint)
+	local nameMax = math.floor(math.clamp(H * 0.1, 40, 74))
+	local nameY = barTopH + 8 + nameMax * 0.5
+	local nameL = line(overlay, "Name", plain, tw, nameMax + 12, nameY, nameMax, Color3.new(1, 1, 1), nil, ink, 6, rich)
+	-- rarity word (mixed case) on a pill in the rarity colour; the top rarities keep their gradient
+	local rarMax = math.floor(nameMax * 0.5)
+	local pillH = rarMax + 12
+	local rarName = tostring(rar and rar.name or "Common")
+	local pillY = nameY + nameMax * 0.5 + 12 + pillH * 0.5
+	local rarPill = Gloss.Pill({ Name = "Rarity", Parent = overlay, Size = UDim2.fromOffset(Theme.TextWidth(rarName, rarMax) + pillH * 1.1, pillH), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, pillY), Color = rarPaint, Text = rarName, Max = rarMax, TextStroke = math.max(2.5, rarMax / 10), ZIndex = 5 })
+	if rar and (rar.rainbow or rar.color2) then
+		local g = rarPill.Holder:FindFirstChildOfClass("UIGradient")
+		if g then
+			g.Color = if rar.rainbow then Theme.RainbowSeq() else ColorSequence.new(rar.color, rar.color2)
+			g.Rotation = 0
 		end
 	end
-	local nameMax = math.floor(math.clamp(H * 0.09, 36, 68))
-	local nameY = barTopH + 8 + nameMax * 0.5
-	local nameL = line(overlay, "Name", "", tw, nameMax + 12, nameY, nameMax, Color3.new(1, 1, 1), nil, hex("1a1020"), 6)
-	nameL.RichText = true
-	nameL.Text = rich
-	-- rarity word (mixed case) in rarity colour
-	local rarMax = math.floor(nameMax * 0.5)
-	local rarL = line(overlay, "Rarity", tostring(rar and rar.name or "Common"), tw, rarMax + 8, nameY + nameMax * 0.5 + rarMax * 0.7, rarMax, rcolor, nil, nil, 6)
-	pcall(Theme.ApplyRarity, rarL, rIdx)
-	-- v13: "1 in 48,200" chip under the rarity word (dark glass pill; gold text from 1 in 1,000 up = a lucky catch)
+	-- v13: "1 in 48,200" (gold from 1 in 1,000 up = a lucky catch)
 	local oddsTxt = "1 in " .. (if odds < 1e9 then Theme.Commas(odds) else Config.Format(odds))
-	local oSize = math.floor(rarMax * 0.8)
-	local oW = Theme.TextWidth(oddsTxt, oSize) + 28
-	local oy = nameY + nameMax * 0.5 + rarMax * 0.7 + rarMax * 0.5 + oSize * 0.5 + 10
-	local chip = New("Frame", { Name = "OddsChip", BackgroundColor3 = Color3.fromHex("0e1120"), BackgroundTransparency = 0.3, BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, oy), Size = UDim2.fromOffset(oW, oSize + 10), ZIndex = 5, Parent = overlay })
-	Theme.Corner(chip, UDim.new(1, 0))
-	local cs = Theme.Stroke(chip, 1.5, Color3.new(1, 1, 1), true)
-	cs.Transparency = 0.75
-	Theme.Text({ Name = "Odds", Text = oddsTxt, Size = UDim2.new(1, -14, 1, -6), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-		Max = oSize, Stroke = 2, Color = if odds >= 1000 then Theme.GoldText else Theme.White, ZIndex = 6, Parent = chip })
-	Theme.Pop(chip, 0.4, 0.3)
+	local oSize = math.floor(rarMax * 0.78)
+	local oH = oSize + 10
+	local oddsPill = Gloss.Pill({ Name = "OddsChip", Parent = overlay, Size = UDim2.fromOffset(Theme.TextWidth(oddsTxt, oSize) + oH, oH), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, pillY + pillH * 0.5 + 8 + oH * 0.5), Color = if odds >= 1000 then "gold" else "indigo", Text = oddsTxt, Max = oSize, ZIndex = 5 })
 	-- bottom: size word above the bar, income above it
 	local bottomY = H - barBotH - 6
-	local sizeL: TextLabel? = nil
+	local sizeL: Frame? = nil
 	if p.z > 1 then
 		local sd = Config.Sizes and Config.Sizes[p.z]
 		local word = string.upper(sd and sd.name or "BIG")
-		local sMax = math.floor(math.clamp(H * 0.09, 36, 70))
+		local sMax = math.floor(math.clamp(H * 0.1, 40, 76))
 		local c3, seq, rainbow = Kit.SizeStyle(p.z)
-		sizeL = line(overlay, "Size", word, tw, sMax + 10, bottomY - (sMax + 10) / 2, sMax, c3, if rainbow then nil else seq, hex("10142a"), 6)
-		if rainbow and sizeL then
-			sizeL.RichText = true
-			sizeL.Text = Kit.RainbowRich(word)
-			sizeL.TextColor3 = Color3.new(1, 1, 1)
-		end
+		sizeL = line(overlay, "Size", word, tw, sMax + 10, bottomY - (sMax + 10) / 2, sMax, if rainbow then Color3.new(1, 1, 1) else c3,
+			if rainbow then nil else seq, Gloss.Ink(c3), 6, if rainbow then Kit.RainbowRich(word) else nil)
 		bottomY -= sMax + 6
 	end
 	local okI, income = pcall(Config.PetIncome, p)
-	local incMax = math.floor(math.clamp(H * 0.06, 24, 44))
+	local incMax = math.floor(math.clamp(H * 0.065, 26, 46))
 	local incL = line(overlay, "Income", "+" .. Config.Money(if okI and income then income else 0) .. "/s", tw, incMax + 8, bottomY - (incMax + 8) / 2, incMax,
-		Color3.new(1, 1, 1), ColorSequence.new(hex("ffffff"), hex("9dff8a")), nil, 6)
+		Color3.new(1, 1, 1), ColorSequence.new(hex("f2ffd8"), hex("7dff5a")), Gloss.Ink("green"), 6)
 	bottomY -= incMax + 8
-	for _, o in ipairs({ nameL, rarL, incL, sizeL }) do
-		if o then Theme.Pop(o, 0.4, 0.3) end
+	-- one after the other: name, rarity, odds, then the money
+	if tier ~= "OFF" then
+		for i, o in ipairs({ nameL, rarPill.Holder, oddsPill.Holder, incL, sizeL }) do
+			Theme.Pop(o :: any, 0.34 + 0.05 * i, 0.3)
+		end
 	end
 
 	-- where it went (small)
 	if result.where == "sold" then
 		task.delay(0.5, Theme.Sound, "cash") -- backpack full: auto-sold
-		line(overlay, "Where", "BACKPACK FULL! SOLD FOR " .. string.upper(Config.Money(tonumber(result.soldFor) or 0)), tw, 26, bottomY - 14, 20,
-			Theme.GoldText, nil, nil, 6)
+		line(overlay, "Where", "BACKPACK FULL! SOLD FOR " .. string.upper(Config.Money(tonumber(result.soldFor) or 0)), tw, 28, bottomY - 14, 22,
+			Theme.GoldText, nil, Gloss.Ink("gold"), 6)
 	elseif result.where == "bag" then
 		-- the pen is full: this monster earns nothing yet, say where it is and what to do
-		line(overlay, "Where", if result.better then "PEN FULL! OPEN PETS AND PRESS EQUIP BEST" else "PEN FULL! PUT IN YOUR BACKPACK", tw, 26,
-			bottomY - 14, 20, Theme.GoldText, nil, nil, 6)
+		line(overlay, "Where", if result.better then "PEN FULL! OPEN PETS AND PRESS EQUIP BEST" else "PEN FULL! PUT IN YOUR BACKPACK", tw, 28,
+			bottomY - 14, 22, Theme.GoldText, nil, Gloss.Ink("gold"), 6)
 	end
 	local tagLabel: TextLabel? = nil
 
@@ -262,7 +278,7 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	end)
 
 	if big then
-		confetti(overlay, if huge then 70 else 40)
+		if tier ~= "OFF" then confetti(overlay, (if huge then 48 else 28) // (if tier == "LITE" then 2 else 1)) end
 		Theme.Sound(if huge then "reveal_epic" else "reveal_rare")
 	else
 		Theme.Sound("reveal")

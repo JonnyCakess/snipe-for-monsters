@@ -1,6 +1,6 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z9 import *
-k=zsetup('S069_Trenchtooth',pitch=.83)
+k=zsetup('S069_Trenchtooth',pitch=.83); k.safe=1
 B,D,DD,L,INK,GL,BONE,GUM='#2fffb0','#12a07e','#0e4a52','#c2ffe6','#04181e','#ff3a6e','#f2fff8','#a3246e'
 # all jaw: the mouth shoots out of the skull on stretched gums; behind it a starved body whose lit heart shows between the ribs
 limb(k,[(0,1.9,3.2,1.2),(0,1.75,4.4,1.5),(0,1.5,5.9,1.75),(0,.6,7.2,1.5),(0,-.6,7.9,1.15)],8,B,seg=14); back=Surf(k.parts[-1])

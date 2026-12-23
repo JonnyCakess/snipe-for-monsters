@@ -5,11 +5,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Art = require(script.Parent:WaitForChild("ShopArt"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Odds: any = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Odds"))
 
 local Config: any = Kit.Config
 local M = {}
 local Z = 4
+local New = Theme.New
+local WHITE = Color3.new(1, 1, 1)
 
 local BACK = { Scaled = "Monster Egg", Rainbow = "Rainbow Egg", Lucky = "Lucky", x2Luck = "Gamepasses" } -- shop section to return to
 
@@ -46,33 +50,68 @@ function M.Odds(content: Frame, snap: any, c: any, api: any)
 	local arg = tostring(c.arg or "Scaled")
 	local cw = c.cw
 	local sl, fl = serverLuck(), frostLuck(snap)
-	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 1, -58), Z, 4)
+	local S = Kit.Scale(content)
+	local function T(size: number): number -- never under 11 real pixels
+		return math.max(size, math.ceil(11 / S))
+	end
+	local ink = Gloss.Colors.Window.Outline
+	local backH = math.max(50, math.ceil(44 / S)) -- a full finger target on phones
+	Art.PolishHeader(c.win, function(cv, z)
+		Art.Die(cv, 1, 42, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z, 0, 5)
+	end)
+	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 1, -backH - 12), Z, 5)
 	local order = 0
 	local function note(text: string, h: number?)
 		order += 1
-		Kit.Note(scroll, text, order, Z, h or 26)
+		Theme.Text({ Name = "Note", Text = text, Size = UDim2.new(1, -24, 0, h or 28), Max = T(19), Stroke = 2.5, StrokeColor = ink, LayoutOrder = order, ZIndex = Z, Parent = scroll })
 	end
 	local inner = cw - 30
-	-- one line: name left, one or two percent columns right
-	local function rowOf(name: string, color: Color3, a: string, b: string?, sub: string?)
+	local ROW = 34
+	-- one line: name left, one or two percent columns right. head = the coloured plate above a table, else a sunken row whose
+	-- fill shows the chance (`share` 0..1, one-column tables only)
+	local function rowOf(name: string, color: Color3, a: string, b: string?, sub: string?, head: any?, share: number?)
 		order += 1
-		local row = Kit.Row(scroll, order, 32, Z)
-		local colW = if b then math.floor(inner * 0.24) else math.floor(inner * 0.3)
-		local left = inner - 24 - colW * (if b then 2 else 1)
-		Theme.Text({ Name = "Name", Text = name .. (if sub then "  " .. sub else ""), Size = UDim2.fromOffset(left, 24), Position = UDim2.new(0, 12, 0.5, 0),
-			AnchorPoint = Vector2.new(0, 0.5), XAlign = "Left", Max = 18, Stroke = 2, Color = color, ZIndex = Z + 1, Parent = row })
-		Theme.Text({ Name = "A", Text = a, Size = UDim2.fromOffset(colW, 24), Position = UDim2.new(1, -12 - (if b then colW else 0), 0.5, 0),
-			AnchorPoint = Vector2.new(1, 0.5), XAlign = "Right", Max = 18, Stroke = 2, Color = Theme.White, ZIndex = Z + 1, Parent = row })
+		local row: Frame
+		if head then
+			local p = Gloss.Palette(head)
+			row = New("Frame", { Name = "Head", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = UDim2.new(1, -12, 0, 38), LayoutOrder = order, ZIndex = Z, Parent = scroll })
+			New("UICorner", { CornerRadius = UDim.new(0, 13), Parent = row })
+			New("UIGradient", { Rotation = 90, Color = ColorSequence.new(p.mid, p.low), Parent = row })
+			Theme.Stroke(row, 2.5, p.ink, true)
+			Gloss.Rim(row, 2)
+		else
+			row = New("Frame", { Name = "Row", BackgroundColor3 = Gloss.Colors.Window.Well[if order % 2 == 0 then 1 else 2], BorderSizePixel = 0, Size = UDim2.new(1, -12, 0, ROW),
+				LayoutOrder = order, ZIndex = Z, Parent = scroll })
+			New("UICorner", { CornerRadius = UDim.new(0, 11), Parent = row })
+			if share and not b and share * inner > 6 then -- (true to scale: the tiny ones show none)
+				local fill = New("Frame", { Name = "Share", BackgroundColor3 = color, BackgroundTransparency = 0.45, BorderSizePixel = 0, Size = UDim2.fromScale(math.min(share, 1), 1),
+					ZIndex = Z, Parent = row })
+				New("UICorner", { CornerRadius = UDim.new(0, 11), Parent = fill })
+			end
+			local dot = New("Frame", { Name = "Dot", BackgroundColor3 = color, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0),
+				Size = UDim2.fromOffset(16, 16), ZIndex = Z + 1, Parent = row })
+			New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = dot })
+			Gloss.Rim(dot, 1.5)
+		end
+		local stroke = if head then Gloss.Ink(head) else ink
+		local colW = if b then math.floor(inner * 0.22) else math.floor(inner * 0.26)
+		local x0 = if head then 16 else 38
+		local left = inner - 12 - x0 - colW * (if b then 2 else 1)
+		local size = if head then 23 else T(19)
+		Theme.Text({ Name = "Name", Text = name .. (if sub then "  " .. sub else ""), Size = UDim2.fromOffset(left, 28), Position = UDim2.new(0, x0, 0.5, 0),
+			AnchorPoint = Vector2.new(0, 0.5), XAlign = "Left", Max = size, Stroke = 2.5, StrokeColor = stroke, Color = if head then WHITE else color:Lerp(WHITE, 0.72), ZIndex = Z + 1, Parent = row })
+		Theme.Text({ Name = "A", Text = a, Size = UDim2.fromOffset(colW, 28), Position = UDim2.new(1, -14 - (if b then colW else 0), 0.5, 0),
+			AnchorPoint = Vector2.new(1, 0.5), XAlign = "Right", Max = size, Stroke = 2.5, StrokeColor = stroke, Color = WHITE, ZIndex = Z + 1, Parent = row })
 		if b then
-			Theme.Text({ Name = "B", Text = b, Size = UDim2.fromOffset(colW, 24), Position = UDim2.new(1, -12, 0.5, 0),
-				AnchorPoint = Vector2.new(1, 0.5), XAlign = "Right", Max = 18, Stroke = 2, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = row })
+			Theme.Text({ Name = "B", Text = b, Size = UDim2.fromOffset(colW, 28), Position = UDim2.new(1, -14, 0.5, 0),
+				AnchorPoint = Vector2.new(1, 0.5), XAlign = "Right", Max = size, Stroke = 2.5, StrokeColor = stroke, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = row })
 		end
 	end
 	local function tiers(title: string, tbl: { any }, now: { number }, after: { number }?, colorOf: (number) -> Color3, headA: string?, headB: string?)
-		rowOf(title, Theme.GoldText, headA or "", headB)
+		rowOf(title, WHITE, headA or "", headB, nil, if title == "SIZE" then "blue" else "pink")
 		for i = 1, #tbl do
 			if now[i] > 0 or (after and after[i] > 0) then
-				rowOf(tbl[i].name, colorOf(i), Odds.Percent(now[i]), if after then Odds.Percent(after[i]) else nil)
+				rowOf(tbl[i].name, colorOf(i), Odds.Percent(now[i]), if after then Odds.Percent(after[i]) else nil, nil, nil, now[i])
 			end
 		end
 	end
@@ -87,10 +126,11 @@ function M.Odds(content: Frame, snap: any, c: any, api: any)
 		local b = math.clamp(Kit.Unlocked(snap), 1, #Config.Biomes)
 		local o = Odds.Egg(arg, b, sl, fl)
 		note(string.upper(Config.Eggs[arg].name) .. " - " .. Config.Biomes[b].name .. " (your furthest zone)")
-		rowOf("MONSTER", Theme.GoldText, "Chance")
+		rowOf("MONSTER", WHITE, "Chance", nil, nil, "orange")
 		for _, e in ipairs(o.species) do
 			local sp = Config.Species[e.s]
-			rowOf(sp.name, Kit.RarityColor(if sp.rarity == 7 then 1 else sp.rarity), Odds.Percent(e.chance), nil, "(" .. Config.Rarities[sp.rarity].name .. ")")
+			local rar = Config.Rarities[sp.rarity]
+			rowOf(sp.name, Gloss.Colors.Rarity[rar.name] or Kit.RarityColor(sp.rarity), Odds.Percent(e.chance), nil, "(" .. rar.name .. ")", nil, e.chance)
 		end
 		tiers("SIZE", Config.Sizes, o.sizes, nil, sizeColor, "Chance")
 		tiers("MUTATION", Config.Mutations, o.mutations, nil, mutColor, "Chance")
@@ -122,7 +162,7 @@ function M.Odds(content: Frame, snap: any, c: any, api: any)
 	note("Size and mutation are rolled separately. Numbers are rounded, so a list can add up to 99.9% or 100.1%.", 34)
 	if sl > 1 or fl > 1 then note("Includes the luck event that is running now.") end
 
-	Kit.Button({ Parent = content, Name = "Back", Color = "info", Text = "BACK TO SHOP", Max = 24, Size = UDim2.new(1, -4, 0, 48), Radius = 12,
+	Kit.Button({ Parent = content, Name = "Back", Color = "info", Text = "BACK TO SHOP", Max = 24, Size = UDim2.new(1, -12, 0, backH),
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), ZIndex = Z + 1,
 		OnClick = function() api.Open("Shop", BACK[arg] or "Dice") end })
 	return scroll

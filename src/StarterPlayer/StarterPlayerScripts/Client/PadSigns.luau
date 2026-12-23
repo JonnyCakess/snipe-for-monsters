@@ -60,24 +60,20 @@ local function show(cd: ClickDetector?)
 	if not pill then
 		local g = Instance.new("BillboardGui")
 		g.Name = "PadSignHint"
-		g.Size = UDim2.fromOffset(110, 34)
+		g.Size = UDim2.fromOffset(128, 50)
 		g.StudsOffsetWorldSpace = Vector3.new(0, 4.5, 0)
 		g.AlwaysOnTop = true
 		g.LightInfluence = 0
 		g.ResetOnSpawn = false
-		local l = Instance.new("TextLabel")
-		l.Name = "Text"
-		l.Size = UDim2.fromScale(1, 1)
-		l.BackgroundColor3 = Color3.fromRGB(24, 24, 34)
-		l.BackgroundTransparency = 0.18
-		l.Font = Enum.Font.FredokaOne
-		l.TextSize = 18
-		l.TextColor3 = Color3.new(1, 1, 1)
-		l.Text = "X  Buy"
-		l.Parent = g
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 10)
-		c.Parent = l
+		g.ClipsDescendants = false
+		pcall(function() -- same look as the prompts (PromptUI): blue X key on a green button
+			local Gloss = require(script.Parent:WaitForChild("UI", 5):WaitForChild("Gloss")) :: any
+			local b = Gloss.Bubble({ Name = "Pill", Parent = g, Color = "green", Size = UDim2.new(1, -16, 0, 40), Position = UDim2.fromOffset(8, 4), Radius = 14,
+				Shadow = false, Glint = false, Text = "Buy", Max = 21 })
+			b.Label.Position, b.Label.Size = UDim2.new(0.5, 17, 0.5, 0), UDim2.new(1, -50, 1, -4)
+			Gloss.Bubble({ Name = "Key", Parent = b.Content, Color = "blue", Text = "X", Size = UDim2.fromOffset(28, 28), Radius = UDim.new(0.5, 0), Lip = 3, Shadow = false,
+				Glint = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 5 })
+		end)
 		g.Parent = player:WaitForChild("PlayerGui")
 		pill = g
 	end

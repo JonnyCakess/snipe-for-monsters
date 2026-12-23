@@ -3,12 +3,60 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local TagArt = require(script.Parent:WaitForChild("TagArt"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
+local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
+local Widgets = require(script.Parent:WaitForChild("Widgets"))
 
 local Config = Kit.Config
 local New = Theme.New
 
 local M = {}
 local Z = 4
+local MID = Vector2.new(0.5, 0.5)
+local INK = Gloss.Colors.Window.Outline
+
+-- 44 real pixels in design units (the whole UI is scaled down on a phone; same rule as UI/init.luau)
+local function touchMin(): number
+	local s = 1
+	pcall(function()
+		local v = workspace.CurrentCamera.ViewportSize
+		s = math.clamp(if v.Y > v.X then math.min(v.X / 620, v.Y / 1000) else math.min(v.X / 1000, v.Y / 560), 0.6, 1.25)
+	end)
+	return 44 / s
+end
+
+-- Gloss button whose invisible hit area is never smaller than a finger. H = drawn height
+local function bubble(o: { [string]: any }, w: number): any
+	local b = Gloss.BubbleButton(o)
+	Gloss.Touch(b.Btn, w, o.Size.Y.Offset)
+	return b
+end
+
+local function check(parent: Instance, size: number, pos: UDim2, z: number, ink: Color3)
+	local a = New("Frame", { Name = "Check", BackgroundTransparency = 1, AnchorPoint = MID, Position = pos, Size = UDim2.fromOffset(size, size), ZIndex = z, Parent = parent })
+	for pass = 1, 2 do
+		local grow = if pass == 1 then 0.14 else 0
+		for _, b in ipairs({ { 0.34, 0.62, 0.18, 0.42, -42 }, { 0.6, 0.48, 0.18, 0.74, 38 } }) do
+			local f = New("Frame", { Name = "Bar", BackgroundColor3 = if pass == 1 then ink else Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = MID,
+				Position = UDim2.fromScale(b[1], b[2]), Size = UDim2.fromScale(b[3] + grow, b[4] + grow), Rotation = b[5], ZIndex = z + pass - 1, Parent = a })
+			Theme.Corner(f, UDim.new(0.5, 0))
+		end
+	end
+end
+
+-- light sweep + small hop on the one button that matters, only while it exists
+local function lively(b: any, hop: UIScale)
+	local function again()
+		if not b.Holder.Parent or not b.Holder:IsDescendantOf(game) then return end
+		if Gloss.Tier() == "FULL" then
+			b:Sweep()
+			hop.Scale = 1.06
+			Theme.Tween(hop, 0.4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		end
+		task.delay(3, again)
+	end
+	task.delay(0.8, again)
+end
 
 ----------------------------------------------------------------------------
 -- Quests
@@ -48,25 +96,63 @@ local function nextReset(snap: any, now: number): number
 end
 
 local REWARDS = {
-	{ glyph = "$", text = "Cash (10 min)", color = Color3.fromHex("4fd84f") },
-	{ glyph = "x2", text = "2x Cash + Range (10 min)", color = Color3.fromHex("9b4dff") },
-	{ glyph = "EGG", text = "Mystery Egg", color = Color3.fromHex("ffb648") },
+	{ kind = "cash", text = "Cash", sub = "10 min income", color = "green" },
+	{ kind = "boost", text = "2x Cash + Range", sub = "10 min", color = "purple" },
+	{ kind = "egg", text = "Mystery Egg", sub = "1 monster", color = "gold" },
 }
 
-local function rewardInfo(n: number)
+local function rewardInfo(n: number): any
 	local base = REWARDS[n] or REWARDS[1]
 	local cfg = Config.Quests and Config.Quests.rewards and Config.Quests.rewards[n]
 	if type(cfg) == "table" then
-		local mins = math.floor((tonumber(cfg.seconds) or 600) / 60)
-		if cfg.kind == "cash" then
-			return { glyph = "$", text = "Cash (" .. mins .. " min)", color = base.color }
-		elseif cfg.kind == "boost" then
-			return { glyph = "x2", text = "2x Cash + Range (" .. mins .. " min)", color = base.color }
-		elseif cfg.kind == "egg" then
-			return { glyph = "EGG", text = "Mystery Egg", color = base.color }
+		for _, r in ipairs(REWARDS) do
+			if r.kind == cfg.kind then
+				local mins = math.floor((tonumber(cfg.seconds) or 600) / 60)
+				return { kind = r.kind, text = r.text, color = r.color, sub = (r.sub:gsub("10 min", mins .. " min")) }
+			end
 		end
 	end
 	return base
+end
+
+local function rewardPicture(parent: Instance, kind: string, size: number, pos: UDim2, z: number)
+	if kind == "boost" then
+		local a = Art.Canvas(parent, size, pos, MID, z, "Boost")
+		Art.Target(a, 42, 44, 74, z, size)
+		Art.X2(a, 66, 74, 66, z + 10, size)
+	elseif kind == "egg" then
+		Art.Egg(parent, size, pos, MID, z, "Scaled")
+	else
+		Art.ProductIcon(parent, "Money", 2, size, pos, z)
+	end
+end
+
+-- what the quest asks for: colour of its tile and a picture (real monsters where it is about monsters)
+local function questLook(q: any): (string, string)
+	local kind = tostring(q.kind or q.id or "")
+	if kind == "train" or kind == "earn" or kind == "mutation" or kind == "size" then
+		return kind, ({ train = "red", earn = "green", mutation = "gold", size = "purple" })[kind]
+	elseif kind == "catchRarity" or kind == "rarity" then
+		return "rarity", "blue"
+	end
+	return "catch", "cyan"
+end
+
+local function questPicture(parent: Instance, kind: string, snap: any, z: number)
+	local at = UDim2.fromScale(0.5, 0.48)
+	if kind == "train" then
+		Widgets.Icon("dummy", parent, UDim2.fromScale(0.86, 0.8), at, MID, z)
+	elseif kind == "earn" then
+		Widgets.Icon("money", parent, UDim2.fromScale(0.86, 0.8), at, MID, z)
+	else
+		local b = math.clamp(Kit.Unlocked(snap), 1, #Config.Biomes)
+		local slot = ({ catch = 1, mutation = 2, rarity = 6, size = 3 })[kind] or 1
+		local k = if kind == "size" then 1.32 else 1.02
+		local s = Kit.SpeciesIndex(b, slot)
+		if not Config.Species[s] then s = 1 end
+		Thumbs.Make({ Parent = parent, s = s, m = if kind == "mutation" then 3 else 1, Size = UDim2.fromScale(k, k), Position = UDim2.fromScale(0.5, if kind == "size" then 0.42 else 0.48),
+			AnchorPoint = MID, ZIndex = z })
+	end
 end
 
 function M.QuestsSig(snap: any): string
@@ -90,141 +176,126 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 		end
 	end
 
-	Theme.Text({ Name = "Sub", Text = "Monster Hunter", Size = UDim2.fromOffset(260, 30), Position = UDim2.fromOffset(4, 2), XAlign = "Left", Max = 26,
-		Stroke = 3, Color = Theme.GoldText, ZIndex = Z, Parent = content })
-	local reset = Theme.Text({ Name = "Reset", Text = "", Size = UDim2.new(1, -280, 0, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4),
-		XAlign = "Right", Max = 20, Stroke = 2.5, ZIndex = Z, Parent = content })
+	local SIDE = 11 -- leaves room for the scroll bar
+	local rowW = cw - 2 * SIDE
+	local nodeW = math.floor((rowW - 2 * 10) / 3)
+	local narrow = nodeW < 195 -- portrait phone: reward text goes under the picture
+	local TOP, REW, GAP = 38, if narrow then 204 else 150, 7
+	Theme.Text({ Name = "Sub", Text = "Monster Hunter", Size = UDim2.fromOffset(260, 30), Position = UDim2.fromOffset(14, 2), XAlign = "Left", Max = 25,
+		Stroke = 3, StrokeColor = Gloss.Ink("gold"), Color = Theme.GoldText, ZIndex = Z, Parent = content })
+	local reset = Gloss.Pill({ Name = "Reset", Parent = content, Text = "", Size = UDim2.fromOffset(190, 28), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -SIDE - 2, 0, 3),
+		Max = 18, ZIndex = Z })
 	local resetAt = nextReset(snap, now)
 	local function updReset()
-		reset.Text = "Resets in " .. Theme.Clock(resetAt - Kit.Now())
+		reset:SetText("Resets in " .. Theme.Clock(resetAt - Kit.Now()))
 	end
 	updReset()
 	api.Live(updReset)
 
-	local scroll = New("ScrollingFrame", { Name = "Scroll", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 36),
-		Size = UDim2.new(1, 0, 1, -36), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 8, ScrollBarImageColor3 = Color3.fromHex("9aa6b4"), VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar, ZIndex = Z, Parent = content })
-	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = scroll })
-	New("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), Parent = scroll })
+	local scroll = New("ScrollingFrame", { Name = "Scroll", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, TOP - 4),
+		Size = UDim2.new(1, 0, 1, 4 - TOP), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 7, ScrollBarImageColor3 = Color3.fromHex("c4d2ff"), ZIndex = Z, Parent = content })
+	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, GAP), HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = scroll })
+	New("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, SIDE), PaddingRight = UDim.new(0, SIDE), Parent = scroll })
 
 	if #list == 0 then
 		Kit.Note(scroll, "No quests yet! Talk to the Monster Hunter.", 1, Z, 40)
 	end
+	-- three rows and the rewards fit without scrolling in the normal window
+	local rowH = math.clamp(math.floor((ch - TOP - 5 - REW - math.max(3, #list) * GAP) / math.max(3, #list)), 68, 92)
 	for i, q in ipairs(list) do
 		local goal = math.max(1, tonumber(q.goal) or 1)
 		local prog = math.clamp(tonumber(q.progress) or 0, 0, goal)
 		local done = q.done == true or prog >= goal
-		local row = Kit.Row(scroll, i, 86, Z, if done then Color3.fromHex("3fae3f") else nil)
-		local badge = New("Frame", { Name = "Num", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(54, 54), ZIndex = Z + 1, Parent = row })
-		Theme.Corner(badge, UDim.new(1, 0))
-		Theme.Stroke(badge, 2.5, Theme.Ink, true)
-		local bp = if done then Kit.Headers.green else Kit.Headers.orange
-		Theme.Gradient(badge, bp[1], bp[2], 90)
-		Theme.Gloss(badge, Z + 1, UDim.new(1, 0), 0.5, 0.55)
+		local card = Gloss.Card({ Name = "Row", Parent = scroll, Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = i, ZIndex = Z, Color = if done then "green" else "indigo",
+			Fill = if done then { Color3.fromHex("6fd86a"), Color3.fromHex("35ac52") } else nil })
+		local row = card.Holder
+		local kind, tint = questLook(q)
+		local ts = rowH - 12
+		local tile = Gloss.Tile({ Name = "Picture", Parent = row, Size = UDim2.fromOffset(ts, ts), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0),
+			Color = tint, Radius = 16, ZIndex = Z + 1 })
+		questPicture(tile.Content, kind, snap, Z + 3)
+		local tx = ts + 19
+		local canReroll = not done and not q.rerolled
+		local bw = if done then 112 elseif canReroll then math.clamp(math.floor(cw * 0.22), 126, 160) else 0
+		local tw = rowW - tx - (if bw > 0 then bw + 26 else 16)
+		Theme.Text({ Name = "Text", Text = questText(q), Size = UDim2.fromOffset(tw, 26), Position = UDim2.new(0, tx, 0.5, -30), XAlign = "Left", Max = 22,
+			Stroke = 2.5, StrokeColor = if done then Gloss.Ink("green") else INK, ZIndex = Z + 1, Parent = row })
+		Gloss.Bar({ Parent = row, Position = UDim2.new(0, tx, 0.5, 0), Size = UDim2.fromOffset(tw, 26), Value = prog / goal,
+			Text = Kit.Fmt(prog) .. "/" .. Kit.Fmt(goal), Color = if done then "green" else "gold", ZIndex = Z + 1 })
 		if done then
-			-- check mark instead of "OK"
-			local ck = New("Frame", { Name = "Check", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromOffset(30, 30), ZIndex = Z + 2, Parent = badge })
-			for _, a in ipairs({ { 0.34, 0.62, 0.2, 0.5, -45 }, { 0.6, 0.48, 0.2, 0.82, 40 } }) do
-				local f = New("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(a[1], a[2]), Size = UDim2.fromScale(a[3], a[4]), Rotation = a[5], ZIndex = Z + 3, Parent = ck })
-				Theme.Corner(f, UDim.new(1, 0))
-				Theme.Stroke(f, 2, Theme.Ink, true)
-			end
-		else
-			Theme.Text({ Text = tostring(i), Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromScale(0.5, 0.5),
-				AnchorPoint = Vector2.new(0.5, 0.5), Max = 28, Stroke = 2.5, ZIndex = Z + 2, Parent = badge })
-		end
-		local bw = math.clamp(math.floor(cw * 0.24), 130, 180)
-		local tw = cw - 8 - 76 - bw - 46 -- clear of the scrollbar + reroll button
-		Theme.Text({ Name = "Text", Text = questText(q), Size = UDim2.fromOffset(tw, 30), Position = UDim2.fromOffset(76, 8), XAlign = "Left", Max = 22,
-			Stroke = 2.5, ZIndex = Z + 1, Parent = row })
-		Kit.Bar(row, UDim2.fromOffset(76, 46), UDim2.fromOffset(tw, 28), prog / goal, Kit.Fmt(prog) .. "/" .. Kit.Fmt(goal), if done then "green" else "gold", Z + 1)
-		if done then
-			Theme.Text({ Text = "DONE!", Size = UDim2.fromOffset(bw, 44), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-				Max = 30, Stroke = 3, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = row })
-		elseif not q.rerolled then
+			local p = Gloss.Pill({ Name = "Done", Parent = row, Text = "DONE", Size = UDim2.fromOffset(bw, 36), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -13, 0.5, 0),
+				Color = "green", Max = 22, ZIndex = Z + 1 })
+			p.Label.Position = UDim2.fromScale(0.6, 0.5)
+			p.Label.Size = UDim2.new(0.66, 0, 1, -2)
+			check(p.Holder, 26, UDim2.new(0, 22, 0.5, 0), Z + 4, p.Pal.ink)
+		elseif canReroll then
 			local idx = i
-			Kit.Button({ Parent = row, Name = "Reroll", Color = "info", Text = "FREE REROLL", Max = 20, Size = UDim2.fromOffset(bw, 50),
-				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, -2), ZIndex = Z + 1, OnClick = function()
+			bubble({ Parent = row, Name = "Reroll", Color = "blue", Text = "FREE REROLL", Max = 19, Size = UDim2.fromOffset(bw, 46),
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -13, 0.5, 0), ZIndex = Z + 1, OnClick = function()
 					api.Action("QuestReroll", idx)
-				end })
+				end }, bw)
 		end
 	end
 
-	-- reward track
-	local track = New("Frame", { Name = "Rewards", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, -8, 0, 196),
-		LayoutOrder = 10, ZIndex = Z, Parent = scroll })
-	Theme.Corner(track, 14)
-	Theme.Stroke(track, 3, Theme.Ink, true)
-	local trTop, trBot = Kit.RowColors(nil)
-	Theme.Gradient(track, trTop, trBot, 90)
-	Kit.Rays(track, Z, 10, 0.94)
-	Theme.Text({ Text = "Rewards  (" .. doneCount .. "/3 done)", Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(12, 6), XAlign = "Left",
-		Max = 22, Stroke = 2.5, ZIndex = Z + 1, Parent = track })
-	local inner = cw - 8 - 24
-	local nodeW = math.floor(math.min(190, (inner - 2 * 16) / 3))
-	-- progress line behind the nodes
-	Kit.Bar(track, UDim2.new(0.5, -(nodeW + 16), 0, 70), UDim2.fromOffset((nodeW + 16) * 2, 14), math.clamp((doneCount - 1) / 2, 0, 1), "", "green", Z + 1)
+	-- rewards: three cards. claimable = full colour, white rim, big green CLAIM; claimed = sunken with a check mark;
+	-- locked = its colour turned down, padlock, jelly bar with how many quests are missing
+	local track = New("Frame", { Name = "Rewards", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, REW), LayoutOrder = 10, ZIndex = Z, Parent = scroll })
 	for n = 1, 3 do
 		local info = rewardInfo(n)
-		local cx = (n - 2) * (nodeW + 16)
-		local node = New("Frame", { Name = "Node" .. n, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, cx, 0, 38),
-			Size = UDim2.fromOffset(nodeW, 150), ZIndex = Z + 2, Parent = track })
-		local reached = doneCount >= n
-		local icon = New("Frame", { Name = "Icon", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(64, 64), ZIndex = Z + 3, Parent = node })
-		Theme.Corner(icon, 16)
-		Theme.Stroke(icon, if reached then 3.5 else 2.5, if reached then Color3.new(1, 1, 1) else Theme.Ink, true)
-		-- unreached rewards stay desaturated (withhold colour until earned)
-		if reached then
-			Theme.Gradient(icon, Theme.Lighter(info.color, 0.3), Theme.Darker(info.color, 0.7), 90)
-		else
-			local it, ib = Theme.CardTint(info.color, 0.45)
-			Theme.Gradient(icon, it, ib, 90)
-		end
-		Theme.Gloss(icon, Z + 3, UDim.new(0, 16), 0.45, 0.6)
-		if info.glyph == "EGG" then
-			local egg = New("Frame", { BackgroundColor3 = Color3.fromHex("fff6e0"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromOffset(34, 44), ZIndex = Z + 4, Parent = icon })
-			Theme.Corner(egg, UDim.new(0.5, 0))
-			Theme.Stroke(egg, 2.5, Theme.Ink, true)
-			for _, sp in ipairs({ { 0.35, 0.4 }, { 0.65, 0.65 } }) do
-				local d = New("Frame", { BackgroundColor3 = Color3.fromHex("ff9de2"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(sp[1], sp[2]), Size = UDim2.fromOffset(9, 9), ZIndex = Z + 5, Parent = egg })
-				Theme.Corner(d, UDim.new(1, 0))
-			end
-		else
-			Theme.Text({ Text = info.glyph, Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-				Max = 34, Stroke = 3, ZIndex = Z + 4, Parent = icon })
-		end
-		Theme.Text({ Text = info.text, Size = UDim2.new(1, 0, 0, 22), Position = UDim2.fromOffset(0, 68), Max = 17, Stroke = 2, ZIndex = Z + 3, Parent = node })
-		local text, color, fn
-		if claimed(snap, n) then
-			text, color, fn = "CLAIMED", "grey", nil
+		local reached, got = doneCount >= n, claimed(snap, n)
+		local at, size = UDim2.new(0, (n - 1) * (nodeW + 10), 0, 3), UDim2.fromOffset(nodeW, REW - 6)
+		local pal = Gloss.Palette(info.color)
+		local node: any
+		if got then
+			node = Gloss.Well({ Name = "Node" .. n, Parent = track, Position = at, Size = size, Radius = 18, ZIndex = Z })
 		elseif reached then
-			text, color, fn = "CLAIM", "green", function()
-				api.Action("QuestClaim", n, function(res)
-					if type(res) == "table" and res.roll then
-						api.ShowRoll(res.roll)
-					end
-				end)
-			end
+			node = Gloss.Bubble({ Name = "Node" .. n, Parent = track, Position = at, Size = size, Radius = 18, Lip = 6, Color = info.color, Glint = false, ZIndex = Z })
+			node.Outline.Color = Color3.new(1, 1, 1)
 		else
-			text, color, fn = n .. "/3", "grey", function() api.Toast("Finish " .. n .. " quest" .. (if n > 1 then "s" else "") .. " first!", Theme.FailRed) end
+			local dim = Gloss.CellPalette(pal.mid, "missing")
+			node = Gloss.Card({ Name = "Node" .. n, Parent = track, Position = at, Size = size, Radius = 18, Color = dim, Fill = { dim.mid, dim.low }, ZIndex = Z })
 		end
-		local cb = Kit.Button({ Parent = node, Name = "Claim", Color = if color == "green" then "buy" else color, Text = text, Max = 22, Size = UDim2.new(1, -8, 0, 48),
-			AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 94), ZIndex = Z + 3, OnClick = fn })
-		if color == "green" then
-			-- claimable reward = the one CTA in the window: shine sweep + gentle breathing scale
-			Art.Shine(cb.Btn, UDim.new(0, 14), Z + 4, Art.Animator(cb.Btn), { Alpha = 0.5, Period = 2.6, Sweep = 0.8 })
-			local sc = Theme.ScaleOf(icon)
-			local an = Art.Animator(icon)
-			an:Add(function(t) sc.Scale = 1 + 0.05 * math.sin(t * 4) end)
+		local face: Instance = if reached and not got then node.Content else node.Holder
+		local ink = if got then INK elseif reached then pal.ink else Gloss.CellPalette(pal.mid, "missing").ink
+		local pic = 68
+		local spot = New("Frame", { Name = "Icon", BackgroundTransparency = 1, AnchorPoint = MID, Position = UDim2.fromOffset(if narrow then nodeW / 2 else 12 + pic / 2, 10 + pic / 2),
+			Size = UDim2.fromOffset(pic, pic), ZIndex = Z + 4, Parent = face })
+		rewardPicture(spot, info.kind, pic, UDim2.fromScale(0.5, 0.5), Z + 4)
+		local tx, tw = if narrow then 8 else pic + 18, if narrow then nodeW - 16 else nodeW - pic - 28
+		local title = Theme.Text({ Name = "Title", Text = info.text, Size = UDim2.fromOffset(tw, if narrow then 26 else 44), Position = UDim2.fromOffset(tx, if narrow then 82 else 12), Max = 21, Stroke = 2.5, StrokeColor = ink,
+			ZIndex = Z + 4, Parent = face })
+		title.TextWrapped = true
+		Theme.Text({ Name = "Info", Text = info.sub, Size = UDim2.fromOffset(tw, 20), Position = UDim2.fromOffset(tx, if narrow then 109 else 58), Max = if narrow then 18 else 16, Stroke = 2, StrokeColor = ink,
+			Color = if got then Gloss.Colors.Window.SubText else Color3.new(1, 1, 1), ZIndex = Z + 4, Parent = face })
+		if got then
+			check(spot, 58, UDim2.fromScale(0.62, 0.62), Z + 60, Gloss.Ink("green"))
+			Theme.Text({ Name = "State", Text = "CLAIMED", Size = UDim2.new(1, -20, 0, 34), Position = UDim2.new(0.5, 0, 1, -10), AnchorPoint = Vector2.new(0.5, 1),
+				Max = 23, Stroke = 2.5, StrokeColor = INK, Color = Color3.fromHex("a8ff8a"), ZIndex = Z + 4, Parent = face })
+		elseif reached then
+			local bw = nodeW - 20
+			local hopper = New("Frame", { Name = "ClaimSpot", BackgroundTransparency = 1, AnchorPoint = MID, Position = UDim2.new(0.5, 0, 1, -32), Size = UDim2.fromOffset(bw, 46),
+				ZIndex = Z + 4, Parent = face })
+			local cb = bubble({ Parent = hopper, Name = "Claim", Color = "green", Text = "CLAIM", Max = 28, Size = UDim2.fromOffset(bw, 46), Deep = true, ZIndex = Z + 4,
+				OnClick = function()
+					api.Action("QuestClaim", n, function(res)
+						if type(res) == "table" and res.roll then
+							api.ShowRoll(res.roll)
+						end
+					end)
+				end }, bw)
+			lively(cb, Theme.ScaleOf(hopper))
+		else
+			Gloss.Bar({ Parent = face, Position = UDim2.new(0, 10, 1, -44), Size = UDim2.fromOffset(nodeW - 20, 32), Value = doneCount / n, Text = doneCount .. "/" .. n .. " quests",
+				Max = 20, Color = info.color, ZIndex = Z + 4 })
+			Widgets.Icon("lock", spot, UDim2.fromOffset(34, 32), UDim2.fromScale(0.86, 0.82), MID, Z + 60)
+			local hit = New("TextButton", { Name = "Claim", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 70, Parent = face })
+			hit.Activated:Connect(function()
+				Theme.Sound("click")
+				api.Toast("Finish " .. n .. " quest" .. (if n > 1 then "s" else "") .. " first!", Theme.FailRed)
+			end)
 		end
 	end
-	local _ = ch
 	return scroll
 end
 
@@ -240,32 +311,33 @@ function M.Lucky(content: Frame, snap: any, c: any, api: any)
 	local cur = math.clamp(tonumber(snap.lucky) or 0, 0, n)
 	local charges = math.max(0, math.floor(tonumber(snap.luckyCharges) or 0))
 	local cw = c.cw
-	local card = Art.CardShell(content, UDim2.new(1, 0, 0, 120), UDim2.fromOffset(0, 2), Z, { Top = Kit.Hex("6be35a"), Bottom = Kit.Hex("1f8a3a"),
-		Anim = Art.Animator(content), RayAlpha = 0.8, RayCY = 0.5, Hover = false, Radius = 14 })
-	Kit.Clover(card, 96, UDim2.new(0, 14, 0.5, 0), Vector2.new(0, 0.5), Z + 2)
-	Theme.Text({ Text = "LUCKY SNIPE", Size = UDim2.new(1, -140, 0, 40), Position = UDim2.fromOffset(124, 12), XAlign = "Left", Max = 36,
-		Stroke = 3.5, ZIndex = Z + 3, Parent = card })
-	local pill = Kit.DarkPill(card, if charges > 0 then charges .. " READY" else "0 charges", UDim2.fromOffset(170, 34), UDim2.fromOffset(124, 64), Z + 3,
-		{ Max = 22, Color = if charges > 0 then Theme.GoldText else Color3.new(1, 1, 1) })
-	local _ = pill
-	Kit.Bar(content, UDim2.new(0.5, -math.floor(math.min(cw - 40, 420) / 2), 0, 136), UDim2.fromOffset(math.min(cw - 40, 420), 30), cur / n,
-		"Next free: " .. cur .. "/" .. n, "green", Z)
+	local green = Gloss.Palette("green")
+	local card = Gloss.Bubble({ Parent = content, Name = "Hero", Size = UDim2.new(1, -8, 0, 124), Position = UDim2.fromOffset(4, 4), Color = "green", Radius = 24, Glint = false, ZIndex = Z })
+	Kit.Rays(card.Face, Z + 1, 7, 0.9)
+	Art.ProductIcon(card.Content, "Lucky", 1, 132, UDim2.new(0, 70, 0.5, -2), Z + 3)
+	Gloss.Title({ Text = "LUCKY SNIPE", Size = UDim2.new(1, -156, 0, 44), Position = UDim2.fromOffset(142, 12), XAlign = "Left", Max = 40,
+		TextStroke = 4, Ink = green.ink, ZIndex = Z + 4, Parent = card.Content })
+	Gloss.Pill({ Parent = card.Content, Text = if charges > 0 then charges .. " READY" else "0 charges", Size = UDim2.fromOffset(170, 38), Position = UDim2.fromOffset(142, 64),
+		Max = 24, Color = if charges > 0 then "gold" else "indigo", ZIndex = Z + 4 })
+	local barW = math.min(cw - 30, 480)
+	Gloss.Bar({ Parent = content, Position = UDim2.new(0.5, -math.floor(barW / 2), 0, 142), Size = UDim2.fromOffset(barW, 32), Value = cur / n,
+		Text = "Next free: " .. cur .. "/" .. n, Color = "green", Max = 21, ZIndex = Z })
 	local lines = {
 		"Every " .. n .. " catches gives a free Lucky Snipe.",
 		"Each charge gives your next catch x3 Luck!",
 	}
 	for i, t in ipairs(lines) do
-		Theme.Text({ Text = t, Size = UDim2.new(1, -16, 0, 26), Position = UDim2.new(0.5, 0, 0, 174 + (i - 1) * 28), AnchorPoint = Vector2.new(0.5, 0),
-			Max = 20, Stroke = 2.5, Color = Theme.White, ZIndex = Z, Parent = content })
+		Theme.Text({ Text = t, Size = UDim2.new(1, -16, 0, 26), Position = UDim2.new(0.5, 0, 0, 182 + (i - 1) * 27), AnchorPoint = Vector2.new(0.5, 0),
+			Max = 20, Stroke = 2.5, StrokeColor = INK, Color = Theme.White, ZIndex = Z, Parent = content })
 	end
 	local bw = math.min(math.floor((cw - 30) / 2), 220)
 	-- players who may not buy random items / luck (Roblox policy) only get the free Lucky Snipes
 	local canBuy = snap.paidRandom == true
-	if canBuy then Kit.Button({ Parent = content, Name = "More", Color = "buy", Text = "GET MORE", Max = 26, Size = UDim2.fromOffset(bw, 50), Radius = 12,
-		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0.5, -6, 1, -8), ZIndex = Z + 1, OnClick = function() api.Open("Shop", "Lucky") end }) end
-	Kit.Button({ Parent = content, Name = "Ok", Color = "info", Text = "OK", Max = 26, Size = UDim2.fromOffset(bw, 50), Radius = 12,
+	if canBuy then bubble({ Parent = content, Name = "More", Color = "green", Text = "GET MORE", Max = 27, Size = UDim2.fromOffset(bw, 54),
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0.5, -6, 1, -8), ZIndex = Z + 1, OnClick = function() api.Open("Shop", "Lucky") end }, bw) end
+	bubble({ Parent = content, Name = "Ok", Color = "blue", Text = "OK", Max = 27, Size = UDim2.fromOffset(bw, 54),
 		AnchorPoint = Vector2.new(if canBuy then 0 else 0.5, 1), Position = UDim2.new(0.5, if canBuy then 6 else 0, 1, -8), ZIndex = Z + 1,
-		OnClick = function() api.Close() end })
+		OnClick = function() api.Close() end }, bw)
 	return nil
 end
 
@@ -273,11 +345,11 @@ end
 -- Help
 ----------------------------------------------------------------------------
 local STEPS = {
-	{ "1", "red", "Snipe", "Walk onto the yellow strip at the head of the lane, aim down the lane and shoot a monster!" },
-	{ "2", "gold", "Roll Luck", "Every catch rolls your dice. More Luck = bigger sizes and rare mutations!" },
-	{ "3", "green", "Earn", "Monsters in your pen make cash every second, even while you're away." },
-	{ "4", "blue", "Train", "Stand in the white circle and shoot the dummy to gain Range and unlock new areas." },
-	{ "5", "orange", "Quests", "Talk to the Monster Hunter for daily quests and free rewards." },
+	{ "crosshair", "red", "1. Snipe", "Walk onto the yellow strip at the head of the lane, aim down the lane and shoot a monster!" },
+	{ "die", "gold", "2. Roll Luck", "Every catch rolls your dice. More Luck = bigger sizes and rare mutations!" },
+	{ "money", "green", "3. Earn", "Monsters in your pen make cash every second, even while you're away." },
+	{ "dummy", "blue", "4. Train", "Stand in the white circle and shoot the dummy to gain Range and unlock new areas." },
+	{ "scroll", "orange", "5. Quests", "Talk to the Monster Hunter for daily quests and free rewards." },
 }
 
 function M.HelpSig(): string
@@ -347,35 +419,28 @@ local function getAudio(): any
 	return if audioMod == false then nil else audioMod
 end
 
-local SLIDER_H = 30
+local SLIDER_H = 36
 
 local function volumeSlider(parent: Instance, label: string, kind: string, pos: UDim2, size: UDim2, color: string)
 	local A = getAudio()
 	local value = if A then (tonumber(A.GetVolume(kind)) or 1) else 1
-	local box = New("Frame", { Name = label .. "Slider", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Position = pos,
-		Size = size, AnchorPoint = Vector2.new(0, 1), ZIndex = Z + 1, Parent = parent })
-	Theme.Corner(box, 10)
-	Theme.Stroke(box, 2.5, Theme.Ink, true)
-	Theme.Gradient(box, Kit.RowBg[1], Kit.RowBg[2], 90)
-	local pct = Theme.Text({ Text = label, Size = UDim2.new(0.34, -6, 1, -8), Position = UDim2.new(0, 8, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-		XAlign = "Left", Max = 18, Stroke = 2, ZIndex = Z + 2, Parent = box })
-	local pair = Theme.Pair(color)
-	local track = New("Frame", { Name = "Track", BackgroundColor3 = Kit.Slot, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.34, 4, 0.5, 0), Size = UDim2.new(0.66, -20, 0, 10), ZIndex = Z + 2, Parent = box })
-	Theme.Corner(track, UDim.new(1, 0))
-	Theme.Stroke(track, 2, Theme.Ink, true)
+	local pal = Gloss.Palette(color)
+	local box = Gloss.Card({ Name = label .. "Slider", Parent = parent, Position = pos, Size = size, AnchorPoint = Vector2.new(0, 1), Radius = 14, ZIndex = Z + 1 }).Holder
+	local LABEL = 100 -- px
+	local pct = Theme.Text({ Text = label, Size = UDim2.new(0, LABEL - 8, 1, -8), Position = UDim2.new(0, 10, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+		XAlign = "Left", Max = 17, Stroke = 2, StrokeColor = INK, ZIndex = Z + 2, Parent = box })
+	local track = Gloss.Well({ Name = "Track", Parent = box, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, LABEL + 12, 0.5, 0), Size = UDim2.new(1, -LABEL - 28, 0, 14),
+		Radius = UDim.new(0.5, 0), ZIndex = Z + 2 }).Holder
 	local fill = New("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(value, 1),
 		ZIndex = Z + 3, Parent = track })
 	Theme.Corner(fill, UDim.new(1, 0))
-	Theme.Gradient(fill, pair[1], pair[2], 90)
-	local knob = New("Frame", { Name = "Knob", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(value, 0.5), Size = UDim2.fromOffset(20, 20), ZIndex = Z + 4, Parent = track })
-	Theme.Corner(knob, UDim.new(1, 0))
-	Theme.Stroke(knob, 2.5, Theme.Ink, true)
-	Theme.Gradient(knob, Color3.new(1, 1, 1), pair[1], 90)
-	-- invisible hit area (taller than the track, easy on touch)
-	local hit = New("TextButton", { Name = "Hit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, -10, 0.5, 0), Size = UDim2.new(1, 20, 0, SLIDER_H + 6), ZIndex = Z + 5, Parent = track })
+	Theme.Gradient(fill, pal.hi, pal.low, 90)
+	local knob = Gloss.Bubble({ Name = "Knob", Parent = track, AnchorPoint = MID, Position = UDim2.fromScale(value, 0.5), Size = UDim2.fromOffset(26, 26), Color = "white",
+		Radius = UDim.new(0.5, 0), Glint = false, Shadow = false, ZIndex = Z + 4 }).Holder
+	-- invisible hit area (a finger high; it reaches up into the help rows, not down onto the buttons)
+	local hitH = math.max(SLIDER_H + 6, touchMin())
+	local hit = New("TextButton", { Name = "Hit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, -14, 0.5, SLIDER_H / 2 + 4), Size = UDim2.new(1, 28, 0, hitH), ZIndex = Z + 8, Parent = track })
 	local function show(v: number)
 		fill.Size = UDim2.fromScale(v, 1)
 		knob.Position = UDim2.fromScale(v, 0.5)
@@ -424,35 +489,35 @@ end
 function M.Help(content: Frame, _snap: any, c: any, api: any)
 	local avail = c.ch - 80 - (SLIDER_H + 8)
 	local nSteps = #STEPS
-	local rowH = math.clamp(math.floor(avail / nSteps) - 6, 46, 80)
+	local rowH = math.clamp(math.floor(avail / nSteps) - 6, 46, 84)
 	for i, st in ipairs(STEPS) do
-		local row = New("Frame", { Name = "Step", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-			Position = UDim2.fromOffset(0, 4 + (i - 1) * (rowH + 6)), Size = UDim2.new(1, 0, 0, rowH), ZIndex = Z, Parent = content })
-		Theme.Corner(row, 14)
-		Theme.Stroke(row, 3, Theme.Ink, true)
-		Theme.Gradient(row, Kit.RowBg[1], Kit.RowBg[2], 90)
-		local pair = Theme.Pair(st[2])
-		local num = New("Frame", { Name = "Num", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(rowH - 14, rowH - 14), ZIndex = Z + 1, Parent = row })
-		Theme.Corner(num, UDim.new(1, 0))
-		Theme.Stroke(num, 2.5, Theme.Ink, true)
-		Theme.Gradient(num, pair[1], pair[2], 90)
-		Theme.Text({ Text = st[1], Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-			Max = 30, Stroke = 2.5, ZIndex = Z + 2, Parent = num })
-		Theme.Text({ Text = st[3], Size = UDim2.new(1, -(rowH + 10), 0.44, 0), Position = UDim2.new(0, rowH + 2, 0, 3), XAlign = "Left",
-			Max = 22, Stroke = 2.5, Color = pair[1], ZIndex = Z + 1, Parent = row })
-		Theme.Text({ Text = st[4], Size = UDim2.new(1, -(rowH + 10), 0.5, -4), Position = UDim2.new(0, rowH + 2, 0.46, 0), XAlign = "Left",
-			Max = 17, Stroke = 1.5, Color = Kit.Dark, ZIndex = Z + 1, Parent = row })
+		local pal = Gloss.Palette(st[2])
+		local row = Gloss.Card({ Name = "Step", Parent = content, Position = UDim2.fromOffset(2, 4 + (i - 1) * (rowH + 6)), Size = UDim2.new(1, -4, 0, rowH), ZIndex = Z }).Holder
+		local d = rowH - 10
+		local tile = Gloss.Tile({ Name = "Picture", Parent = row, Size = UDim2.fromOffset(d + 6, d), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Color = st[2], Radius = 14, ZIndex = Z + 1 })
+		if st[1] == "die" then
+			Art.Die(tile.Content, 2, d * 0.74, UDim2.fromScale(0.5, 0.47), MID, Z + 3, -8, 5)
+		else
+			Widgets.Icon(st[1], tile.Content, UDim2.fromOffset(d * 0.84, d * 0.76), UDim2.fromScale(0.5, 0.47), MID, Z + 3)
+		end
+		local tx = d + 24
+		Theme.Text({ Text = st[3], Size = UDim2.new(1, -tx - 10, 0, 22), Position = UDim2.new(0, tx, 0, 1), XAlign = "Left",
+			Max = 21, Stroke = 2.5, StrokeColor = pal.ink, Color = pal.hi, ZIndex = Z + 1, Parent = row })
+		-- two lines, so it stays readable on a phone
+		local t = Theme.Text({ Text = st[4], Size = UDim2.new(1, -tx - 8, 1, -20), Position = UDim2.new(0, tx, 0, 21), XAlign = "Left", YAlign = "Top",
+			Max = 17, Stroke = 1.5, StrokeColor = INK, ZIndex = Z + 1, Parent = row })
+		t.TextScaled, t.TextSize, t.TextWrapped, t.LineHeight = false, if rowH >= 72 then 18 else 16, true, 0.92
 	end
 	-- SOUND ON/OFF toggle (left) + MY TAG (middle, only with tags) + PLAY! (right)
 	local hasTags = #TagArt.OwnedOf(TagArt.Me()) > 0
 	local sbw = if hasTags then math.clamp(math.floor(c.cw * 0.3), 110, 180) else math.clamp(math.floor(c.cw * 0.34), 120, 200)
 	local sb: any = nil
+	local BH = 58
 	local function soundLabel(): string
 		return if Theme.SoundMuted() then "SOUND: OFF" else "SOUND: ON"
 	end
-	sb = Kit.Button({ Parent = content, Name = "SoundToggle", Color = if Theme.SoundMuted() then "grey" else "blue", Text = soundLabel(), Max = 24,
-		Size = UDim2.fromOffset(sbw, 58), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -8), ZIndex = Z + 1, Sound = false,
+	sb = bubble({ Parent = content, Name = "SoundToggle", Color = if Theme.SoundMuted() then "grey" else "blue", Text = soundLabel(), Max = 23,
+		Size = UDim2.fromOffset(sbw, BH), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -8), ZIndex = Z + 1, Sound = false,
 		OnClick = function()
 			local nowMuted = not Theme.SoundMuted()
 			if nowMuted then Theme.Sound("click") end
@@ -462,7 +527,7 @@ function M.Help(content: Frame, _snap: any, c: any, api: any)
 				sb:SetText(soundLabel())
 				sb:SetColor(if nowMuted then "grey" else "blue")
 			end)
-		end })
+		end }, sbw)
 	local tagW = 0
 	if hasTags then
 		tagW = sbw
@@ -472,15 +537,11 @@ function M.Help(content: Frame, _snap: any, c: any, api: any)
 				tb:SetText(tagButtonText(choice))
 				local def = TagArt.Def(choice)
 				local cols = def and def.colors
-				if cols and typeof(cols[1]) == "Color3" then
-					Kit.Recolor(tb, cols[1], if typeof(cols[2]) == "Color3" then cols[2] else cols[1])
-				else
-					Kit.Recolor(tb, Kit.Hex("8a8fa3"), Kit.Hex("4a4f5c"))
-				end
+				tb:SetColor(if cols and typeof(cols[1]) == "Color3" then cols[1]:Lerp(if typeof(cols[2]) == "Color3" then cols[2] else cols[1], 0.4) else "grey")
 			end)
 		end
-		tb = Kit.Button({ Parent = content, Name = "TagPick", Color = "purple", Text = tagButtonText(currentChoice()), Max = 22,
-			Size = UDim2.fromOffset(tagW, 58), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10 + sbw + 10, 1, -8), ZIndex = Z + 1,
+		tb = bubble({ Parent = content, Name = "TagPick", Color = "purple", Text = tagButtonText(currentChoice()), Max = 22,
+			Size = UDim2.fromOffset(tagW, BH), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10 + sbw + 10, 1, -8), ZIndex = Z + 1,
 			OnClick = function()
 				local opts = tagOptions()
 				local i = table.find(opts, currentChoice()) or 1
@@ -488,7 +549,7 @@ function M.Help(content: Frame, _snap: any, c: any, api: any)
 				tagChoice = nextChoice
 				paint(nextChoice)
 				sendTagChoice(nextChoice, api)
-			end })
+			end }, tagW)
 		paint(currentChoice())
 	end
 	-- MUSIC + SFX volume sliders: one slim row right above the SOUND / PLAY buttons
@@ -498,23 +559,26 @@ function M.Help(content: Frame, _snap: any, c: any, api: any)
 		FxTier = require(script.Parent.Parent:WaitForChild("FxTier", 2)) :: any
 	end)
 	local fxw = if FxTier then math.clamp(math.floor(c.cw * 0.26), 96, 200) else -10
+	local function fxLabel(): string
+		return (string.gsub(FxTier.Label(), "EFFECTS", "FX")) -- short, so it can be drawn big enough
+	end
 	local sw = math.floor((c.cw - 40 - fxw) / 2)
 	if FxTier then
 		local fb: any = nil
-		fb = Kit.Button({ Parent = content, Name = "FxQuality", Color = "purple", Text = FxTier.Label(), Max = 16,
+		fb = bubble({ Parent = content, Name = "FxQuality", Color = "purple", Text = fxLabel(), Max = 17,
 			Size = UDim2.fromOffset(fxw, SLIDER_H), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, -74), ZIndex = Z + 1,
 			OnClick = function()
 				FxTier.Cycle()
 				pcall(function()
-					fb:SetText(FxTier.Label())
+					fb:SetText(fxLabel())
 				end)
-			end })
+			end }, fxw)
 	end
 	volumeSlider(content, "MUSIC", "Music", UDim2.new(0, 10, 1, -74), UDim2.fromOffset(sw, SLIDER_H), "purple")
 	volumeSlider(content, "SFX", "SFX", UDim2.new(0, 20 + sw, 1, -74), UDim2.fromOffset(sw, SLIDER_H), "blue")
 	local playOff = sbw + 30 + (if hasTags then tagW + 10 else 0)
-	Kit.Button({ Parent = content, Name = "Play", Color = "green", Text = "PLAY!", Max = 34, Size = UDim2.new(1, -playOff, 0, 58),
-		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, -8), ZIndex = Z + 1, OnClick = function() api.Close() end })
+	bubble({ Parent = content, Name = "Play", Color = "green", Text = "PLAY!", Max = 34, Deep = true, Size = UDim2.new(1, -playOff, 0, BH),
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, -8), ZIndex = Z + 1, OnClick = function() api.Close() end }, 400)
 	return nil
 end
 

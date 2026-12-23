@@ -61,11 +61,12 @@ def curtain(k,path,h,cols,lean=(0,0,0),amp=.35,waves=4,n=16,jag=.3,th=.16,seed=2
     for i,p in enumerate(P):
         t=(P[min(i+1,n)]-P[max(i-1,0)]); t.z=0; N.append(Vector((-t.y,t.x,0)).normalized())
     H=[h(i/n)*(1+(jag if i%2 else -jag)*q.uniform(.5,1)) for i in range(n+1)]
+    Hm=sum(H)/len(H)                                                # lean follows the height, or the jagged top folds over itself
     for s in (1,-1):
         for j in range(m+1):
             v=j/m
             for i,p in enumerate(P):
-                w=amp*sin(2*pi*waves*i/n+v*1.2)*(.35+.65*v); V.append(p+N[i]*(w+s*th/2)+Vector((0,0,H[i]*v))+Vector(lean)*v*v)
+                w=amp*sin(2*pi*waves*i/n+v*1.2)*(.35+.65*v); V.append(p+N[i]*(w+s*th/2)+Vector((0,0,H[i]*v))+Vector(lean)*(v*H[i]/Hm)**2)
     c=n+1; W=(m+1)*c
     for j in range(m):
         for i in range(n):

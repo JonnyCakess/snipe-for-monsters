@@ -26,9 +26,35 @@ class Surf:
     def out(s,o,d):
         d=Vector(d).normalized(); l,n,_,_=s.t.ray_cast(Vector(o)+d*40,-d); return l,(n if n.dot(d)>0 else -n)
 
+def star(o,m=None):
+    """centre for a fan of triangles: the middle of the outline, or, if some edge cannot be seen from there (faces would fold inside out), the point that sees all"""
+    n=len(o); m=m or (sum(p[0] for p in o)/n,sum(p[1] for p in o)/n); s=1 if sum(o[i-1][0]*o[i][1]-o[i][0]*o[i-1][1] for i in range(n))>0 else -1
+    def see(x,z): return min(s*((b[0]-a[0])*(z-a[1])-(b[1]-a[1])*(x-a[0]))/(math.hypot(b[0]-a[0],b[1]-a[1])+1e-9) for a,b in zip(o,o[1:]+o[:1]))
+    if see(*m)>0: return m
+    X=[p[0] for p in o]; Z=[p[1] for p in o]; q=max(((min(X)+(max(X)-min(X))*i/40,min(Z)+(max(Z)-min(Z))*j/40) for i in range(41) for j in range(41)),key=lambda p:see(*p))
+    return q if see(*q)>0 else m
+def mouthstrip(k,sf,w,top,bot,col,lift=.05,n=12,rows=3,deep=.14,**kw):
+    """decal() for a bent grin between top(t) and bot(t): rows of quads, so nothing folds in the corners"""
+    V=[];F=[]; m=n+1; T_=[-1+2*i/n for i in range(m)]
+    for h in (lift,-deep):
+        for j in range(rows+1):
+            for t in T_: z=bot(t)+(max(top(t),bot(t)+.02)-bot(t))*j/rows; l,nr=sf.at(w*t,z); V.append(l+nr*h)
+    q=m*(rows+1)
+    for j in range(rows):
+        for i in range(n): a=j*m+i; F.append((a,a+1,a+m+1,a+m))
+    L=list(range(m))+[j*m+n for j in range(1,rows+1)]+[rows*m+i for i in range(n-1,-1,-1)]+[j*m for j in range(rows-1,0,-1)]
+    F+=[(b,a,q+a,q+b) for a,b in zip(L,L[1:]+L[:1])]; F.append(tuple(q+a for a in L[::-1])); return k.mesh(V,F,col,studs=False,**kw)
 def decal(k,sf,outline,col,lift=.05,bulge=0,rings=2,deep=.14,mirror=False,centre=None):
     """flat shape [(x,z)] draped over the front of a surface: mouths, eyes of ANY shape, spots, cracks. Stack them: lift .05, .09, .13 (never equal, else black patches)"""
-    n=len(outline); cx,cz=centre or (sum(p[0] for p in outline)/n,sum(p[1] for p in outline)/n); V=[];F=[]
+    n=len(outline); safe=getattr(k,'safe',0)             # k.safe=1: no folded faces (centre that sees every corner; points that miss the body slide back onto it)
+    cx,cz=centre or (star(outline) if safe else (sum(p[0] for p in outline)/n,sum(p[1] for p in outline)/n)); V=[];F=[]
+    if safe:
+        hits=lambda x,z:sf.t.ray_cast(Vector((x,-50,z)),Vector((0,1,0)))[0] is not None
+        def pull(x,z):
+            q=1.0
+            while q>.1 and not hits(cx+(x-cx)*q,cz+(z-cz)*q): q-=.02
+            q-=.02*(q<1); return cx+(x-cx)*q,cz+(z-cz)*q
+        outline=[pull(x,z) for x,z in outline]
     def pt(x,z,h): l,nr=sf.at(x,z); return l+nr*h
     V.append(pt(cx,cz,lift+bulge))
     for r in range(1,rings+1):
@@ -105,9 +131,9 @@ def patch(k,sf,origin,d,outline,col,lift=.05,bulge=0,rings=1,deep=.12,up=(0,0,1)
         q=p+u*x+w*y; l,m,_,_=sf.t.ray_cast(q+nr*1.5,-nr,4)
         if l is None: l,m,_,_=sf.t.find_nearest(q)
         return l+(m if m.dot(nr)>0 else -m)*h
-    V.append(pt(0,0,lift+bulge))
-    for r in range(1,rings+1): V+=[pt(x*r/rings,y*r/rings,lift+bulge*(1-(r/rings)**2)) for x,y in outline]
-    V+=[pt(x,y,-deep) for x,y in outline]+[pt(0,0,-deep)]; e=len(V)-1
+    cx,cy=star(outline,(0,0)) if getattr(k,'safe',0) else (0,0); V.append(pt(cx,cy,lift+bulge))
+    for r in range(1,rings+1): V+=[pt(cx+(x-cx)*r/rings,cy+(y-cy)*r/rings,lift+bulge*(1-(r/rings)**2)) for x,y in outline]
+    V+=[pt(x,y,-deep) for x,y in outline]+[pt(cx,cy,-deep)]; e=len(V)-1
     for i in range(n):
         j=(i+1)%n; F.append((0,1+i,1+j)); F.append((1+rings*n+i,e,1+rings*n+j))
         for r in range(rings): a=1+r*n; F.append((a+i,a+n+i,a+n+j,a+j))
@@ -117,7 +143,7 @@ def zdone(k,views=((-28,10),(0,5),(148,16)) if not os.environ.get("SIDE") else (
     for o in k.parts:                                              # inside-out parts bake black; no studs on undersides
         import bmesh
         b=bmesh.new(); b.from_mesh(o.data)
-        if b.calc_volume(signed=True)<0: bmesh.ops.reverse_faces(b,faces=b.faces); b.to_mesh(o.data)
+        if not o.get('shell') and b.calc_volume(signed=True)<0: bmesh.ops.reverse_faces(b,faces=b.faces); b.to_mesh(o.data)
         b.free()
         if o['studs'] and not len(o['only']): o['only']=['+x','-x','+y','-y','+z']
     k.studs()

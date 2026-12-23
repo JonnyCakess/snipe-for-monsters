@@ -160,7 +160,7 @@ local SUPER = {
 	UIConstraint = "UIComponent", UIComponent = "Instance", Folder = "Instance", ModuleScript = "LuaSourceContainer",
 	LuaSourceContainer = "Instance", WorldModel = "Model", Model = "PVInstance", PVInstance = "Instance", Camera = "Instance",
 	Part = "BasePart", WedgePart = "BasePart", MeshPart = "BasePart", BasePart = "PVInstance", -- v15: 3D items in ViewportFrames
-	BindableEvent = "Instance", Sound = "Instance", UIFlexItem = "UIComponent",
+	BindableEvent = "Instance", Sound = "Instance", UIFlexItem = "UIComponent", UIShadow = "UIComponent",
 }
 
 local function C(r, g, b) return Color3.fromRGB(r, g, b) end
@@ -182,7 +182,8 @@ local DEFAULTS = {
 		CanvasSize = { 0, 0, 2, 0 }, ScrollBarImageTransparency = 0 },
 	ViewportFrame = { BackgroundColor3 = C(163, 162, 165), Size = { 0, 100, 0, 100 } },
 	CanvasGroup = { BackgroundColor3 = C(163, 162, 165), Size = { 0, 100, 0, 100 }, GroupTransparency = 0 },
-	UIStroke = { Thickness = 1, Transparency = 0, Enabled = true },
+	UIStroke = { Thickness = 1, Transparency = 0, Enabled = true, ZIndex = 1 },
+	UIShadow = { Transparency = 0, Enabled = true, ZIndex = 0 },
 	UICorner = {},
 	UIGradient = { Rotation = 0, Enabled = true },
 	UIListLayout = {}, UIGridLayout = {}, UIPadding = {}, UIScale = { Scale = 1 },
@@ -201,6 +202,13 @@ local function defaultsFor(cn)
 		if k == "Size" or k == "CanvasSize" then p[k] = UDim2.new(v[1], v[2], v[3], v[4]) else p[k] = v end
 	end
 	if cn == "UIStroke" then p.Color = C(0, 0, 0); p.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual; p.LineJoinMode = Enum.LineJoinMode.Round end
+	if cn == "UIStroke" then -- v19: released Dec 2025
+		p.BorderStrokePosition = Enum.BorderStrokePosition.Outer; p.StrokeSizingMode = Enum.StrokeSizingMode.FixedSize
+		p.BorderOffset = UDim.new(0, 0)
+	end
+	if cn == "UIShadow" then -- v19: released June 2026
+		p.Color = C(0, 0, 0); p.BlurRadius = UDim.new(0, 0); p.Offset = UDim2.new(); p.Spread = UDim2.new()
+	end
 	if cn == "UICorner" then p.CornerRadius = UDim.new(0, 8) end
 	if cn == "UIGradient" then
 		p.Color = ColorSequence.new(C(255, 255, 255), C(255, 255, 255))
@@ -363,7 +371,7 @@ end
 local SIGNAL_NAMES = {
 	Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true, MouseButton1Click = true,
 	InputBegan = true, InputEnded = true, InputChanged = true, FocusLost = true, Focused = true, Destroying = true, Changed = true,
-	ChildAdded = true, ChildRemoved = true, AncestryChanged = true, Event = true, TouchTap = true,
+	ChildAdded = true, ChildRemoved = true, AncestryChanged = true, Event = true, TouchTap = true, SelectionGained = true, SelectionLost = true,
 }
 
 Inst.__index = function(t, k)
@@ -401,6 +409,9 @@ Inst.__newindex = function(t, k, v)
 		assert(type(v) == "table" and v.__t == "Vector3" and v.X > 0 and v.Y > 0 and v.Z > 0, "bad part size")
 	elseif k == "Size" and rawget(t, "ClassName") == "ParticleEmitter" then
 		rawget(t, "_props").Size = v
+		return
+	elseif k == "Position" and type(v) == "table" and v.__t == "Vector3" and not isA(rawget(t, "ClassName"), "GuiObject") then
+		rawget(t, "_props").Position = v -- Attachment (gun models in the shop)
 		return
 	elseif k == "Size" or k == "Position" or k == "CanvasSize" or k == "CellSize" or k == "CellPadding" then
 		assert(type(v) == "table" and v.__t == "UDim2", "bad UDim2 for " .. k .. " on " .. rawget(t, "ClassName"))

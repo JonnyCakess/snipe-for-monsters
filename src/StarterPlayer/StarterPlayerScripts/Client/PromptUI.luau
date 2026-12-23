@@ -2,17 +2,23 @@
 -- User: "make the floating E to talk smaller and keep it 1 size". Every prompt in the game uses
 -- Style = Custom (server Build.prompt / pen pets); this draws ONE small, fixed-pixel-size pill for it:
 -- [E]  Action   (object text above in small print). Offset sizes => the same size at every distance.
+-- v19: glossy candy button (Gloss), green = go / open / talk, red = sell.
 -- Keyboard/gamepad input is still handled by Roblox's ProximityPromptService (the key triggers the prompt);
 -- the pill is also clickable / tappable (mobile) through InputHoldBegin / InputHoldEnd.
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local TweenService = game:GetService("TweenService")
 
+local UI = script.Parent:WaitForChild("UI")
+local Theme = require(UI:WaitForChild("Theme"))
+local Gloss = require(UI:WaitForChild("Gloss"))
+
 local PromptUI = {}
 
 local player = Players.LocalPlayer
-local FONT = Enum.Font.FredokaOne
-local W, H = 128, 34 -- pixels (fixed)
+local MIN_W, MAX_W, H, TOUCH_H = 124, 210, 40, 46 -- pixels (fixed: the same size at every distance)
+local PAD = 8 -- room round the button for its outline and the press / hover growth
+local TOP = 20 -- line of small print above it
 
 local shown: { [ProximityPrompt]: BillboardGui } = {}
 local conns: { [ProximityPrompt]: { RBXScriptConnection } } = {} -- prompt signal connections, dropped on hide
@@ -28,12 +34,6 @@ local function keyLabel(prompt: ProximityPrompt, inputType: Enum.ProximityPrompt
 	return if k.Value == 0 then "?" else k.Name
 end
 
-local function corner(p: Instance, r: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, r)
-	c.Parent = p
-end
-
 local function build(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInputType): BillboardGui?
 	local adornee = prompt.Parent
 	if not adornee or not (adornee:IsA("BasePart") or adornee:IsA("Attachment") or adornee:IsA("Model")) then
@@ -44,69 +44,40 @@ local function build(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInp
 	g.Adornee = adornee
 	g.AlwaysOnTop = true
 	g.LightInfluence = 0
-	g.Size = UDim2.fromOffset(W, H + 14) -- offset only: constant on-screen size
+	g.ClipsDescendants = false
 	g.SizeOffset = Vector2.new(0, 0.5)
 	g.MaxDistance = 200
 	g.ResetOnSpawn = false
 	g.Active = true
 
-	local obj = Instance.new("TextLabel")
-	obj.Name = "Object"
-	obj.BackgroundTransparency = 1
-	obj.Size = UDim2.new(1, 0, 0, 13)
-	obj.Font = FONT
-	obj.TextSize = 12
-	obj.TextColor3 = Color3.fromRGB(235, 235, 245)
-	obj.TextStrokeTransparency = 0.4
-	obj.Text = prompt.ObjectText
-	obj.Visible = prompt.ObjectText ~= ""
-	obj.TextTruncate = Enum.TextTruncate.AtEnd
-	obj.Parent = g
+	local isTouch = inputType == Enum.ProximityPromptInputType.Touch
+	local h = if isTouch then TOUCH_H else H
+	local ink = Gloss.Colors.Window.Outline
+	local obj = Theme.Text({ Name = "Object", Text = prompt.ObjectText, Size = UDim2.new(1, 0, 0, TOP - 1), Max = 14, Stroke = 2, StrokeColor = ink,
+		Visible = prompt.ObjectText ~= "", ZIndex = 9, Parent = g })
 
-	local pill = Instance.new("TextButton")
-	pill.Name = "Pill"
-	pill.AutoButtonColor = false
-	pill.Text = ""
-	pill.Size = UDim2.new(1, 0, 0, H)
-	pill.Position = UDim2.fromOffset(0, 14)
-	pill.BackgroundColor3 = Color3.fromRGB(24, 24, 34)
-	pill.BackgroundTransparency = 0.18
-	pill.Parent = g
-	corner(pill, 10)
-	local st = Instance.new("UIStroke")
-	st.Thickness = 2
-	st.Color = Color3.fromRGB(255, 255, 255)
-	st.Transparency = 0.55
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = pill
-	local scale = Instance.new("UIScale")
-	scale.Parent = pill
+	local sell = prompt.ActionText == "Sell"
+	local b = Gloss.BubbleButton({ Name = "Pill", Parent = g, Color = if sell then "red" else "green", Size = UDim2.new(1, -PAD * 2, 0, h),
+		Position = UDim2.fromOffset(PAD, TOP), Radius = 14, Shadow = false, Glint = false, Sound = false, ZIndex = 1 })
+	local pill = b.Btn
+	local scale = Theme.ScaleOf(b.Holder)
 
-	local key = Instance.new("TextLabel")
-	key.Name = "Key"
-	key.Size = UDim2.fromOffset(if inputType == Enum.ProximityPromptInputType.Touch then 34 else 24, 24)
-	key.Position = UDim2.fromOffset(5, 5)
-	key.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	key.Font = FONT
-	key.TextSize = if inputType == Enum.ProximityPromptInputType.Touch then 11 else 15
-	key.TextColor3 = Color3.fromRGB(30, 30, 40)
-	key.Text = keyLabel(prompt, inputType)
-	key.Parent = pill
-	corner(key, 6)
+	local ks = h - 13
+	local kw = if isTouch then 42 else ks
+	local key = Gloss.Bubble({ Name = "Key", Parent = b.Content, Color = "white", Size = UDim2.fromOffset(kw, ks), AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 6, 0.5, 0), Radius = 9, Lip = 3, Shadow = false, Glint = false, Text = keyLabel(prompt, inputType),
+		TextColor = Gloss.Palettes.white.ink, TextStroke = 0, Max = if isTouch then 15 else 19, ZIndex = 5 })
+	key.Label.Size = UDim2.new(1, -4, 1, 0)
 
-	local act = Instance.new("TextLabel")
-	act.Name = "Action"
-	act.BackgroundTransparency = 1
-	act.Position = UDim2.fromOffset(key.Size.X.Offset + 11, 0)
-	act.Size = UDim2.new(1, -(key.Size.X.Offset + 15), 1, 0)
-	act.Font = FONT
-	act.TextSize = 16
-	act.TextXAlignment = Enum.TextXAlignment.Left
-	act.TextColor3 = Color3.fromRGB(255, 255, 255)
-	act.TextStrokeTransparency = 0.5
-	act.TextTruncate = Enum.TextTruncate.AtEnd
-	act.Text = prompt.ActionText
-	act.Parent = pill
+	local left = 6 + kw + 8
+	local act = Theme.Text({ Name = "Action", Text = "", Size = UDim2.new(1, -left - 10, 1, -4), Position = UDim2.new(0, left, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+		Max = 21, Stroke = 2.4, StrokeColor = b.Pal.ink, ZIndex = 5, Parent = b.Content })
+	local function setAction()
+		act.Text = prompt.ActionText
+		local w = math.clamp(math.ceil(Theme.TextWidth(act.Text, 21)) + left + 22, MIN_W, MAX_W)
+		g.Size = UDim2.fromOffset(w + PAD * 2, TOP + h + 4)
+	end
+	setAction()
 
 	-- click / tap the pill = press the prompt
 	pill.InputBegan:Connect(function(input)
@@ -142,7 +113,7 @@ local function build(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInp
 		task.delay(0.1, press, false)
 	end))
 	table.insert(cs, prompt:GetPropertyChangedSignal("ActionText"):Connect(function()
-		act.Text = prompt.ActionText
+		setAction()
 	end))
 	table.insert(cs, prompt:GetPropertyChangedSignal("ObjectText"):Connect(function()
 		obj.Text = prompt.ObjectText

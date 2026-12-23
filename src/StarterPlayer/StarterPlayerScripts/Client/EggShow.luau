@@ -1,26 +1,33 @@
--- Snipe for Monsters :: EggShow — the in-world egg "plop" + hatch scene used by Cinematic.luau (client only).
+-- Snipe for Monsters :: EggShow — the in-world egg scene used by Cinematic.luau (client only).
 --
--- POOP (stage "egg"): a monster stand-in (the caught species after a shot, or a "mother" from the egg's biome
--- walking in from the side for egg rewards) faces the camera, wiggles, squats (squash), pops (stretch), turns its
--- back to the camera, hops and -- PLOP -- a voxel egg pops out from behind it with a cartoon smoke ring and a few
--- LEGO bits; the egg bounces twice toward the camera and settles; the monster does a happy hop, turns back and
--- poofs away. A small glowing rarity-coloured pedestal then rises under the egg.
--- HATCH: anticipation wobble growing in strength / frequency, 3 crack stages (stage "crack1".."crack3": dark voxel
--- crack lines + flying chips + rotating Neon light spokes leaking out), camera push-in + shake, a final rumble,
--- then stage "hatch": flash, the egg bursts into its LEGO bricks (gravity + fade), shockwave ring, confetti
--- (Rare+). Stage "reveal": the monster pops up spinning 360 deg with a scale overshoot and lands on the pedestal.
--- Intensity scales with rarity (Intensity 0..3).
+-- PLOP (stage "egg"): a monster stand-in (the caught species after a shot, or a "mother" from the egg's biome for egg
+-- rewards) faces the camera, squats, turns, hops and -- PLOP -- a voxel egg pops out from behind it, bounces three times
+-- toward the camera, bigger every time, and sits down on a stone pedestal. The monster hops to the side and stays there
+-- as the ruler until the hatch.
+-- GROWTH (v19, stages "grow2".."grow8"): every egg arrives plain at NORMAL size. Then it takes one hit per size it really
+-- has. A hit jumps to a peak in 0.08 s and sinks slowly to a rest that is bigger than the one before. The camera is locked
+-- from landing to hatch, so all change on the screen is in the egg. EggShow.GrowPlan(z, quick, m) is the one table with
+-- all times (this file and UI/Dice both read it), EggShow.ScaleAt(plan, t) the one curve. Nothing here decides anything:
+-- z and m come from the server, no size above z is ever shown, a crouch always ends in a hit, the times never differ.
+-- One idea per size, each stays: studs pop out (Big), the pedestal bends (Large), the shell strains and the pedestal
+-- splits (Huge), the pedestal is crushed and the floor cracks (Massive), the monster is shoved aside (Gigantic), the lens
+-- is knocked (Colossal), an eye looks out (Titanic). A mutation is painted on after the last size.
+-- HATCH: 3 quick cracks, a rumble, then the burst: a drawn star (Vfx.EggBurst) + the shell's LEGO bricks. REVEAL: the
+-- monster pops up spinning and lands. How big the burst is depends on the rarity (Intensity 0..3).
 --
--- Pure scene module: no services, no requires. Every pose is a function of absolute time (os.clock() in the
--- game), so a frame can be rendered for any time t. Models are built by the caller (MonsterBuilder) and handed in.
--- All parts live in opts.folder (Anchored, CanCollide / CanQuery / CanTouch false) and are removed by :Destroy().
+-- Pure scene module: no services, no requires. Every pose is a function of time, so a frame can be rendered for any t.
+-- Models are built by the caller (MonsterBuilder) and handed in. All parts live in opts.folder (Anchored, CanCollide /
+-- CanQuery / CanTouch false) and are removed by :Destroy().
 --
 -- NEST (v14, mode "nest"): a bought egg opened in the pen: no monster and no pedestal, the egg already stands on its
--- nest (opts.nestH high), turns to the camera and goes straight to the cracks.
--- API: EggShow.new(opts) -> show; show:Step(now); show:Camera(now) -> (goal CFrame, fov, shake CFrame);
---      show:Settle(now) (skip to the settled egg); show:Crack(n, now); show:Hatch(now); show:Reveal(model, now);
---      show:Destroy(). EggShow.PoopTotal(mode), EggShow.PoopLeft(), EggShow.HatchTiming(rarity),
---      EggShow.Intensity(rarity), EggShow.Current (the live show; UI/Dice reads PoopLeft from it).
+-- nest (opts.nestH high), turns to the camera and takes the same hits.
+-- CLOCK: all times handed in are show time = show:Now(); it equals os.clock() until show:SetRate(r) (player holds: 2.5).
+-- API: EggShow.new(opts) -> show; show:Now(); show:SetRate(r); show:Step(now);
+--      show:Camera(now) -> (goal CFrame, fov, shake CFrame, follow speed); show:Settle(now) (skip to the settled egg);
+--      show:Grow(k, now) (hits up to k; happens by itself at its time); show:Jump(now) (tap: the true size in one hit);
+--      show:Crack(n, now); show:Hatch(now); show:Reveal(model, now); show:Destroy().
+--      EggShow.GrowPlan(z, quick, m), EggShow.ScaleAt(plan, t, over), EggShow.PoopTotal(mode, quick), EggShow.PoopLeft(),
+--      EggShow.HatchTiming(), EggShow.Intensity(rarity), EggShow.Current (the live show, read by UI/Dice).
 local EggShow = {}
 EggShow.__index = EggShow
 EggShow.Current = nil :: any
@@ -28,25 +35,171 @@ EggShow.Current = nil :: any
 local UP = Vector3.new(0, 1, 0)
 local TAU = math.pi * 2
 
--- poop timeline (seconds)
-local DROP_T, WALK_T = 0.3, 0.5 -- intro: stand-in drops out of the vortex | mother walks in from the side
-local WIGGLE_T, SQUAT_T, POP_T, TURN_T, HOP_T = 0.36, 0.22, 0.1, 0.2, 0.24
-local ARC_T = { 0.28, 0.2, 0.14 } -- egg flight + 2 bounces
-local ARC_H = { 1.5, 0.7, 0.28 } -- arc heights (studs * scale)
-local ARC_F = { 0.55, 0.85, 1 } -- landing points along rear -> centre
-local ARC_S = { 0.35, 0.62, 0.86, 1 } -- egg scale at the start of each arc / after the last one
+-- plop timeline (seconds), 1.3 in all
+local DROP_T, WALK_T = 0.15, 0.3 -- intro: stand-in drops out of the vortex | mother walks in from the side (no wiggle)
+local WIGGLE_T, SQUAT_T, POP_T, TURN_T, HOP_T = 0.15, 0.2, 0.08, 0.12, 0.2
+local ARC_T = { 0.17, 0.13, 0.1 } -- egg flight + 2 bounces
+local ARC_H = { 1.5, 0.8, 0.3 } -- arc heights (studs)
+local ARC_F = { 0.38, 0.86, 1 } -- landing points along rear -> centre: floor, pedestal, middle of the pedestal
+local ARC_S = { 0.42, 0.62, 0.82, 1 } -- egg scale at the start of each arc / after the last one
 local ARC_SUM = ARC_T[1] + ARC_T[2] + ARC_T[3]
-local PED_T = 0.22 -- pedestal rise
+local PED_AT, PED_T = 0.08, 0.12 -- the pedestal comes up under the egg's second bounce
 local NEST_T = 0.75 -- nest mode: the camera glides in, the egg turns to it
-local HAPPY_AT, HAPPY_T, BACK_T, SCRUNCH_T = 0.06, 0.26, 0.2, 0.06 -- after the plop
+local QUICK_PLOP = 0.7 / 1.3
+local HAPPY_AT = 0.05 -- after the plop the monster hops to the side
 local REVEAL_AIR = 0.55
 
-local CRACK_DARK = Color3.fromRGB(30, 22, 40)
+-- locked camera: studs from the egg axis, studs over the ground, look up, field of view. EGG_H = the egg it is made for
+local CAM_D, CAM_Y, CAM_UP, CAM_FOV, EGG_H = 18.9, 3.2, math.rad(15), 50, 6.55
+local CAM_SIDE = math.rad(14)
+local SPIN = math.rad(12) -- the egg turns slowly while it grows
+local MON_SIDE, MON_BACK = 7, 1 -- where the small monster stands beside the egg
+
+local CRACK_DARK = Color3.fromRGB(17, 12, 26)
 local SMOKE = Color3.fromRGB(246, 246, 250)
+local STONE, STONE_HI, STONE_LO = Color3.fromRGB(78, 82, 98), Color3.fromRGB(116, 121, 140), Color3.fromRGB(58, 61, 74)
 local CONFETTI = { "ff4d5e", "ffe066", "72e86d", "63c8ff", "c58bff", "ff9de2", "ffffff" }
 
 ----------------------------------------------------------------------------
--- timing API (shared with UI/Dice)
+-- growth plan (shared with UI/Dice). t = 0 is the moment the egg has settled.
+----------------------------------------------------------------------------
+-- index = Config.Sizes index; at = hit time, the same for every catch.
+-- Scales = how big the EGG rests: close to Config.Sizes[z].scale (at most 7 % off), but spread evenly so that every size is
+-- about 7 % of the screen height taller than the last (41 .. 90 %). The monster that hatches uses Config.Sizes exactly.
+EggShow.Scales = { 1.00, 1.19, 1.38, 1.55, 1.73, 1.90, 2.06, 2.20 }
+local PEAK = { 1.18, 2.02, 2.15, 2.29, 2.39, 2.61, 2.89, 3.27 } -- peak scale of a hit, before the stretch
+local HIT_AT = { 0, 0.65, 1.45, 2.15, 2.81, 3.47, 4.17, 5.02 }
+local RISE = 0.08
+-- pitch of the note (luck, climbs) and of the thud (weight, falls)
+EggShow.Note = { 1, 1.00, 1.12, 1.26, 1.50, 1.68, 2.00, 2.24 }
+EggShow.Thud = { 1, 0.95, 0.88, 0.80, 0.72, 0.65, 0.58, 0.50 }
+
+local function planTail(p: any, t: number, z: number, m: number, gap: number, burst: number)
+	if m > 1 then
+		p.paint = t
+		t += p.paintT
+	end
+	if z >= 8 and p.eye then
+		p.eye = t
+		t += 0.8
+	else
+		p.eye = nil
+	end
+	p.cracks = { t, t + gap, t + 2 * gap }
+	p.burst = t + burst
+	return p
+end
+
+-- quick = the short run for a small size seen often. m = mutation index: painted on after the last hit
+function EggShow.GrowPlan(z: number?, quick: boolean?, m: number?): any
+	local n = math.clamp(math.floor(tonumber(z) or 1), 1, #PEAK)
+	local q = quick == true and n <= 4
+	local k = if q then 0.6 else 1
+	local p: any = { z = n, m = m or 1, quick = q, s0 = 1, hits = {}, beats = {}, tau = if q then 0.17 else 0.23, settle = if q then 0.7 else 1.2, paintT = if q then 0.25 else 0.45, eye = true }
+	if not q then -- every egg has the same first heartbeat; the others announce a hit that does come
+		table.insert(p.beats, { at = HIT_AT[2] - 0.4, amp = 0.18, tau = 0.16 })
+	end
+	for i = 2, n do
+		table.insert(p.hits, { k = i, at = HIT_AT[i] * k, s = EggShow.Scales[i], peak = PEAK[i] })
+		if i > 2 and not q then
+			table.insert(p.beats, { at = HIT_AT[i] - 0.28, amp = 0.1, tau = 0.12 })
+		end
+	end
+	p.last = HIT_AT[n] * k
+	local rest = p.last + (if n == 1 then (if q then 0.2 else 0.8) else p.settle)
+	return planTail(p, rest, n, p.m, if q then 0.1 else 0.15, if q then 0.3 else 0.45)
+end
+
+-- a tap at time t with the egg at scale s0: the true size in one full hit, at rest after 0.45 s
+function EggShow.JumpPlan(z: number?, t: number, s0: number, m: number?): any
+	local n = math.clamp(math.floor(tonumber(z) or 1), 1, #PEAK)
+	local p: any = { z = n, m = m or 1, quick = true, jump = true, s0 = s0, hits = {}, beats = {}, tau = 0.12, settle = 0.45, paintT = 0, last = t }
+	if n > 1 then
+		table.insert(p.hits, { k = n, at = t, s = EggShow.Scales[n], peak = PEAK[n] })
+	end
+	return planTail(p, t + (if n > 1 then 0.45 else 0.25), n, p.m, 0.1, 0.3)
+end
+
+local function hitCurve(p: any, h: any, a: number, s0: number, over: number): number
+	if over <= 0 then -- reduced motion: one short, even step
+		local u = math.clamp(a / 0.25, 0, 1)
+		return s0 + (h.s - s0) * (1 - (1 - u) * (1 - u))
+	end
+	local e = (h.peak / h.s - 1) * over
+	if a < RISE then
+		local u = a / RISE
+		return s0 + (h.s * (1 + e) - s0) * (1 - (1 - u) * (1 - u))
+	end
+	local w = math.clamp((p.settle - a) / 0.35, 0, 1) -- the last bit is blended so that the rest is exact
+	return h.s * (1 + e * math.exp(-(a - RISE) / p.tau) * w * w * (3 - 2 * w))
+end
+
+local STRETCH = { { 0, 0.94 }, { 0.03, 1.05 }, { RISE, 1.08 }, { 0.18, 0.95 }, { 0.27, 1.02 }, { 0.35, 1 } }
+local TILT = { { 0, 0 }, { RISE, 1 }, { 0.35, -0.5 }, { 0.6, 0 } }
+local function keyed(keys: any, a: number): number
+	for i = 2, #keys do
+		local k0, k1 = keys[i - 1], keys[i]
+		if a < k1[1] then
+			local u = math.clamp((a - k0[1]) / (k1[1] - k0[1]), 0, 1)
+			return k0[2] + (k1[2] - k0[2]) * u * u * (3 - 2 * u)
+		end
+	end
+	return keys[#keys][2]
+end
+
+-- scale (even), height stretch (keep the volume: x = z = 1 / sqrt), tilt -1..1, size index reached. over = overshoot 1 | 0.5 | 0
+function EggShow.ScaleAt(p: any, t: number, over: number?): (number, number, number, number)
+	local o = over or 1
+	local s, y, tilt, k, from = p.s0, 1, 0, 1, -math.huge
+	if t < 0 then
+		return s, 1, 0, 1
+	end
+	local function beats(v: number, from_: number, to: number): number
+		if o > 0 then
+			for _, b in ipairs(p.beats) do
+				local a = to - b.at
+				if b.at >= from_ and a >= 0 then
+					local u = math.clamp(a / 0.06, 0, 1)
+					v *= 1 + b.amp * o * (if a < 0.06 then u * (2 - u) else math.exp(-(a - 0.06) / b.tau))
+				end
+			end
+		end
+		return v
+	end
+	local cur: any = nil
+	for _, h in ipairs(p.hits) do
+		if h.at > t then
+			if o > 0 and h.at - t < 0.18 and not p.jump then -- the crouch
+				local u = 1 - (h.at - t) / 0.18
+				y = 1 - 0.06 * u * u * (3 - 2 * u)
+			end
+			break
+		end
+		h.s0 = beats(if cur then hitCurve(p, cur, h.at - cur.at, 0, o) else p.s0, from, h.at)
+		cur, from = h, h.at
+	end
+	if cur then
+		local a = t - cur.at
+		k = cur.k
+		s = hitCurve(p, cur, a, cur.s0, o)
+		if o > 0 then
+			if a < 0.35 then
+				y = keyed(STRETCH, a)
+			end
+			tilt = keyed(TILT, a) * (if k % 2 == 0 then 1 else -1) * (0.5 + k / 14)
+		end
+	end
+	return beats(s, from, t), y, tilt, k
+end
+
+-- the quick run: sizes up to Huge that this player has watched ten times this session
+EggShow.Seen = {} :: { [number]: number }
+function EggShow.WantQuick(z: number): boolean
+	return z <= 4 and (EggShow.Seen[z] or 0) >= 10
+end
+
+----------------------------------------------------------------------------
+-- timing API
 ----------------------------------------------------------------------------
 function EggShow.Intensity(rarity: number?): number
 	local r = tonumber(rarity) or 1
@@ -60,28 +213,37 @@ function EggShow.Intensity(rarity: number?): number
 	return 3
 end
 
--- seconds between the cracks, and from the last crack to the burst
-function EggShow.HatchTiming(rarity: number?): (number, number)
-	local I = EggShow.Intensity(rarity)
-	return ({ 0.5, 0.52, 0.56, 0.62 })[I + 1], ({ 0.35, 0.4, 0.48, 0.6 })[I + 1]
+-- seconds between the cracks, and from the last crack to the burst (since v19 the same for every rarity)
+function EggShow.HatchTiming(_rarity: number?): (number, number)
+	return 0.15, 0.15
 end
 
-function EggShow.PoopTotal(mode: string?): number
+function EggShow.PoopTotal(mode: string?, quick: boolean?): number
 	if mode == "nest" then
 		return NEST_T
 	end
-	local intro = if mode == "walk" then WALK_T else DROP_T
-	return intro + WIGGLE_T + SQUAT_T + POP_T + TURN_T + HOP_T + ARC_SUM + PED_T
+	local intro = if mode == "walk" then WALK_T else DROP_T + WIGGLE_T
+	return (intro + SQUAT_T + POP_T + TURN_T + HOP_T + ARC_SUM) * (if quick then QUICK_PLOP else 1)
 end
 
--- seconds until the live show's egg has settled on its pedestal (0 when there is none / already settled)
+-- show seconds until the live show's egg has settled (0 when there is none / already settled)
 function EggShow.PoopLeft(): number
 	local s = EggShow.Current
 	if type(s) ~= "table" or s.dead or s.settled then
 		return 0
 	end
-	return math.max(0, s.t0 + s.poopTotal - os.clock())
+	return math.max(0, s.t0 + s.poopTotal - s:Now())
 end
+
+function EggShow:Now(): number
+	return self.clockS + (os.clock() - self.clockR) * self.rate
+end
+
+function EggShow:SetRate(r: number)
+	self.clockS, self.clockR = self:Now(), os.clock()
+	self.rate = math.clamp(r, 0.1, 4)
+end
+
 
 ----------------------------------------------------------------------------
 -- math helpers
@@ -121,9 +283,11 @@ local function rotY(v: Vector3, a: number): Vector3
 	local c, s = math.cos(a), math.sin(a)
 	return Vector3.new(v.X * c + v.Z * s, v.Y, -v.X * s + v.Z * c)
 end
+-- squash q (+ flat, - tall); the volume stays the same
 local function squash(q: number, k: number?): Vector3
 	local u = k or 1
-	return Vector3.new(u * (1 + q * 0.8), u * (1 - q), u * (1 + q * 0.8))
+	local w = u / math.sqrt(math.max(0.2, 1 - q))
+	return Vector3.new(w, u * (1 - q), w)
 end
 -- analytic projectile with up to 3 floor bounces (deterministic for any t)
 local function ballistic(p0: Vector3, v0: Vector3, t: number, g: number, floorY: number, rest: number): Vector3
@@ -243,7 +407,7 @@ end
 
 -- pose: pivot frame cf, scale S in model axes (X side, Y up, Z depth) about the pivot
 local function poseRig(rig, cf: CFrame, S: Vector3)
-	local resize = math.abs(S.X - rig.S.X) + math.abs(S.Y - rig.S.Y) + math.abs(S.Z - rig.S.Z) > 1e-4
+	local resize = math.abs(S.X - rig.S.X) + math.abs(S.Y - rig.S.Y) + math.abs(S.Z - rig.S.Z) > 1e-4 or rig.dirty
 	local cfs = table.create(#rig.parts)
 	for i, p in ipairs(rig.parts) do
 		local r: CFrame = rig.rels[i]
@@ -260,6 +424,7 @@ local function poseRig(rig, cf: CFrame, S: Vector3)
 		end
 	end
 	rig.S = S
+	rig.dirty = false
 	moveParts(rig.parts, cfs)
 end
 
@@ -284,60 +449,80 @@ function EggShow:_part(name: string, size: Vector3, cf: CFrame, color: Color3, m
 end
 
 ----------------------------------------------------------------------------
+----------------------------------------------------------------------------
 -- construction
 ----------------------------------------------------------------------------
--- opts: folder, now, center (ground point), toCam (horizontal dir toward the camera side), scale, rarity,
---       config (Config: Rarities), monster (Model?, built + scaled, feet pivot facing -Z), egg (Model, bottom pivot),
---       mode "drop" | "walk", sound(name, pitch?, vol?), flash(pos, dia, color?), burst(pos, color?, scale?), seed
+-- opts: folder, now, center (ground point), toCam (horizontal dir toward the camera side), z (size index), m (mutation),
+--       rarity, config (Config: Rarities, Sizes), monster (Model?, built, feet pivot facing -Z), egg (Model, bottom
+--       pivot, NORMAL size, no mutation), paint (Model?, the same egg in its mutation colours; only read),
+--       paintPart(part, source)?, eye (Color3?), mode "drop" | "walk" | "nest", quick?, fx = { over, shake, chips, calm },
+--       sound(name, pitch?, vol?), vfx(name, ...) (Client/Vfx functions), burst(pos, color?, scale?), seed
 function EggShow.new(o: any)
 	local self = setmetatable({}, EggShow)
 	self.folder = o.folder
 	self.sound = o.sound or function() end
-	self.flash = o.flash or function() end
+	self.vfx = o.vfx or function() end
 	self.burst = o.burst or function() end
 	self.cfg = o.config
 	self.rng = Random.new(tonumber(o.seed) or math.floor((os.clock() * 1000) % 1e6))
 	self.center = o.center :: Vector3
 	self.toCam = flat(o.toCam or Vector3.new(0, 0, 1))
+	self.camDir = rotY(self.toCam, CAM_SIDE)
 	self.side = self.toCam:Cross(UP).Unit
-	self.sc = math.max(0.3, tonumber(o.scale) or 1)
+	self.right = (-self.camDir):Cross(UP).Unit -- to the right on the screen
+	self.sc = 1 -- becomes the real scale at the burst
 	self.rarity = tonumber(o.rarity) or 1
 	self.I = EggShow.Intensity(self.rarity)
-	self.gap, self.final = EggShow.HatchTiming(self.rarity)
 	self.mode = if o.mode == "walk" or o.mode == "nest" then o.mode else "drop"
 	self.nest = self.mode == "nest"
 	self.yaw0 = tonumber(o.yaw0) or 0 -- nest: starting yaw of the egg relative to the camera direction
+	local fx = o.fx or {}
+	self.over = if fx.calm then 0 else tonumber(fx.over) or 1
+	self.shake = if fx.calm then 0 else tonumber(fx.shake) or 1
+	self.chips = if fx.calm then 0 else tonumber(fx.chips) or 10
+	self.calm = fx.calm == true
 	local now = tonumber(o.now) or os.clock()
+	self.clockS, self.clockR, self.rate = now, os.clock(), 1
+	self.z = math.clamp(math.floor(tonumber(o.z) or 1), 1, #PEAK)
+	self.m = tonumber(o.m) or 1
+	self.eyeColor = o.eye or Color3.fromRGB(255, 190, 40)
+	self.paintPart = o.paintPart
+	self.quick = if o.quick ~= nil then o.quick == true else EggShow.WantQuick(self.z)
+	EggShow.Seen[self.z] = (EggShow.Seen[self.z] or 0) + 1
+	self.plan = EggShow.GrowPlan(self.z, self.quick, self.m)
+	self.k = 1 -- size reached so far
+	self.S = 1 -- scale right now (before squash)
+	self.hitAt = {} -- [k] = show time of that hit
+	-- times
+	local f = if self.quick then QUICK_PLOP else 1
+	self.tf = f
 	self.t0 = now
-	self.intro = if self.mode == "walk" then WALK_T else DROP_T
-	self.poopTotal = EggShow.PoopTotal(self.mode)
-	local a0 = now + self.intro
-	self.a0 = a0
-	self.squatAt = a0 + WIGGLE_T
-	self.popAt = self.squatAt + SQUAT_T
-	self.turnAt = self.popAt + POP_T
-	self.hopAt = self.turnAt + TURN_T
-	self.plopAt = self.hopAt + HOP_T
-	self.settleAt = self.plopAt + ARC_SUM
+	self.intro = (if self.mode == "walk" then WALK_T else DROP_T) * f
+	self.poopTotal = EggShow.PoopTotal(self.mode, self.quick)
+	self.a0 = now + self.intro
+	self.squatAt = self.a0 + (if self.mode == "walk" then 0 else WIGGLE_T * f)
+	self.popAt = self.squatAt + SQUAT_T * f
+	self.turnAt = self.popAt + POP_T * f
+	self.hopAt = self.turnAt + TURN_T * f
+	self.plopAt = self.hopAt + HOP_T * f
+	self.settleAt = self.plopAt + ARC_SUM * f
 	if self.nest then
-		self.settleAt = now + NEST_T - PED_T
-		self.plopAt = self.settleAt - ARC_SUM
+		self.settleAt = now + NEST_T
+		self.plopAt = self.settleAt - ARC_SUM * f
 	end
-	self.poofAt = self.plopAt + HAPPY_AT + HAPPY_T + BACK_T + SCRUNCH_T
 	self.events = {}
 	self.debris = {}
 	self.puffs = {}
-	self.rings = {}
 	self.cracks = {} -- [n] = { parts }
 	self.crackAt = {}
-	self.crackBlocks = {} -- { part, local pos (unscaled egg space), dir }
-	self.spokes = {}
+	self.crackBlocks = {} -- { part, lp (unscaled egg space), d }
+	self.held = {} -- Vfx handles that stay (floor cracks)
+	self.studs = {} -- pop-out studs of the Big hit { part, i, p, d }
 	self.dead = false
 	self.settled = false
-	self.pedH = if self.nest then (tonumber(o.nestH) or 0.5) else 1.0 * self.sc
+	self.pedH = if self.nest then (tonumber(o.nestH) or 0.5) else 1
 	self.ped = nil
 
-	local sc = self.sc
 	-- egg (hidden until the plop)
 	local egg = o.egg :: Model
 	self.egg = makeRig(egg)
@@ -345,13 +530,14 @@ function EggShow.new(o: any)
 	egg.Parent = nil
 	self.eggH = math.max(1, self.egg.hi.Y)
 	self.eggR = math.max(0.6, self.egg.hi.X, self.egg.hi.Z, -self.egg.lo.X, -self.egg.lo.Z)
+	self.camK = math.clamp(self.eggH / EGG_H, 0.6, 1.7)
 	self.shells = {}
 	self.eggColors = {}
 	for i, p in ipairs(self.egg.parts) do
 		local r: CFrame = self.egg.rels[i]
 		if p.Transparency < 0.99 or p:GetAttribute("ShellProxy") then -- (proxy: hidden layers of an egg mesh)
 			table.insert(self.eggColors, p.Color)
-			if math.abs(r.Position.X) < 0.3 * sc and math.abs(r.Position.Z) < 0.3 * sc and math.max(p.Size.X, p.Size.Z) > 0.9 * sc then
+			if math.abs(r.Position.X) < 0.3 and math.abs(r.Position.Z) < 0.3 and math.max(p.Size.X, p.Size.Z) > 0.9 then
 				table.insert(self.shells, i)
 			end
 		end
@@ -359,9 +545,21 @@ function EggShow.new(o: any)
 	if #self.eggColors == 0 then
 		self.eggColors = { Color3.new(1, 1, 1) }
 	end
+	if o.paint and self.m > 1 then
+		local list = {}
+		for _, d in ipairs((o.paint :: Model):GetDescendants()) do
+			if d:IsA("BasePart") then
+				table.insert(list, d)
+			end
+		end
+		if #list == #self.egg.parts then -- same builder, same order
+			self.paint = list
+		end
+		self.paintModel = o.paint
+	end
 
 	-- monster stand-in
-	local Hm, backZ = 5 * sc, 1.5 * sc
+	local Hm, backZ, halfW = 5, 1.5, 1.8
 	if o.monster then
 		local m = o.monster :: Model
 		m.Parent = self.folder
@@ -369,36 +567,34 @@ function EggShow.new(o: any)
 		groundRig(self.mon, false)
 		Hm = math.max(1, self.mon.hi.Y)
 		backZ = math.max(0.5, self.mon.hi.Z)
+		halfW = math.max(self.mon.hi.X, -self.mon.lo.X, 0.5)
 	end
 	self.Hm = Hm
 	local c = self.center
-	-- the monster stands behind the egg spot, shifted toward the side the poop camera looks from, so the egg
-	-- flying / bouncing toward the camera does not hide it
-	local D = backZ + 3.4 * sc + self.eggR * 0.5
-	local camSide = if rotY(self.toCam, math.rad(22)):Dot(self.side) >= 0 then 1 else -1
-	self.M = c - self.toCam * D + self.side * (camSide * 0.45 * D)
-	self.R = self.M + self.toCam * (backZ * 0.9) + UP * (Hm * 0.3) -- where the egg pops out
-	self.walkFrom = self.M + self.side * ((9 + 2 * sc) * (if self.rng:NextNumber() < 0.5 then -1 else 1))
+	local D = backZ + 4.6 + self.eggR * 0.5
+	self.M = c - self.camDir * D - self.right * (0.15 * D)
+	self.R = self.M + self.camDir * (backZ * 0.9) + UP * (Hm * 0.3) -- where the egg pops out
+	self.walkFrom = self.M - self.right * 11
+	-- the place beside the egg; wide ones stand further out and further back
+	local far = math.max(0, halfW - 2.4)
+	self.P = c - self.right * (MON_SIDE + far) - self.camDir * (MON_BACK + far)
 	do
-		local d = flat(self.M - self.walkFrom)
-		-- yaw relative to the camera-facing frame (yaw 0 = facing the camera)
-		local b = CFrame.lookAt(self.M, self.M + self.toCam)
-		local l = b:VectorToObjectSpace(d)
+		local b = CFrame.lookAt(self.M, self.M + self.camDir) -- yaw 0 = facing the camera
+		local l = b:VectorToObjectSpace(self.right)
 		self.walkYaw = math.atan2(-l.X, -l.Z)
+		local toEgg = b:VectorToObjectSpace(flat(c - self.P))
+		self.lookYaw = math.atan2(-toEgg.X, -toEgg.Z) * 0.45 -- half toward the camera, half toward the egg
 	end
 	-- egg path
 	local eggStartY = math.max(c.Y, self.R.Y - self.eggH * ARC_S[1] * 0.5)
 	local rg = Vector3.new(self.R.X, c.Y, self.R.Z)
 	self.path = { Vector3.new(self.R.X, eggStartY, self.R.Z) }
 	for k = 1, 3 do
-		self.path[k + 1] = rg:Lerp(c, ARC_F[k])
+		self.path[k + 1] = rg:Lerp(c, ARC_F[k]) + UP * (if k > 1 then self.pedH else 0)
 	end
 
 	if self.nest then
 		egg.Parent = self.folder
-		self:_at(now + NEST_T, function(s)
-			s:_onSettled()
-		end, true)
 	else
 		self:_schedule()
 	end
@@ -407,27 +603,28 @@ function EggShow.new(o: any)
 	return self
 end
 
+-- time since the egg settled, on the plan's scale
+function EggShow:T(now: number): number
+	return now - self.t0 - self.poopTotal
+end
+
 function EggShow:_at(t: number, fn: (any, number) -> (), keep: boolean?)
 	table.insert(self.events, { t = t, fn = fn, keep = keep == true, done = false })
 end
 
 function EggShow:_schedule()
-	local sc = self.sc
 	if self.mode == "drop" then
 		self:_at(self.a0, function(s, t)
 			s.sound("egg_land")
-			s:_dust(s.M + UP * 0.2, 8, 2.4 * sc, t)
+			s:_dust(s.M + UP * 0.2, 6, 2.4, t)
 		end)
 	else
-		for k = 1, 4 do
-			self:_at(self.t0 + self.intro * k / 4, function(s)
+		for k = 1, 3 do
+			self:_at(self.t0 + self.intro * k / 3, function(s)
 				s.sound("egg_step", 1 + k * 0.04)
 			end)
 		end
 	end
-	self:_at(self.a0 + 0.02, function(s)
-		s.sound("egg_wiggle")
-	end)
 	self:_at(self.squatAt, function(s)
 		s.sound("egg_strain")
 	end)
@@ -437,30 +634,34 @@ function EggShow:_schedule()
 	self:_at(self.plopAt, function(s, t)
 		s:_plop(t)
 	end) -- skipped on Settle (Settle parents the egg itself, no plop smoke / sound)
+	self:_at(self.plopAt + PED_AT * self.tf, function(s, t)
+		s:_buildPedestal(t)
+		s.sound("egg_pedestal")
+	end, true)
 	local tl = self.plopAt
 	for k = 1, 3 do
-		tl += ARC_T[k]
+		tl += ARC_T[k] * self.tf
 		self:_at(tl, function(s, t)
-			s.sound("egg_bounce", 0.95 + k * 0.15, 1.1 - k * 0.22)
+			s.sound("egg_bounce", 1.45 - k * 0.15, 0.7 + k * 0.15) -- heavier with every bounce: it is growing already
 			if k == 1 then
-				s:_dust(s.path[k + 1] + UP * 0.15, 5, 1.2 * sc, t)
+				s:_dust(s.path[k + 1] + UP * 0.15, 5, 1.2, t)
 			end
 		end)
 	end
 	self:_at(self.plopAt + HAPPY_AT, function(s)
 		s.sound("egg_hop", 1.25)
 	end)
-	self:_at(self.poofAt, function(s, t)
-		s:_poof(t)
-	end, true)
-	self:_at(self.settleAt, function(s, t)
-		s:_buildPedestal(t)
-		s.sound("egg_pedestal")
-	end, true)
-	self:_at(self.settleAt + PED_T, function(s)
-		s:_onSettled()
-	end, true)
+	-- the egg clicks into its seat: four studs are pressed in, four dry clicks
+	for k = 1, 4 do
+		self:_at(self.settleAt + (k - 1) * 0.05, function(s, t)
+			s.sound("egg_step", 1.5 + 0.1 * k, 0.9)
+			if s.ped and s.ped.seat[k] then
+				s.ped.seat[k].at = t
+			end
+		end)
+	end
 end
+
 
 ----------------------------------------------------------------------------
 -- small effects (smoke puffs, bits, rings) — all posed in Step from their spawn time
@@ -476,7 +677,7 @@ function EggShow:_puff(origin: Vector3, dir: Vector3, dist: number, t0: number, 
 end
 
 function EggShow:_dust(at: Vector3, n: number, dist: number, t0: number)
-	local sc = self.sc
+	local sc = 1
 	for k = 1, n do
 		local a = (k / n) * TAU + self.rng:NextNumber(-0.3, 0.3)
 		local d = Vector3.new(math.cos(a), 0.15, math.sin(a))
@@ -496,14 +697,6 @@ function EggShow:_bit(size: Vector3, cf: CFrame, color: Color3, v0: Vector3, t0:
 		flutter = o.flutter, ph = r:NextNumber(0, 6.28),
 	})
 	return p
-end
-
-function EggShow:_ring(y: number, r0: number, r1: number, t0: number, life: number, color: Color3, n: number)
-	local parts = {}
-	for _ = 1, n do
-		table.insert(parts, self:_part("Shockwave", Vector3.new(0.5, 0.3, 0.5), CFrame.new(self.center), color, Enum.Material.Neon, 0.2))
-	end
-	table.insert(self.rings, { parts = parts, y = y, r0 = r0, r1 = r1, t0 = t0, life = life })
 end
 
 function EggShow:_glow(now: number): Color3
@@ -526,27 +719,21 @@ end
 -- poop events
 ----------------------------------------------------------------------------
 function EggShow:_plop(t: number)
-	local sc = self.sc
 	if self.egg and self.egg.model then
 		self.egg.model.Parent = self.folder
 	end
 	self.sound("egg_plop")
-	-- cartoon smoke ring in the plane facing the camera + a few puffs toward the camera
-	local R = self.R + self.toCam * (0.6 * sc)
+	-- cartoon smoke ring in the plane facing the camera
+	local R = self.R + self.camDir * 0.6
 	for k = 1, 9 do
 		local a = (k / 9) * TAU
-		local d = self.side * math.cos(a) + UP * math.sin(a)
-		self:_puff(R, d, 2.2 * sc, t, 0.42, 0.55 * sc, 1.05 * sc)
-	end
-	for _ = 1, 2 do
-		local d = (self.toCam + self.side * self.rng:NextNumber(-0.6, 0.6) + UP * self.rng:NextNumber(0, 0.5)).Unit
-		self:_puff(R, d, 1.8 * sc, t, 0.4, 0.5 * sc, 1.0 * sc)
+		self:_puff(R, self.right * math.cos(a) + UP * math.sin(a), 2.2, t, 0.36, 0.55, 1.05)
 	end
 	-- a few bouncing LEGO bits in the egg colours
 	for _ = 1, 5 do
 		local col = self.eggColors[self.rng:NextInteger(1, #self.eggColors)]
-		local v = self.toCam * self.rng:NextNumber(2, 5) + self.side * self.rng:NextNumber(-4, 4) + UP * self.rng:NextNumber(6, 10)
-		self:_bit(Vector3.new(0.6, 0.36, 0.4) * sc, CFrame.new(R), col, v * math.sqrt(sc), t, 0.95, { rest = 0.45 })
+		local v = self.camDir * self.rng:NextNumber(2, 5) + self.right * self.rng:NextNumber(-4, 4) + UP * self.rng:NextNumber(6, 10)
+		self:_bit(Vector3.new(0.6, 0.36, 0.4), CFrame.new(R), col, v, t, 0.8, { rest = 0.45 })
 	end
 end
 
@@ -554,17 +741,15 @@ function EggShow:_poof(t: number)
 	if not self.mon then
 		return
 	end
-	local sc = self.sc
-	local p = self.M + UP * (self.Hm * 0.5)
+	local p = self.monPos + UP * (self.Hm * 0.5)
 	local k = math.sqrt(self.Hm / 5)
-	for _ = 1, 14 do
+	for _ = 1, 10 do
 		local d = Vector3.new(self.rng:NextNumber(-1, 1), self.rng:NextNumber(-0.3, 1), self.rng:NextNumber(-1, 1))
 		if d.Magnitude < 0.05 then
 			d = UP
 		end
-		self:_puff(p, d.Unit, self.rng:NextNumber(1.5, 3) * sc * k, t, 0.55, 0.8 * sc * k, 1.8 * sc * k)
+		self:_puff(p, d.Unit, self.rng:NextNumber(1.5, 3) * k, t, 0.5, 0.8 * k, 1.8 * k)
 	end
-	pcall(self.burst, p, Color3.new(1, 1, 1), 0.9 * k)
 	self.sound("egg_poof")
 	if self.mon.model then
 		self.mon.model:Destroy()
@@ -572,72 +757,285 @@ function EggShow:_poof(t: number)
 	self.mon = nil
 end
 
--- pedestal: two crossed studded stone slabs + a glowing band and a glowing floor ring (rarity colour)
+-- pedestal, always built for a Normal egg: two stone halves, a band in the rarity colour, four corner plates on top with
+-- one stud each that the egg presses in. Nothing glows.
 function EggShow:_buildPedestal(t: number)
 	if self.ped then
 		return
 	end
-	local sc, h = self.sc, self.pedH
-	local Rp = self.eggR + 0.8 * sc
-	local w = Rp * 2
-	local stone, stoneHi = Color3.fromRGB(78, 82, 98), Color3.fromRGB(116, 121, 140)
-	local glow = self:_glow(t)
-	local ped = { parts = {}, rels = {}, ring = {}, glowParts = {}, t0 = t, Rp = Rp }
-	local function add(name, size, rel, col, mat, studs)
-		local p = self:_part(name, size, CFrame.new(self.center), col, mat, 0, studs)
-		table.insert(ped.parts, p)
-		table.insert(ped.rels, rel)
-		return p
+	local band = self:_glow(t)
+	local ped = { t0 = t, list = {}, seat = {} }
+	local function add(name: string, size: Vector3, pos: Vector3, col: Color3, half: number, corner: any?): any
+		local p = self:_part(name, size, CFrame.new(self.center), col, Enum.Material.Plastic, 0, true)
+		local e = { part = p, size = size, pos = pos, half = half, corner = corner }
+		table.insert(ped.list, e)
+		return e
 	end
-	add("PedBase", Vector3.new(w, h * 0.55, w * 0.72), CFrame.new(0, -h * 0.725, 0), stone, Enum.Material.Plastic, true)
-	add("PedBase", Vector3.new(w * 0.72, h * 0.55, w), CFrame.new(0, -h * 0.725, 0), stone, Enum.Material.Plastic, true)
-	local band1 = add("PedGlow", Vector3.new(w * 0.9, 0.14 * sc, w * 0.66), CFrame.new(0, -h * 0.44, 0), glow, Enum.Material.Neon, false)
-	local band2 = add("PedGlow", Vector3.new(w * 0.66, 0.14 * sc, w * 0.9), CFrame.new(0, -h * 0.44, 0), glow, Enum.Material.Neon, false)
-	add("PedTop", Vector3.new(w * 0.86, h * 0.45, w * 0.62), CFrame.new(0, -h * 0.225, 0), stoneHi, Enum.Material.Plastic, true)
-	add("PedTop", Vector3.new(w * 0.62, h * 0.45, w * 0.86), CFrame.new(0, -h * 0.225, 0), stoneHi, Enum.Material.Plastic, true)
-	table.insert(ped.glowParts, band1)
-	table.insert(ped.glowParts, band2)
-	local n = 20
-	local rr = Rp * 1.32
-	for _ = 1, n do
-		local p = self:_part("PedRing", Vector3.new(TAU * rr / n * 0.7, 0.18 * sc, 0.5 * sc), CFrame.new(self.center), glow, Enum.Material.Neon, 0.1)
-		table.insert(ped.ring, p)
-		table.insert(ped.glowParts, p)
+	for _, s in ipairs({ -1, 1 }) do
+		add("PedBase", Vector3.new(3.2, 0.5, 6.4), Vector3.new(s * 1.6, 0.25, 0), STONE, s)
+		add("PedBand", Vector3.new(2.95, 0.14, 5.9), Vector3.new(s * 1.475, 0.57, 0), band, s)
+		for _, k in ipairs({ -1, 1 }) do
+			add("PedTop", Vector3.new(2.8, 0.36, 2.8), Vector3.new(s * 1.4, 0.82, k * 1.4), if s * k > 0 then STONE_HI else STONE_HI:Lerp(STONE, 0.25), s, { x = s, z = k })
+		end
 	end
-	ped.ringR = rr
-	local light = Instance.new("PointLight")
-	light.Color = glow
-	light.Brightness = 1.5
-	light.Range = 10 * sc
-	light.Parent = band1
-	ped.light = light
+	for i, q in ipairs({ { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } }) do
+		ped.seat[i] = add("PedSeat", Vector3.new(0.7, 0.4, 0.7), Vector3.new(q[1] * 2.2, 1.12, q[2] * 2.2), STONE_LO, q[1], { x = q[1], z = q[2] })
+	end
 	self.ped = ped
 end
 
-function EggShow:_onSettled()
-	self.settled = true
-	if self.egg and #self.egg.parts > 0 and not self.eggLight then
-		-- inner glow from the part nearest the egg's middle
-		local best, bd = self.egg.parts[1], math.huge
-		for i, p in ipairs(self.egg.parts) do
-			local d = math.abs(self.egg.rels[i].Position.Y - self.eggH * 0.5)
-			if d < bd then
-				best, bd = p, d
+----------------------------------------------------------------------------
+-- growth: what a hit does besides the scale (that is EggShow.ScaleAt)
+----------------------------------------------------------------------------
+local function shade(c: Color3, f: number): Color3
+	return if f >= 0 then c:Lerp(Color3.new(1, 1, 1), f) else c:Lerp(Color3.new(0, 0, 0), -f)
+end
+
+-- egg space direction from the axis toward the camera
+function EggShow:_camTheta(): number
+	local cf = self.eggCF
+	if not cf then
+		return 0
+	end
+	local l = cf:VectorToObjectSpace(self.camDir)
+	return math.atan2(l.X, -l.Z)
+end
+
+function EggShow:_shellColor(y: number): Color3
+	for _, i in ipairs(self.shells) do
+		if math.abs(self.egg.rels[i].Position.Y - y) <= self.egg.sizes[i].Y * 0.5 + 0.02 then
+			return self.egg.parts[i].Color
+		end
+	end
+	return self.eggColors[1]
+end
+
+-- one part in the egg's own space; posed with the shell
+function EggShow:_eggPart(name: string, size: Vector3, rel: CFrame, color: Color3): number
+	local p = self:_part(name, size, CFrame.new(self.center), color, Enum.Material.Plastic, 0, true)
+	addToRig(self.egg, p, rel)
+	self.egg.dirty = true
+	return #self.egg.parts
+end
+
+local STUDS = { { -72, 0.13 }, { 28, 0.17 }, { -30, 0.27 }, { 78, 0.33 }, { -62, 0.47 }, { 44, 0.55 }, { -20, 0.66 }, { 62, 0.76 } }
+function EggShow:_popStuds(t: number)
+	local th0 = self:_camTheta()
+	for i, q in ipairs(STUDS) do
+		local th, y = th0 + math.rad(q[1]), q[2] * self.eggH
+		local d = Vector3.new(math.sin(th), 0, -math.cos(th))
+		local p = Vector3.new(0, y, 0) + d * (self:_surface(y, d) - 0.12)
+		local col = shade(self:_shellColor(y), if i % 2 == 0 then 0.3 else -0.25)
+		local at = self:_eggPart("PopStud", Vector3.new(0.7, 0.5, 0.7), CFrame.lookAt(p, p + d), col)
+		table.insert(self.studs, { i = at, p = p, d = d, t0 = t + 0.02 * i })
+	end
+end
+
+-- the bands above the lower third get thinner: dark gaps show between them
+function EggShow:_strain(t: number)
+	self.strainAt = t
+	self.bands = {}
+	local seen = {}
+	local top = 0
+	for _, i in ipairs(self.shells) do
+		local y, sz = self.egg.rels[i].Position.Y, self.egg.sizes[i]
+		top = math.max(top, y)
+		if y > self.eggH * 0.3 and self.egg.parts[i].Transparency < 0.5 then
+			table.insert(self.bands, { i = i, h = sz.Y })
+			local key = math.floor(y * 10 + 0.5)
+			local e = seen[key] or { y = y, h = sz.Y, r = 0 }
+			e.r = math.max(e.r, sz.X * 0.5, sz.Z * 0.5)
+			seen[key] = e
+		end
+	end
+	local n = 0
+	for _, e in pairs(seen) do
+		if e.y < top - 0.01 and n < 7 then
+			n += 1
+			for k = 0, 1 do
+				local w = Vector3.new(e.r * 1.88, 0.3, e.r * 1.28)
+				self:_eggPart("Core", if k == 0 then w else Vector3.new(w.Z, 0.3, w.X), CFrame.new(0, e.y + e.h * 0.5, 0), CRACK_DARK)
 			end
 		end
-		local l = Instance.new("PointLight")
-		l.Color = self:_glow(os.clock())
-		l.Brightness = 0
-		l.Range = 9 * self.sc
-		l.Parent = best
-		self.eggLight = l
+	end
+end
+
+function EggShow:_openEye(t: number)
+	local th = self:_camTheta()
+	local y = 0.56 * self.eggH
+	local d = Vector3.new(math.sin(th), 0, -math.cos(th))
+	local p = Vector3.new(0, y, 0) + d * (self:_surface(y, d) - 0.05)
+	local cf = CFrame.lookAt(p, p + d)
+	local lid = shade(self:_shellColor(y), 0.12)
+	local e = { t0 = t, cf = cf, parts = {} }
+	local function add(name: string, size: Vector3, z: number, col: Color3)
+		local i = self:_eggPart(name, size, cf * CFrame.new(0, 0, -z), col)
+		e.parts[name] = { i = i, size = size, z = z }
+	end
+	add("Socket", Vector3.new(2.1, 1.5, 0.3), 0.06, CRACK_DARK)
+	add("White", Vector3.new(1.7, 1.1, 0.24), 0.16, Color3.fromRGB(240, 236, 222))
+	add("Iris", Vector3.new(0.72, 0.9, 0.2), 0.24, self.eyeColor)
+	add("Pupil", Vector3.new(0.26, 0.7, 0.16), 0.32, CRACK_DARK)
+	add("LidUp", Vector3.new(2.3, 0.86, 0.3), 0.34, lid)
+	add("LidDown", Vector3.new(2.3, 0.86, 0.3), 0.34, shade(lid, -0.2))
+	self.eye = e
+	self.sound("egg_strain", 0.6)
+end
+
+-- the real size's own marks. quiet = the state only (a tap jumped over it)
+function EggShow:_mark(k: number, t: number, quiet: boolean)
+	local ped = self.ped
+	if k == 2 then
+		self:_popStuds(t)
+		if not quiet then
+			for i = 1, 4 do
+				self:_at(t + 0.02 * i, function(s)
+					s.sound("egg_step", 1.3 + 0.12 * i, 0.8)
+				end)
+			end
+		end
+	elseif k == 3 then
+		if ped then
+			ped.bendAt = t
+		end
+		if not quiet then
+			self.sound("egg_pedestal", 0.9)
+		end
+	elseif k == 4 then
+		self:_strain(t)
+		if ped then
+			ped.splitAt = t
+		end
+		if not quiet then
+			self.sound("egg_crack", 0.6, 0.6)
+		end
+	elseif k == 5 then
+		if ped then
+			ped.crushAt = t
+			table.insert(self.held, self.vfx("FloorCracks", self.center, 9) or nil)
+			if self.chips > 0 then
+				for i = 1, if quiet then 0 else 6 do
+					local a = i / 6 * TAU + 0.4
+					local d = Vector3.new(math.cos(a), 0, math.sin(a))
+					self:_bit(Vector3.new(0.9, 0.6, 0.7), CFrame.new(self.center + d * 3 + UP * 0.5), if i % 2 == 0 then STONE else STONE_HI,
+						d * self.rng:NextNumber(5, 8) + UP * self.rng:NextNumber(7, 11), t, 1.2, { rest = 0.3, fade = 0.8 })
+				end
+			end
+		end
+		if not quiet then
+			self.sound("egg_burst", 0.8)
+		end
+	elseif k == 6 then
+		self.shoveAt = t
+		if not quiet and self.mon then
+			self.sound("egg_hop", 0.7)
+		end
+	elseif k == 7 then
+		if not quiet then
+			self.knockAt = if self.z == 7 and self.shake > 0 then t else nil
+			if self.knockAt then
+				self.vfx("LensHit")
+			end
+			self.sound("dice_void", 1)
+		end
+	elseif k == 8 and not quiet then
+		self.sound("egg_burst", 0.6)
+	end
+end
+
+-- all hits up to size k (they happen by themselves in Step; calling this again does nothing)
+function EggShow:Grow(k: number, now: number)
+	if self.dead or self.hatched or not self.egg then
+		return
+	end
+	if not self.settled then
+		self:Settle(now)
+	end
+	k = math.min(math.floor(k), self.z)
+	while self.k < k do
+		local n = self.k + 1
+		local quiet = self.plan.jump == true and n < k
+		self.k = n
+		self.hitAt[n] = now
+		self:_mark(n, now, quiet)
+		if not quiet then
+			local top = self.center + UP * self:_pedTop(now)
+			local r = self.eggH * 0.5 * PEAK[n] * math.min(1, 0.6 + 0.4 * self.over)
+			self.vfx("EggGrow", top + UP * r * 0.95, r, n, { ground = self.center.Y, chips = self.chips, colors = self.eggColors, last = n == self.z })
+			self.sound("egg_bounce", 0.6 * EggShow.Thud[n], 1.3)
+			self:_at(now + 0.18, function(s)
+				s.sound("egg_land", EggShow.Thud[n], 1 + 0.06 * n)
+			end)
+		end
+	end
+	self:_eggPose(now) -- new parts of the shell go to their place at once
+end
+
+-- a tap: the true size right now, with one full hit
+function EggShow:Jump(now: number)
+	if self.dead or self.hatched or not self.egg then
+		return
+	end
+	if not self.settled then
+		self:Settle(now)
+	end
+	local t = self:T(now)
+	if self.plan.jump or (t >= self.plan.last and self.k >= self.z) then
+		return
+	end
+	self.plan = EggShow.JumpPlan(self.z, t, self.S, self.m)
+	self:Grow(self.z, now)
+	self:_paintAll(now)
+	self:Step(now)
+end
+
+-- the mutation: its colours run up the shell from the foot
+function EggShow:_paintAll(t: number)
+	if self.m > 1 and not self.paintAt then
+		self.paintAt = t
+		self.vfx("EggPaint", self.center + UP * (self:_pedTop(t) + self.eggH * self.S * 0.5), self.eggR * self.S)
+		self.sound("dice_gold", 1.1)
+	end
+end
+
+function EggShow:_paintStep(now: number)
+	local egg = self.egg
+	if not self.paintAt or self.paintDone or not egg then
+		return
+	end
+	local u = clamp01((now - self.paintAt) / 0.25)
+	local line = u * self.eggH * 1.05
+	self.painted = self.painted or {}
+	if self.paint then
+		for i, src in ipairs(self.paint) do
+			local p = egg.parts[i]
+			if not self.painted[i] and p and egg.rels[i].Position.Y <= line then
+				self.painted[i] = true
+				p.Color, p.Material, p.Transparency, p.Reflectance = src.Color, src.Material, src.Transparency, src.Reflectance
+				if self.paintPart then
+					pcall(self.paintPart, p, src)
+				end
+			end
+		end
+	end
+	if u >= 1 then
+		self.paintDone = true
+		if self.paint then
+			self.eggColors = {}
+			for _, i in ipairs(self.shells) do
+				table.insert(self.eggColors, egg.parts[i].Color)
+			end
+			for n, q in ipairs(self.studs) do
+				egg.parts[q.i].Color = shade(self:_shellColor(q.p.Y), if n % 2 == 0 then 0.3 else -0.25)
+			end
+		end
 	end
 end
 
 ----------------------------------------------------------------------------
 -- skip / cracks / hatch / reveal
 ----------------------------------------------------------------------------
--- jump straight to the settled egg on its pedestal (click / tap during the plop, or the normal end of it)
+-- jump straight to the settled Normal egg on its pedestal
 function EggShow:Settle(now: number)
 	if self.dead or self.settled then
 		return
@@ -646,7 +1044,7 @@ function EggShow:Settle(now: number)
 	local d = endT - now
 	if d > 0 then
 		-- shift the whole timeline back so `now` is the end of the poop
-		for _, k in ipairs({ "t0", "a0", "squatAt", "popAt", "turnAt", "hopAt", "plopAt", "settleAt", "poofAt" }) do
+		for _, k in ipairs({ "t0", "a0", "squatAt", "popAt", "turnAt", "hopAt", "plopAt", "settleAt" }) do
 			self[k] -= d
 		end
 		for _, e in ipairs(self.events) do
@@ -657,7 +1055,7 @@ function EggShow:Settle(now: number)
 		self.egg.model.Parent = self.folder
 	end
 	for _, e in ipairs(self.events) do
-		if not e.done then
+		if not e.done and e.t < self.settleAt - 1e-3 then -- (the clicks of the seat come after this)
 			e.done = true
 			if e.keep then
 				local ok, err = pcall(e.fn, self, math.min(e.t, now))
@@ -668,10 +1066,11 @@ function EggShow:Settle(now: number)
 		end
 	end
 	self.settled = true
+	self.path = nil
 	self:Step(now)
 end
 
--- crack line n (1..3): dark voxel blocks in a zig-zag on the camera side of the egg + chips + light spokes
+-- crack line n (1..3): dark blocks in a zig-zag on the camera side of the egg + chips
 local CRACK_PATHS = {
 	{ { -55, 0.55, -18, 0.55 } },
 	{ { -18, 0.55, 18, 0.55 }, { -5, 0.58, -5, 0.76 } },
@@ -700,9 +1099,10 @@ function EggShow:Crack(n: number, now: number)
 	if self.dead or not self.egg or self.hatched then
 		return
 	end
-	if not self.settled then
-		self:Settle(now)
+	if self.k < self.z or not self.settled then
+		self:Jump(now) -- never crack an egg that has not reached its size
 	end
+	self:_paintAll(now)
 	n = math.clamp(math.floor(n), 1, 3)
 	for k = 1, n - 1 do
 		if not self.crackAt[k] then
@@ -713,10 +1113,9 @@ function EggShow:Crack(n: number, now: number)
 		return
 	end
 	self.crackAt[n] = now
-	local sc = self.sc
+	local th00 = self:_camTheta()
 	local H = self.eggH
-	local step = 0.42 * sc
-	local blk = 0.46 * sc
+	local step, blk = 0.42, 0.46
 	local zig = { 0, 1, 1, 0, -1, -1 }
 	local made = {}
 	for _, seg in ipairs(CRACK_PATHS[n]) do
@@ -726,77 +1125,61 @@ function EggShow:Crack(n: number, now: number)
 		local vertical = math.abs(y1 - y0) > math.abs(th1 - th0) * self.eggR
 		for j = 0, cnt do
 			local u = j / cnt
-			local th = th0 + (th1 - th0) * u
+			local th = th00 + th0 + (th1 - th0) * u
 			local y = y0 + (y1 - y0) * u
-			local z = zig[(j % #zig) + 1] * 0.24 * sc
+			local z = zig[(j % #zig) + 1] * 0.24
 			if vertical then
 				th += z / self.eggR
 			else
 				y += z
 			end
 			local d = Vector3.new(math.sin(th), 0, -math.cos(th))
-			local dist = self:_surface(y, d)
-			local lp = Vector3.new(0, y, 0) + d * (dist - 0.1 * sc)
-			local p = self:_part("Crack", Vector3.new(blk, blk, blk), CFrame.new(self.center), CRACK_DARK, Enum.Material.Plastic, 0, true)
-			addToRig(self.egg, p, CFrame.new(lp))
-			table.insert(made, { part = p, lp = lp, d = d })
-			table.insert(self.crackBlocks, { part = p, lp = lp, d = d })
+			local lp = Vector3.new(0, y, 0) + d * (self:_surface(y, d) - 0.1)
+			local i = self:_eggPart("Crack", Vector3.new(blk, blk, blk), CFrame.new(lp), CRACK_DARK)
+			table.insert(made, { part = self.egg.parts[i], lp = lp, d = d })
+			table.insert(self.crackBlocks, made[#made])
 		end
 	end
 	self.cracks[n] = made
-	-- light leaks: some earlier crack blocks start to glow
-	for i, b in ipairs(self.crackBlocks) do
-		if i % 3 == n % 3 and n >= 2 then
-			b.part.Material = Enum.Material.Neon
-			b.part.Color = self:_glow(now):Lerp(Color3.new(1, 1, 1), 0.35)
-			b.glow = true
-		end
-	end
-	-- spokes
-	local cnt = 1 + math.floor((self.I + n) / 3) + (if self.I == 3 and n == 3 then 1 else 0)
-	for _ = 1, cnt do
-		local b = made[self.rng:NextInteger(1, #made)]
-		local base = (b.d + UP * self.rng:NextNumber(0.05, 0.55)).Unit
-		local u = base:Cross(UP).Unit
-		local v = u:Cross(base).Unit
-		local sp = self:_part("Spoke", Vector3.new(0.3, 0.3, 1), CFrame.new(self.center), self:_glow(now), Enum.Material.Neon, 0.35, false)
-		table.insert(self.spokes, {
-			part = sp, root = b.lp, b = base, u = u, v = v, born = now, n = n,
-			w = (if self.rng:NextNumber() < 0.5 then -1 else 1) * self.rng:NextNumber(1.6, 2.6),
-			ph = self.rng:NextNumber(0, 6.28),
-			L = (2.2 + 0.8 * n + 0.6 * self.I) * sc * self.rng:NextNumber(0.8, 1.15),
-		})
-	end
+	local mid = self.center + UP * (self:_pedTop(now) + H * self.S * 0.55)
+	self.vfx("EggCrack", mid, n, H * self.S * 0.42, self:_glow(now))
 	-- chips
 	local eggCF = self.eggCF or CFrame.new(self.center)
 	local S = self.egg.S
-	for _ = 1, 3 + self.I do
+	local g = self.S
+	for _ = 1, math.min(3 + self.I, math.ceil(self.chips * 0.6)) do
 		local b = made[self.rng:NextInteger(1, #made)]
 		local wp = eggCF * Vector3.new(b.lp.X * S.X, b.lp.Y * S.Y, b.lp.Z * S.Z)
 		local wd = eggCF:VectorToWorldSpace(b.d)
-		local v = wd * self.rng:NextNumber(4, 7) + UP * self.rng:NextNumber(5, 9) + self.side * self.rng:NextNumber(-2, 2)
+		local v = wd * self.rng:NextNumber(4, 7) + UP * self.rng:NextNumber(5, 9) + self.right * self.rng:NextNumber(-2, 2)
 		local col = self.eggColors[self.rng:NextInteger(1, #self.eggColors)]
-		local s = self.rng:NextNumber(0.25, 0.4) * sc
-		self:_bit(Vector3.new(s, s * 0.8, s), CFrame.new(wp), col, v * math.sqrt(sc), now, 0.75,
-			{ floor = self.center.Y + self.pedH, rest = 0.35, g = 45 })
+		local s = self.rng:NextNumber(0.3, 0.5) * g
+		self:_bit(Vector3.new(s, s * 0.8, s), CFrame.new(wp), col, v * math.sqrt(g), now, 0.75,
+			{ floor = self.center.Y + self:_pedTop(now), rest = 0.35, g = 45 })
 	end
+	self:_eggPose(now)
 end
 
 function EggShow:Hatch(now: number)
 	if self.dead or self.hatched then
 		return
 	end
-	if not self.settled then
-		self:Settle(now)
+	if self.egg and (self.k < self.z or not self.settled) then
+		self:Jump(now)
 	end
+	self:_paintAll(now)
+	self.paintAt = self.paintAt and now - 1
+	self:_paintStep(now)
 	self.hatched = now
-	local sc, I = self.sc, self.I
+	local I = self.I
+	local sc = self.S -- the burst is as big as the egg is right now
 	local glow = self:_glow(now)
-	local eggCF = self.eggCF or CFrame.lookAt(self.center + UP * self.pedH, self.center + UP * self.pedH + self.toCam)
+	local top = self:_pedTop(now)
+	local eggCF = self.eggCF or CFrame.lookAt(self.center + UP * top, self.center + UP * top + self.toCam)
 	local S = self.egg and self.egg.S or Vector3.one
 	local mid = eggCF * Vector3.new(0, self.eggH * 0.5 * S.Y, 0)
 	self.hatchPos = mid
-	pcall(self.flash, mid, (12 + 4 * I) * sc, glow) -- v18: one flat star in the rarity colour (was a white ball)
+	self.vfx("EggBurst", mid, self.eggH * 0.5 * sc, { color = glow, colors = self.eggColors, level = I, z = self.z, ground = self.center.Y })
 	if I >= 2 then
 		self.sound("egg_burst")
 	end
@@ -816,8 +1199,7 @@ function EggShow:Hatch(now: number)
 			for k = 1, per do
 				local th = (k + self.rng:NextNumber(-0.3, 0.3)) / per * TAU
 				local d = Vector3.new(math.sin(th), 0, -math.cos(th))
-				local dist = self:_surface(L.y, d)
-				local lp = Vector3.new(0, L.y, 0) + d * math.max(0, dist - 0.3 * sc)
+				local lp = Vector3.new(0, L.y, 0) + d * math.max(0, self:_surface(L.y, d) - 0.3)
 				local wp = eggCF * Vector3.new(lp.X * S.X, lp.Y * S.Y, lp.Z * S.Z)
 				local wd = eggCF:VectorToWorldSpace(d)
 				local v = wd * self.rng:NextNumber(6, 10) * (1 + 0.2 * I) + UP * self.rng:NextNumber(5, 12) * (1 + 0.1 * I)
@@ -830,39 +1212,21 @@ function EggShow:Hatch(now: number)
 			end
 		end
 		-- crack blocks fly too
-		for _, b in ipairs(self.crackBlocks) do
-			local wp = eggCF * Vector3.new(b.lp.X * S.X, b.lp.Y * S.Y, b.lp.Z * S.Z)
-			local wd = eggCF:VectorToWorldSpace(b.d)
-			local v = wd * self.rng:NextNumber(7, 12) + UP * self.rng:NextNumber(6, 12)
-			self:_bit(b.part.Size, CFrame.new(wp), b.part.Color, v * math.sqrt(sc), now, 0.8,
-				{ floor = floorY, studs = b.part.Material ~= Enum.Material.Neon, material = b.part.Material })
-		end
-		self.crackBlocks = {}
-		for _, sp in ipairs(self.spokes) do
-			sp.part:Destroy()
-		end
-		self.spokes = {}
-		self.eggLight = nil
-		if self.egg.model then
-			self.egg.model:Destroy()
-		end
-		-- crack parts were parented to the folder (not the egg model)
-		for _, list in pairs(self.cracks) do
-			for _, b in ipairs(list) do
-				b.part:Destroy()
+		for i, b in ipairs(self.crackBlocks) do
+			if i % 2 == 0 then
+				local wp = eggCF * Vector3.new(b.lp.X * S.X, b.lp.Y * S.Y, b.lp.Z * S.Z)
+				local wd = eggCF:VectorToWorldSpace(b.d)
+				local v = wd * self.rng:NextNumber(7, 12) + UP * self.rng:NextNumber(6, 12)
+				self:_bit(b.part.Size, CFrame.new(wp), b.part.Color, v * math.sqrt(sc), now, 0.8, { floor = floorY })
 			end
 		end
-		self.cracks = {}
-		self.egg = nil
+		self:_dropEgg()
 	end
-	-- shockwave(s) on the floor
-	local y = self.center.Y + 0.2 * sc
-	self:_ring(y, self.eggR * 0.8, (7 + 3 * I) * sc, now, 0.5, glow, 22)
-	if I >= 2 then
-		self:_ring(y + 0.1, self.eggR * 0.6, (9 + 4 * I) * sc, now + 0.1, 0.55, Color3.new(1, 1, 1), 26)
-	end
+	self:_poof(now)
+	local size = self.cfg and self.cfg.Sizes and self.cfg.Sizes[self.z]
+	self.sc = (size and tonumber(size.scale)) or EggShow.Scales[self.z] -- from here on: the monster's scale
 	-- confetti (Rare+)
-	if self.rarity >= 3 then
+	if self.rarity >= 3 and self.chips > 0 then
 		for _ = 1, 16 + 14 * I do
 			local col = Color3.fromHex(CONFETTI[self.rng:NextInteger(1, #CONFETTI)])
 			local a = self.rng:NextNumber(0, TAU)
@@ -870,14 +1234,24 @@ function EggShow:Hatch(now: number)
 			self:_bit(Vector3.new(0.5, 0.06, 0.34) * sc, CFrame.new(mid), col, v * math.sqrt(sc), now, 1.8,
 				{ g = 16, rest = 0, fade = 0.7, studs = false, material = Enum.Material.SmoothPlastic, flutter = 0.6 * sc, name = "Confetti" })
 		end
-		for k = 0, I - 1 do
-			local off = if k == 0 then Vector3.zero else Vector3.new(self.rng:NextNumber(-2, 2), self.rng:NextNumber(0, 2), self.rng:NextNumber(-2, 2)) * sc
-			pcall(self.burst, mid + off, glow, 1.2 + 0.3 * I)
+	end
+end
+
+-- the egg, everything that was put on it, and the unused mutation model
+function EggShow:_dropEgg()
+	if self.egg then
+		for _, p in ipairs(self.egg.parts) do
+			p:Destroy()
+		end
+		if self.egg.model then
+			self.egg.model:Destroy()
 		end
 	end
-	if self.ped and self.ped.light then
-		self.ped.light.Brightness = 6
+	if self.paintModel then
+		self.paintModel:Destroy()
 	end
+	self.egg, self.eye, self.bands, self.paint, self.paintModel = nil, nil, nil, nil, nil
+	self.studs, self.cracks, self.crackBlocks = {}, {}, {}
 end
 
 -- the revealed monster pops out spinning and lands on the pedestal
@@ -911,80 +1285,83 @@ function EggShow:_monsterPose(now: number)
 	if not mon or not mon.model then
 		return
 	end
-	local sc = self.sc
 	local pos = self.M
-	local yaw, roll, q = 0, 0, 0
+	local yaw, roll, q, look = 0, 0, 0, 0
+	local f = self.tf
 	local t = now - self.t0
 	if t < self.intro then
 		local u = clamp01(t / self.intro)
 		if self.mode == "drop" then
-			pos = self.M + UP * (8 * sc * (1 - u * u))
-			yaw = (1 - u) * math.pi * 0.8
+			pos = self.M + UP * (8 * (1 - u * u))
+			yaw = (1 - u) * math.pi * 0.5
 			q = -0.15 * (1 - u) -- stretched while falling
 		else
-			pos = self.walkFrom:Lerp(self.M, outQuad(u)) + UP * (math.abs(math.sin(u * math.pi * 4)) * 0.5 * sc)
-			yaw = self.walkYaw
-			roll = math.sin(u * math.pi * 4) * 0.12
+			pos = self.walkFrom:Lerp(self.M, outQuad(u)) + UP * (math.abs(math.sin(u * math.pi * 3)) * 0.5)
+			yaw = self.walkYaw * (1 - inOut(clamp01((u - 0.6) / 0.4)))
+			roll = math.sin(u * math.pi * 3) * 0.12
 		end
 	elseif now < self.squatAt then
-		-- face the camera, wiggle
-		local w = clamp01((now - self.a0) / WIGGLE_T)
-		local env = math.sin(math.pi * w)
-		yaw = 0.28 * math.sin(TAU * 3 * w) * env
-		roll = 0.12 * math.sin(TAU * 3 * w + 1) * env
-		if self.mode == "walk" then
-			yaw += self.walkYaw * (1 - inOut(clamp01((now - self.a0) / 0.14)))
-		else
-			q = boing(now - self.a0, 0.24, 0.08, 30)
-		end
+		-- lands, faces the camera, wiggles
+		local w = clamp01((now - self.a0) / (WIGGLE_T * f))
+		roll = 0.1 * math.sin(TAU * 2 * w) * math.sin(math.pi * w)
+		q = boing(now - self.a0, 0.24, 0.08, 30)
 	elseif now < self.popAt then
-		local s = clamp01((now - self.squatAt) / SQUAT_T)
+		local s = clamp01((now - self.squatAt) / (SQUAT_T * f))
 		q = 0.3 * outQuad(s) + 0.025 * math.sin(70 * now) * s -- strain
 	elseif now < self.turnAt then
-		local u = clamp01((now - self.popAt) / POP_T)
+		local u = clamp01((now - self.popAt) / (POP_T * f))
 		q = 0.3 + (-0.2 - 0.3) * outQuad(u)
-		pos += UP * (0.3 * sc * math.sin(math.pi * u))
+		pos += UP * (0.3 * math.sin(math.pi * u))
 	elseif now < self.hopAt then
-		local u = clamp01((now - self.turnAt) / TURN_T)
+		local u = clamp01((now - self.turnAt) / (TURN_T * f))
 		yaw = math.pi * inOut(u)
 		q = -0.2 * (1 - u)
-		pos += UP * (0.35 * sc * math.sin(math.pi * u))
+		pos += UP * (0.35 * math.sin(math.pi * u))
 	elseif now < self.plopAt then
-		local u = clamp01((now - self.hopAt) / HOP_T)
+		local u = clamp01((now - self.hopAt) / (HOP_T * f))
 		yaw = math.pi
-		pos += UP * (4 * 1.3 * sc * u * (1 - u))
+		pos += UP * (4 * 1.3 * u * (1 - u))
 		q = -0.14 * math.sin(math.pi * u)
 	else
-		local a = now - self.plopAt
-		yaw = math.pi
-		q = boing(a, 0.32, 0.1, 26)
-		local hs = HAPPY_AT
-		if a >= hs and a < hs + HAPPY_T then
-			local u = (a - hs) / HAPPY_T
-			pos += UP * (4 * 0.9 * sc * u * (1 - u))
-			q += -0.1 * math.sin(math.pi * u)
+		-- two hops to its place beside the egg, turning to look at it
+		local dur = ARC_SUM * f - HAPPY_AT * f
+		local a = now - self.plopAt - HAPPY_AT * f
+		local u = clamp01(a / dur)
+		local v = (u * 2) % 1
+		pos = self.M:Lerp(self.P, u) + UP * (if u > 0 and u < 1 then 4 * 1.1 * v * (1 - v) else 0)
+		yaw = math.pi + (self.lookYaw - math.pi) * inOut(u)
+		q = if a < 0 then boing(a + HAPPY_AT, 0.32, 0.1, 26) elseif u < 1 then -0.12 * math.sin(math.pi * v) else boing(a - dur, 0.24, 0.09, 28)
+		-- every hit makes it duck; it looks up as the egg gets bigger than itself
+		local h = self.hitAt[self.k]
+		if h then
+			q += boing(now - h, 0.1 + 0.02 * self.k, 0.12, 24)
+			look = math.min(0.3, 0.06 * (self.k - 1))
 		end
-		q += boing(a - hs - HAPPY_T, 0.18, 0.08, 30)
-		local bs = hs + HAPPY_T
-		if a >= bs then
-			yaw = math.pi + math.pi * inOut(clamp01((a - bs) / BACK_T))
-		end
-		if a >= bs + BACK_T then
-			q = 0.22 * clamp01((a - bs - BACK_T) / SCRUNCH_T) -- scrunch before the poof
+		if self.shoveAt then -- Gigantic: the shell pushes it aside, two hops
+			local s = clamp01((now - self.shoveAt - 0.03) / 0.36)
+			local w = (s * 2) % 1
+			pos += -self.right * (3 * outQuad(s)) + UP * (if s > 0 and s < 1 then 4 * 0.9 * w * (1 - w) else 0)
+			roll = -0.16 * math.sin(math.pi * s)
 		end
 	end
-	local cf = CFrame.lookAt(pos, pos + self.toCam) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, roll)
+	self.monPos = pos
+	local cf = CFrame.lookAt(pos, pos + self.camDir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(look, 0, roll)
 	poseRig(mon, cf, squash(q))
 end
 
-function EggShow:_pedOffset(now: number): number
+-- height of the pedestal's top over the ground right now
+function EggShow:_pedTop(now: number): number
 	if self.nest then
-		return 0
+		return self.pedH
 	elseif not self.ped then
-		return -self.pedH
+		return 0
 	end
-	local u = clamp01((now - self.ped.t0) / PED_T)
-	return -self.pedH * (1 - outBack(u))
+	local ped = self.ped
+	local h = self.pedH * outBack(clamp01((now - ped.t0) / PED_T))
+	if ped.crushAt then
+		h += (0.25 - h) * inOut(clamp01((now - ped.crushAt) / 0.08))
+	end
+	return h
 end
 
 function EggShow:_eggPose(now: number)
@@ -992,103 +1369,123 @@ function EggShow:_eggPose(now: number)
 	if not egg or not egg.model or not egg.model.Parent then
 		return
 	end
-	local sc = self.sc
 	local c = self.center
-	local pos = c
-	local tilt, roll, q, es = 0, 0, 0, 1
+	local pos, tilt, roll, S
 	local a = now - self.plopAt
-	if not self.nest and not self.settled and a < ARC_SUM then
-		-- flight + bounces toward the camera
-		local acc = 0
+	local spin = 0
+	if not self.settled and not self.nest then
+		-- flight + bounces toward the camera, bigger with every landing
+		pos, tilt, roll = c, 0, 0
+		local es, q, acc = 1, 0, 0
 		for k = 1, 3 do
-			if a < acc + ARC_T[k] or k == 3 then
-				local u = clamp01((a - acc) / ARC_T[k])
-				pos = self.path[k]:Lerp(self.path[k + 1], u) + UP * (4 * ARC_H[k] * sc * u * (1 - u))
-				tilt = -0.2 * math.sin(math.pi * u) * (ARC_H[k] / ARC_H[1])
+			local T = ARC_T[k] * self.tf
+			if a < acc + T or k == 3 then
+				local u = clamp01((a - acc) / T)
+				pos = self.path[k]:Lerp(self.path[k + 1], u) + UP * (4 * ARC_H[k] * u * (1 - u))
+				tilt = 0.2 * math.sin(math.pi * u) * (ARC_H[k] / ARC_H[1])
 				es = ARC_S[k] + (ARC_S[k + 1] - ARC_S[k]) * u
+				if k > 1 then
+					q = 0.22 * math.max(0, 1 - u * 5)
+				end
 				break
 			end
-			acc += ARC_T[k]
+			acc += T
 		end
-	end
-	-- landing boings
-	local tl = self.plopAt
-	for k = 1, if self.nest then 0 else 3 do
-		tl += ARC_T[k]
-		q += boing(now - tl, ({ 0.3, 0.2, 0.14 })[k], 0.07, 32)
-	end
-	local off = self:_pedOffset(now)
-	if a >= ARC_SUM or self.settled or self.nest then
-		pos = c + UP * (self.pedH + off)
-	end
-	-- anticipation: wobble growing in strength + frequency, crack hops, final rumble
-	local sAt = self.settleAt + PED_T
-	if now > sAt and not self.hatched then
-		local b = now - sAt
-		local T = 3 * self.gap + self.final
-		local p = clamp01(b / T)
-		local ncr = 0
-		for k = 1, 3 do
-			local ct = self.crackAt[k]
-			if ct then
-				ncr = k
-				local ca = now - ct
-				pos += UP * (0.35 * sc * math.sin(math.pi * clamp01(ca / 0.18)))
-				es += 0.07 * math.exp(-ca / 0.1)
+		self.S = es
+		S = squash(if self.calm then 0 else q, es)
+	else
+		local t = self:T(now)
+		local s, y, ti = EggShow.ScaleAt(self.plan, t, self.over)
+		if self.nest and t < 0 then
+			s = 1
+		end
+		self.S = s
+		tilt = 0
+		roll = math.rad(ti * 6)
+		pos = c + UP * self:_pedTop(now)
+		if not self.calm and not self.nest and t < 0.35 and self.k == 1 then
+			y *= 1 - boing(t, 0.1, 0.07, 32) -- it sits down
+		end
+		if not self.nest then
+			local stop = if self.eye then self.eye.t0 else math.huge
+			spin = SPIN * math.min(math.max(0, t), (self.crackAt[1] or math.huge) - self.t0 - self.poopTotal, stop - self.t0 - self.poopTotal)
+		end
+		-- cracks: a jolt each, then the rumble
+		local c1, c3 = self.crackAt[1], self.crackAt[3]
+		if c1 and not self.calm then
+			local n = 0
+			for k = 1, 3 do
+				local ct = self.crackAt[k]
+				if ct then
+					n = k
+					s *= 1 + 0.04 * math.exp(-(now - ct) / 0.08)
+				end
+			end
+			roll += (0.015 + 0.015 * n) * math.sin((now - c1) * 42)
+			if c3 then
+				pos += self.right * (0.07 * s * math.sin(now * 83))
+				s *= 1 + 0.05 * clamp01((now - c3) / 0.15)
 			end
 		end
-		local phase = TAU * (1.6 * b + b * b / T) * (1 + 0.15 * self.I)
-		local amp = 0.04 + 0.05 * ncr + 0.1 * p
-		roll = amp * math.sin(phase)
-		tilt += amp * 0.35 * math.sin(phase * 0.5 + 0.7)
-		local c3 = self.crackAt[3]
-		if c3 then
-			local r = clamp01((now - c3 - 0.1) / math.max(0.1, self.final))
-			pos += self.side * (0.07 * sc * r * math.sin(now * 83)) + self.toCam * (0.05 * sc * r * math.sin(now * 71))
-			es += 0.08 * r + 0.02 * r * math.sin(now * 40)
-		end
-		if self.eggLight then
-			self.eggLight.Brightness = 0.3 + 1.2 * ncr + (if c3 then 2 * clamp01((now - c3) / 0.4) else 0)
-			self.eggLight.Color = self:_glow(now)
-		end
+		local w = s / math.sqrt(y)
+		S = Vector3.new(w, s * y, w)
 	end
-	local cf = CFrame.lookAt(pos, pos + self.toCam) * CFrame.Angles(tilt, 0, roll)
+	local cf = CFrame.lookAt(pos, pos + self.camDir) * CFrame.Angles(tilt, 0, roll) * CFrame.Angles(0, spin - CAM_SIDE, 0)
 	if self.nest and self.yaw0 ~= 0 then
 		cf *= CFrame.Angles(0, self.yaw0 * (1 - inOut(clamp01((now - self.t0) / (NEST_T * 0.8)))), 0)
 	end
 	self.eggCF = cf
-	poseRig(egg, cf, squash(q, es))
-	-- light spokes leaking out of the cracks, sweeping around their crack normal
-	if #self.spokes > 0 then
-		local S = egg.S
-		local parts, cfs = {}, {}
-		for _, sp in ipairs(self.spokes) do
-			local grow = outQuad(clamp01((now - sp.born) / 0.2))
-			local L = math.max(0.05, sp.L * grow)
-			local ang = sp.w * now + sp.ph
-			local dir = (sp.b * math.cos(0.32) + (sp.u * math.cos(ang) + sp.v * math.sin(ang)) * math.sin(0.32)).Unit
-			local root = Vector3.new(sp.root.X * S.X, sp.root.Y * S.Y, sp.root.Z * S.Z)
-			local w = (0.3 + 0.08 * self.I) * self.sc * (0.85 + 0.15 * math.sin(now * 13 + sp.ph))
-			sp.part.Size = Vector3.new(w, w, L)
-			sp.part.Transparency = math.clamp(0.3 + 0.18 * math.sin(now * 9 + sp.ph), 0.1, 0.6)
-			sp.part.Color = self:_glow(now):Lerp(Color3.new(1, 1, 1), 0.25)
-			table.insert(parts, sp.part)
-			table.insert(cfs, cf * (CFrame.lookAt(root, root + dir) * CFrame.new(0, 0, -L / 2)))
+	-- the parts that live on the shell
+	for _, q in ipairs(self.studs) do
+		local u = clamp01((now - q.t0) / 0.14)
+		if u < 1 or not q.done then
+			q.done = u >= 1
+			egg.rels[q.i] = CFrame.lookAt(q.p, q.p + q.d) + q.d * (-0.3 + 0.4 * (if u <= 0 then 0 else outBack(u)))
 		end
-		moveParts(parts, cfs)
 	end
-	-- crack blocks glow + pulse in the final rumble
-	local c3 = self.crackAt[3]
-	if c3 then
-		local r = clamp01((now - c3) / math.max(0.1, self.final))
-		local g = self:_glow(now):Lerp(Color3.new(1, 1, 1), 0.3 + 0.3 * math.sin(now * 25))
-		for i, b in ipairs(self.crackBlocks) do
-			if b.glow or (i / #self.crackBlocks) < r then
-				b.part.Material = Enum.Material.Neon
-				b.part.Color = g
-				b.glow = true
+	if self.bands and not self.bandsDone then
+		local u = clamp01((now - self.strainAt) / 0.12)
+		for _, b in ipairs(self.bands) do
+			local z = egg.sizes[b.i]
+			egg.sizes[b.i] = Vector3.new(z.X, b.h * (1 - 0.2 * outQuad(u)), z.Z)
+		end
+		self.bandsDone = u >= 1
+		egg.dirty = true
+	end
+	if self.eye then
+		self:_eyePose(now, egg)
+	end
+	poseRig(egg, cf, S)
+end
+
+function EggShow:_eyePose(now: number, egg: any)
+	local e = self.eye
+	local a = now - e.t0
+	-- 0 shut .. 1 open: slides open, a blink, slides shut
+	local open = inOut(clamp01(a / 0.12)) * (1 - inOut(clamp01((a - 0.66) / 0.12)))
+	if a > 0.4 and a < 0.52 then
+		open *= math.abs((a - 0.46) / 0.06)
+	end
+	local gaze = if a < 0.24 then -0.42 else -0.42 * (1 - inOut(clamp01((a - 0.24) / 0.06)))
+	if a > 0.79 then -- shut again: the plate is shell like the rest
+		if not e.gone then
+			e.gone = true
+			for _, q in pairs(e.parts) do
+				egg.parts[q.i].Transparency = 1
 			end
 		end
+		return
+	end
+	for name, q in pairs(e.parts) do
+		local x, y = 0, 0
+		if name == "Iris" or name == "Pupil" then
+			x = gaze
+		elseif name == "LidUp" then
+			y = 0.4 + 0.66 * open
+		elseif name == "LidDown" then
+			y = -0.4 - 0.6 * open
+		end
+		egg.rels[q.i] = e.cf * CFrame.new(-x, y, -q.z)
 	end
 end
 
@@ -1097,33 +1494,40 @@ function EggShow:_pedPose(now: number)
 	if not ped then
 		return
 	end
-	local top = self.center + UP * (self.pedH + self:_pedOffset(now))
-	local base = CFrame.lookAt(top, top + self.toCam)
+	local h = self:_pedTop(now) / self.pedH -- 1 = whole, 0.25 = crushed; everything is squeezed by it
+	local bend = 0
+	if ped.bendAt and not self.calm then
+		local a = now - ped.bendAt
+		bend = math.rad(if a < 0.1 then 9 * outQuad(clamp01(a / 0.1)) else 7 + 2 * math.exp(-(a - 0.1) / 0.1))
+	elseif ped.bendAt then
+		bend = math.rad(7)
+	end
+	local split = if ped.splitAt then 0.32 * outBack(clamp01((now - ped.splitAt) / 0.12)) else 0
+	local flatK = clamp01((h - 0.25) / 0.75)
+	bend *= flatK
+	local base = CFrame.lookAt(self.center, self.center + self.camDir)
 	local parts, cfs = {}, {}
-	for i, p in ipairs(ped.parts) do
-		table.insert(parts, p)
-		table.insert(cfs, base * ped.rels[i])
+	for _, e in ipairs(ped.list) do
+		local size, p = e.size, e.pos
+		local y = p.Y
+		if e.at then
+			y -= 0.22 * outQuad(clamp01((now - e.at) / 0.04)) -- pressed in
+		end
+		local cf = CFrame.new(p.X + e.half * split, y * h, p.Z)
+		if e.corner and bend > 0 then
+			-- the plate tips round the middle of the pedestal: its outer corner goes down
+			local phi = math.atan2(e.corner.x, e.corner.z)
+			local drop = Vector3.new(p.X, 0, p.Z).Magnitude * math.sin(bend)
+			cf = CFrame.new(p.X + e.half * split, y * h - drop * 0.55, p.Z) * CFrame.Angles(0, phi, 0) * CFrame.Angles(bend, 0, 0) * CFrame.Angles(0, -phi, 0)
+		end
+		if h ~= ped.h then
+			e.part.Size = Vector3.new(size.X, math.max(0.05, size.Y * h), size.Z)
+		end
+		table.insert(parts, e.part)
+		table.insert(cfs, base * cf)
 	end
-	local n = #ped.ring
-	local spin = now * 0.6
-	local y = top.Y - self.pedH + 0.1 * self.sc
-	for k, p in ipairs(ped.ring) do
-		table.insert(parts, p)
-		table.insert(cfs, CFrame.new(Vector3.new(top.X, y, top.Z)) * CFrame.Angles(0, (k / n) * TAU + spin, 0) * CFrame.new(0, 0, -ped.ringR))
-	end
+	ped.h = h
 	moveParts(parts, cfs)
-	local glow = self:_glow(now)
-	local pulse = 0.5 + 0.5 * math.sin(now * 4)
-	for _, p in ipairs(ped.glowParts) do
-		p.Color = glow
-	end
-	for _, p in ipairs(ped.ring) do
-		p.Transparency = 0.05 + 0.25 * pulse
-	end
-	if ped.light then
-		ped.light.Color = glow
-		ped.light.Brightness = math.max(1.5, ped.light.Brightness - 0.15)
-	end
 end
 
 function EggShow:_revealPose(now: number)
@@ -1135,7 +1539,7 @@ function EggShow:_revealPose(now: number)
 	local a = now - self.revAt
 	local u = clamp01(a / REVEAL_AIR)
 	local hp = (1.8 + 0.4 * self.I) * sc
-	local top = self.center + UP * (self.pedH + self:_pedOffset(now))
+	local top = self.center + UP * self:_pedTop(now)
 	local y = 4 * hp * u * (1 - u)
 	local k = if a < 0.32 then 0.3 + 0.7 * outBack(clamp01(a / 0.32)) else 1
 	local yaw = TAU * outCubic(u) - TAU
@@ -1198,33 +1602,16 @@ function EggShow:_fxPose(now: number)
 			table.insert(cfs, CFrame.new(p) * b.rot * CFrame.Angles(b.spin.X * a, b.spin.Y * a, b.spin.Z * a))
 		end
 	end
-	-- shockwave rings
-	for i = #self.rings, 1, -1 do
-		local R = self.rings[i]
-		local a = now - R.t0
-		if a >= R.life then
-			for _, p in ipairs(R.parts) do
-				p:Destroy()
-			end
-			table.remove(self.rings, i)
-		else
-			local u = clamp01(a / R.life)
-			local r = R.r0 + (R.r1 - R.r0) * outQuad(u)
-			local n = #R.parts
-			local c = Vector3.new(self.center.X, R.y, self.center.Z)
-			for k, p in ipairs(R.parts) do
-				p.Size = Vector3.new(math.max(0.1, TAU * r / n * 0.78), math.max(0.05, 0.4 * self.sc * (1 - u)), 0.7 * self.sc)
-				p.Transparency = if a < 0 then 1 else 0.15 + 0.85 * u
-				table.insert(parts, p)
-				table.insert(cfs, CFrame.new(c) * CFrame.Angles(0, (k / n) * TAU, 0) * CFrame.new(0, 0, -r))
-			end
-		end
-	end
 	moveParts(parts, cfs)
 end
 
 function EggShow:Step(now: number)
 	if self.dead then
+		return
+	end
+	local t = self:T(now)
+	if not self.settled and t >= 0 then
+		self:Settle(now) -- (steps by itself)
 		return
 	end
 	for _, e in ipairs(self.events) do
@@ -1236,88 +1623,127 @@ function EggShow:Step(now: number)
 			end
 		end
 	end
+	if self.settled and self.egg and not self.hatched then
+		self:_growStep(now, t)
+	end
 	self:_monsterPose(now)
 	self:_pedPose(now)
 	self:_eggPose(now)
+	self:_paintStep(now)
 	self:_revealPose(now)
 	self:_fxPose(now)
 end
 
+-- what the plan has due: heartbeats, crouches, hits, the mutation, the eye
+function EggShow:_growStep(now: number, t: number)
+	local p = self.plan
+	for _, b in ipairs(p.beats) do
+		if not b.done and t >= b.at then
+			b.done = true
+			self.sound("egg_bounce", 0.7, 0.5)
+		end
+	end
+	for _, h in ipairs(p.hits) do
+		if not h.crouch and not p.jump and t >= h.at - 0.18 then
+			h.crouch = true
+			if t < h.at then
+				self.sound("egg_strain", EggShow.Note[h.k])
+				self.vfx("EggCrouch", self.center + UP * (self:_pedTop(now) + 0.1), self.eggR * self.S)
+			end
+		end
+		if self.k < h.k and t >= h.at then
+			self:Grow(h.k, now)
+		end
+	end
+	if p.paint and t >= p.paint then
+		self:_paintAll(now)
+	end
+	if p.eye and not self.eye and t >= p.eye and not self.nest then
+		self:_openEye(now)
+	end
+end
+
 ----------------------------------------------------------------------------
--- camera: goal frame, field of view, shake offset (applied in camera space)
+-- camera: goal frame, field of view, shake offset (applied in camera space), follow speed (1 / s)
 ----------------------------------------------------------------------------
-function EggShow:Camera(now: number): (CFrame, number, CFrame)
-	local sc = self.sc
+-- the locked pose: low and close, looking up; the foot of the egg stays near the lower edge, so it can only grow upward
+function EggShow:_lockedCamera(d: number): CFrame
+	local k = self.camK
+	local pos = self.center + self.camDir * (d * k) + UP * (CAM_Y * k)
+	return CFrame.lookAt(pos, pos - self.camDir * math.cos(CAM_UP) + UP * math.sin(CAM_UP))
+end
+
+function EggShow:Camera(now: number): (CFrame, number, CFrame, number)
 	local c = self.center
 	local goal: CFrame
-	local fov = 55
-	local amp = 0
-	local sAt = self.settleAt + PED_T
+	local fov, speed = CAM_FOV, 9
+	local amp, turn = 0, false
 	if self.rev then
+		fov, speed = 55, 5
 		local Hr = self:RevealHeight()
-		local look = c + UP * (self.pedH + Hr * 0.45)
-		local dir = rotY(self.toCam, math.rad(24))
-		local d = 7 + 1.15 * math.max(Hr, (self.rev.hi.X - self.rev.lo.X), 4 * sc)
-		goal = CFrame.lookAt(look + dir * d + UP * (Hr * 0.3 + 1.5), look)
-	elseif self.settled or self.nest or now >= self.settleAt then
-		local look = c + UP * (self.pedH + self.eggH * 0.5)
-		local dir = rotY(self.toCam, math.rad(14))
-		local p = clamp01((now - sAt) / (3 * self.gap + self.final))
-		if self.hatched then
-			p = 1
-		end
-		local d = (6.5 + self.eggH * 1.15) * (1 - 0.18 * p)
-		goal = CFrame.lookAt(look + dir * d + UP * (self.eggH * 0.22), look)
-		fov = 52
-	else
-		local dir = rotY(self.toCam, math.rad(22))
-		if now < self.plopAt - 0.15 then
-			-- close on the monster: land / walk in, wiggle, squat, turn, hop
-			local look = self.M + UP * (self.Hm * 0.45)
-			local wide = 0
-			if self.mon then
-				wide = math.max(self.mon.hi.X - self.mon.lo.X, self.mon.hi.Z - self.mon.lo.Z)
-			end
-			local d = 4 + 1.5 * math.max(self.Hm, wide * 0.8, 3 * sc)
-			goal = CFrame.lookAt(look + dir * d + UP * (self.Hm * 0.3 + 1.2), look)
+		local a = now - self.revAt
+		local look = c + UP * (self:_pedTop(now) + Hr * 0.45)
+		if self.z >= 5 and a < 0.6 and not self.calm then
+			-- Massive and up: first the whole place with the monster in it, high and wide
+			speed = 14
+			local dir = rotY(self.toCam, math.rad(20))
+			goal = CFrame.lookAt(c + dir * 34 + UP * 21, look)
 		else
-			-- pull back: the egg flies / bounces toward the camera, the monster hops and poofs behind it
-			local span = math.max(self.Hm, (c - self.M).Magnitude)
-			local look = (c + self.M) * 0.5 + UP * (math.max(self.Hm, self.eggH) * 0.4)
-			local d = 3 + 0.75 * span + 0.55 * self.eggH
-			goal = CFrame.lookAt(look + dir * d + UP * (self.Hm * 0.3 + 1.5), look)
+			local dir = rotY(self.toCam, math.rad(24))
+			local d = 7 + 1.15 * math.max(Hr, (self.rev.hi.X - self.rev.lo.X), 4 * self.sc)
+			goal = CFrame.lookAt(look + dir * d + UP * (Hr * 0.3 + 1.5), look)
 		end
+	elseif self.settled then
+		local d = CAM_D
+		if self.knockAt then -- Colossal hits the lens
+			local a = now - self.knockAt
+			d += 0.6 * self.shake * (if a < 0.08 then clamp01(a / 0.08) else (1 - clamp01((a - 0.08) / 0.42)) ^ 2)
+		end
+		goal = self:_lockedCamera(d)
+		speed = 1000 -- exactly there: from here on only the egg moves
+	elseif self.nest then
+		goal = self:_lockedCamera(CAM_D)
+	elseif now < self.plopAt then
+		-- nearer to the monster, on the same line: one straight pull-back follows
+		goal = self:_lockedCamera(math.min(CAM_D, 12 + 0.5 * math.max(0, self.Hm - 5)))
+	else
+		goal = self:_lockedCamera(CAM_D)
+		speed = 13 / self.tf
 	end
 	-- shake
-	if self.mode == "drop" then
-		amp += 0.12 * math.exp(-math.max(0, now - self.a0) / 0.12) * (if now >= self.a0 then 1 else 0)
-	end
-	if now >= self.plopAt and not self.nest then
-		amp += 0.08 * math.exp(-(now - self.plopAt) / 0.12)
-	end
-	if now > sAt and not self.hatched then
-		local p = clamp01((now - sAt) / (3 * self.gap + self.final))
-		amp += 0.02 * p
-		for k = 1, 3 do
-			local ct = self.crackAt[k]
-			if ct then
-				amp += 0.1 * (1 + 0.3 * k) * math.exp(-(now - ct) / 0.12)
+	if self.shake > 0 then
+		local function kick(at: number?, size: number, tau: number)
+			if at and now >= at then
+				amp += size * math.exp(-(now - at) / tau)
 			end
 		end
-		local c3 = self.crackAt[3]
-		if c3 then
-			amp += 0.18 * (1 + 0.3 * self.I) * clamp01((now - c3) / math.max(0.1, self.final))
+		if self.mode == "drop" then
+			kick(self.a0, 0.1, 0.12)
 		end
-	end
-	if self.hatched then
-		amp += 0.5 * (1 + 0.5 * self.I) * math.exp(-(now - self.hatched) / 0.25)
+		if not self.nest then
+			kick(self.plopAt, 0.06, 0.1)
+		end
+		local h = self.hitAt[self.k]
+		if h and self.k > 1 then
+			kick(h, 0.1 + 0.03 * (self.k - 2), 0.12)
+		end
+		for k = 1, 3 do
+			kick(self.crackAt[k], 0.06 + 0.02 * k, 0.1)
+		end
+		if self.hatched then
+			kick(self.hatched, 0.4 * (1 + 0.5 * self.I), 0.22)
+			turn = true
+		end
+		amp *= self.shake
 	end
 	local shake = CFrame.identity
 	if amp > 1e-3 then
-		shake = CFrame.new(amp * 0.35 * math.sin(now * 53), amp * 0.35 * math.sin(now * 47 + 1.1), 0)
-			* CFrame.Angles(amp * 0.025 * math.sin(now * 41 + 0.3), amp * 0.025 * math.sin(now * 37 + 2), amp * 0.04 * math.sin(now * 31))
+		shake = CFrame.new(amp * 0.7 * math.sin(now * 53), amp * 0.7 * math.sin(now * 47 + 1.1), 0)
+		if turn then
+			shake *= CFrame.Angles(amp * 0.02 * math.sin(now * 41 + 0.3), amp * 0.02 * math.sin(now * 37 + 2), 0)
+		end
 	end
-	return goal, fov, shake
+	return goal, fov, shake, speed
 end
 
 function EggShow:Destroy()
@@ -1335,22 +1761,12 @@ function EggShow:Destroy()
 			end)
 		end
 	end
+	self:_dropEgg()
 	if self.mon then
 		kill(self.mon.model)
 	end
-	if self.egg then
-		kill(self.egg.model)
-	end
 	if self.rev then
 		kill(self.rev.model)
-	end
-	for _, list in pairs(self.cracks) do
-		for _, b in ipairs(list) do
-			kill(b.part)
-		end
-	end
-	for _, sp in ipairs(self.spokes) do
-		kill(sp.part)
 	end
 	for _, f in ipairs(self.puffs) do
 		kill(f.part)
@@ -1358,21 +1774,16 @@ function EggShow:Destroy()
 	for _, b in ipairs(self.debris) do
 		kill(b.part)
 	end
-	for _, R in ipairs(self.rings) do
-		for _, p in ipairs(R.parts) do
-			kill(p)
-		end
-	end
 	if self.ped then
-		for _, p in ipairs(self.ped.parts) do
-			kill(p)
-		end
-		for _, p in ipairs(self.ped.ring) do
-			kill(p)
+		for _, e in ipairs(self.ped.list) do
+			kill(e.part)
 		end
 	end
-	self.mon, self.egg, self.rev, self.ped = nil, nil, nil, nil
-	self.puffs, self.debris, self.rings, self.spokes, self.cracks, self.crackBlocks = {}, {}, {}, {}, {}, {}
+	for _, h in ipairs(self.held) do
+		pcall(h.Stop, h)
+	end
+	self.mon, self.rev, self.ped = nil, nil, nil
+	self.puffs, self.debris, self.held = {}, {}, {}
 end
 
 return EggShow

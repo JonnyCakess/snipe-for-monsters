@@ -14,7 +14,7 @@ def orbit(k,M,bands,a0=0,a1=360,seg=24,seed=1,jag=8,nib=.12,studs=True):
     """flat planetary ring in the local xy plane: bands = [(r0,r1,thickness,colour)] with gaps; an open ring ends in broken steps; nib = crumbled outer edge"""
     q=random.Random(seed); i=len(k.parts); full=a1-a0>=360
     for r0,r1,t,c in bands:
-        n=seg if full else max(3,int(seg*(a1-a0)/360)); m=[1+(-nib*q.uniform(.3,1) if q.random()<.35 else 0) for _ in range(n+1)]; b0,b1=(a0,a1) if full else (a0+q.uniform(0,jag),a1-q.uniform(0,jag)); w=(b1-b0)/n
+        n=seg if full else max(3,int(seg*(a1-a0)/360)); m=[max(1+(-nib*q.uniform(.3,1) if q.random()<.35 else 0),(r0+.35*(r1-r0))/r1) for _ in range(n+1)]; b0,b1=(a0,a1) if full else (a0+q.uniform(0,jag),a1-q.uniform(0,jag)); w=(b1-b0)/n
         hb.lathe(k,[(r0,-t/2),(r1,-t/2),(r1,t/2),(r0,t/2)],c,seg=n,a0=None if full else b0,a1=None if full else b1,loop=True,smooth=False,studs=studs,mod=lambda a,j:m[int(round((a-(0 if full else b0))/w))%len(m)] if j in(1,2) else 1)
     k.group(i,M)
 def twinkle(k,at,r,col,n=(0,-1,0),th=.35,rot=0,q=.22,pts=4):

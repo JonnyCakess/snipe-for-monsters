@@ -82,6 +82,13 @@ if string.sub(SCENE.snap, -4) == "Eggs" then
 	SCENE.snap = string.sub(SCENE.snap, 1, -5)
 	snap.eggs, snap.eggSlots = { Scaled = 3, Rainbow = 2 }, { "Scaled", "Rainbow", false }
 end
+if SCENE.snap == "AnimalsLong" then -- longest names, every line used
+	SCENE.snap = "Animals"
+	snap.pen = {}
+	for i, sc in ipairs(Config.Species) do
+		if #sc.name >= 15 and #snap.pen < 10 then table.insert(snap.pen, pet(i, 5, 5)) end
+	end
+end
 SNAP = snap
 
 local ctx: any = { root = root, full = fullGui, s = s, W = W, H = H, portrait = portrait, topInset = 58 / s, topFreeL = 170 / s, topFreeR = 70 / s }
@@ -106,6 +113,12 @@ function api.Close() end
 function api.Open() end
 
 local mode = SCENE.snap
+local ARG = tonumber(string.match(mode, "@(%d+)$"))
+mode = string.gsub(mode, "@%d+$", "")
+if mode == "IndexDone" then -- zone ARG complete
+	mode = "Index"
+	for i = 1, Config.SpeciesPerBiome do local _, k = pcall(Config.IdxKey, sp(ARG, i)) caught[k] = true end
+end
 local SCROLL_ID = 0
 if mode == "hud" or mode == "hud_train" or mode == "hud_new" or mode == "fx" then
 	local Hud = require(UI:FindFirstChild("Hud"))
@@ -154,10 +167,10 @@ else
 	local Panels = {
 		Guns = { title = "Gun Shop", header = "green", size = "guns", mod = "PanelShop", fn = "Guns" },
 		Guns2 = { title = "Gun Shop", header = "green", size = "guns", mod = "PanelShop", fn = "Guns" },
-		Animals = { title = "My Monsters", header = "gold", size = "side", mod = "PanelAnimals", fn = "Animals", side = true },
+		Animals = { title = "My Monsters", header = "cyan", size = "side", mod = "PanelAnimals", fn = "Animals", side = true },
 		Sell = { title = "Sell", header = "red", size = "mid", mod = "PanelAnimals", fn = "Sell" },
-		Pet = { title = "Your Monster", header = "gold", size = "pet", mod = "PanelAnimals", fn = "Pet", arg = 1 },
-		Index = { title = "Animal Index", header = "blue", size = "big", mod = "PanelIndex", fn = "Index" },
+		Pet = { title = "Your Monster", header = "cyan", size = "pet", mod = "PanelAnimals", fn = "Pet", arg = 1 },
+		Index = { title = "Monster Index", header = "blue", size = "big", mod = "PanelIndex", fn = "Index" },
 		Quests = { title = "Daily Quests", header = "orange", size = "mid", mod = "PanelQuests", fn = "Quests" },
 		Lucky = { title = "Lucky Snipe", header = "purple", size = "lucky", mod = "PanelQuests", fn = "Lucky" },
 		Help = { title = "How to Play", header = "blue", size = "help", mod = "PanelQuests", fn = "Help" },
@@ -197,11 +210,12 @@ else
 			if h + top + 12 > H then sideY = math.floor((H - h) / 2) end
 		end
 		local HEADER_H = Kit.HEADER_H
-		local c: any = { name = mode, arg = def.arg, w = w, h = h, cw = w - 24, ch = h - (HEADER_H + 18), live = {}, firstBuild = true, alive = true }
+		local c: any = { name = mode, arg = ARG or def.arg, w = w, h = h, cw = w - 24, ch = h - (HEADER_H + 18), live = {}, firstBuild = true, alive = true }
 		c.win = Kit.Window(panelLayer, { title = def.title, header = def.header, w = w, h = h, side = def.side, sideY = sideY, onClose = function() end,
 			icon = def.icon })
 		local mod = require(UI:FindFirstChild(def.mod))
 		local res = mod[def.fn](c.win.Content, snap, c, api)
+		if mode == "Index" then res = c.win.Content:FindFirstChild("Scroll") end
 		if typeof(res) == "Instance" then SCROLL_ID = rawget(res, "_id") or 0 end
 	end
 end
@@ -210,5 +224,15 @@ do -- v15: build the 3D egg pictures (UI/Shop3D)
 	screen.Enabled = true
 	local S3 = require(UI:FindFirstChild("Shop3D"))
 	for _ = 1, 20 do S3._Step(1 / 60) end
+end
+do -- v19: fill in the monster pictures (they normally come a few per frame)
+	local TH = require(UI:FindFirstChild("Thumbs"))
+	if TH._Step then for _ = 1, 400 do TH._Step() end end
+	local n, st, sh = 0, 0, 0
+	for _, d in ipairs(screen:GetDescendants()) do
+		if d:IsA("GuiObject") or d:IsA("UIComponent") then n += 1 end
+		if d.ClassName == "UIStroke" then st += 1 elseif d.ClassName == "UIShadow" then sh += 1 end
+	end
+	print("#SIG gui instances " .. n .. " strokes " .. st .. " shadows " .. sh)
 end
 gui_dump(screen, '{"scroll":' .. SCROLL_ID .. ',"vw":' .. SCENE.vw .. ',"vh":' .. SCENE.vh .. "}")

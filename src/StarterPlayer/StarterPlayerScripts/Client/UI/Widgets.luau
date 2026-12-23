@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Theme = require(script.Parent:WaitForChild("Theme"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 
 local New = Theme.New
@@ -24,6 +25,18 @@ export type Button = {
 -- opts: Parent, Size, Position, AnchorPoint, Color ("green"...), Text, Max, OnClick, Round (bool),
 --       Radius, ZIndex, Name, LayoutOrder, Visible, Sound (default "click"), TextColor
 function Widgets.Button(opts: { [string]: any }): Button
+	if Gloss.On then
+		local o = table.clone(opts)
+		local H = o.H or (if o.Size and o.Size.Y.Scale == 0 and o.Size.Y.Offset > 0 then o.Size.Y.Offset else 50)
+		o.Name, o.Color, o.Text = o.Name or "Button", o.Color or "green", o.Text or ""
+		o.Size = o.Size or UDim2.fromOffset(160, 50)
+		o.H, o.InFace, o.Overhang = H, true, true
+		o.Lip = math.clamp(math.floor(H * 0.1 + 0.5), 3, 6)
+		o.Radius = if o.Round then UDim.new(0.5, 0) else math.floor(math.min(28, math.max(o.Radius or 0, H * 0.34)))
+		o.Max = o.Max or 28
+		if H < 40 then o.Shadow = false end
+		return Gloss.BubbleButton(o) :: any
+	end
 	local pair = Theme.Pair(opts.Color or "green")
 	local radius = if opts.Round then UDim.new(1, 0) else UDim.new(0, opts.Radius or 14)
 	local z = opts.ZIndex or 1
@@ -176,8 +189,12 @@ function Widgets.Pill(opts: { [string]: any }): (Frame, TextLabel, UIGradient)
 		ZIndex = z,
 	})
 	Theme.Corner(f, UDim.new(1, 0))
-	Theme.Stroke(f, opts.StrokeThickness or 3, Theme.Ink, true)
+	Theme.Stroke(f, opts.StrokeThickness or (if Gloss.On then 2.5 else 3), if Gloss.On then Gloss.Ink(opts.Color or "blue") else Theme.Ink, true)
 	local g = Theme.Gradient(f, pair[1], pair[2], 90)
+	if Gloss.On then
+		g.Color = Gloss.BodySeq(opts.Color or "blue")
+		Gloss.Rim(f)
+	end
 	local l = Theme.Text({
 		Name = "Label",
 		Text = opts.Text or "",
@@ -194,7 +211,7 @@ function Widgets.Pill(opts: { [string]: any }): (Frame, TextLabel, UIGradient)
 end
 
 function Widgets.SetPillColors(g: UIGradient, top: Color3, bottom: Color3)
-	g.Color = ColorSequence.new(top, bottom)
+	g.Color = if Gloss.On then Gloss.BodySeq(top:Lerp(bottom, 0.4)) else ColorSequence.new(top, bottom)
 end
 
 -- small solid tag (rarity, size, mutation). rainbow = UIGradient rainbow fill
@@ -214,15 +231,16 @@ function Widgets.Tag(opts: { [string]: any }): Frame
 		LayoutOrder = opts.LayoutOrder or 0,
 		ZIndex = z,
 	})
-	Theme.Corner(f, 8)
-	Theme.Stroke(f, 2, Theme.Ink, true)
+	Theme.Corner(f, if Gloss.On then math.floor(h * 0.38) else 8)
+	Theme.Stroke(f, 2, if Gloss.On and not opts.Rainbow then Gloss.Ink(color) else Theme.Ink, true)
 	if opts.Rainbow then
 		local g = Instance.new("UIGradient")
 		g.Color = Theme.RainbowSeq()
 		g.Rotation = 0
 		g.Parent = f
 	else
-		Theme.Gradient(f, Theme.Lighter(color, 0.25), color, 90)
+		local tg = Theme.Gradient(f, Theme.Lighter(color, 0.25), color, 90)
+		if Gloss.On then tg.Color = Gloss.BodySeq(color) end
 		f.BackgroundColor3 = Color3.new(1, 1, 1)
 	end
 	Theme.Text({
@@ -261,8 +279,12 @@ function Widgets.Badge(parent: Instance, z: number?): (Frame, TextLabel)
 		Parent = parent,
 	})
 	Theme.Corner(f, UDim.new(1, 0))
-	Theme.Stroke(f, 2.5, Theme.Ink, true)
-	Theme.Gradient(f, Theme.Colors.red[1], Theme.Colors.red[2], 90)
+	Theme.Stroke(f, 2.5, if Gloss.On then Gloss.Ink("red") else Theme.Ink, true)
+	local bg = Theme.Gradient(f, Theme.Colors.red[1], Theme.Colors.red[2], 90)
+	if Gloss.On then
+		bg.Color = Gloss.BodySeq("red")
+		Gloss.Rim(f)
+	end
 	local l = Theme.Text({ Text = "0", Size = UDim2.new(1, -4, 1, -6), Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5), Max = 18, Stroke = 2, ZIndex = (z or 5) + 1, Parent = f })
 	return f, l
@@ -719,6 +741,18 @@ function Widgets.Icon(name: string, parent: Instance, size: UDim2?, position: UD
 	local ok, err = pcall(fn, a, Z)
 	if not ok then warn("[UI] icon '" .. tostring(name) .. "' failed:", err) end
 	return a
+end
+
+-- the square HUD buttons (Shop, Index, Pets, Admin): solid candy body, big icon breaking the top edge, caption in the body's dark
+-- hue. opts: Name, Parent, Caption, Icon (Widgets.Icon name), Px (size), Color, Position, OnClick. Returns the Gloss button
+function Widgets.SquareButton(opts: { [string]: any }): any
+	local size = opts.Px or 60
+	local b = Gloss.BubbleButton({ Name = opts.Name, Parent = opts.Parent, Size = UDim2.fromOffset(size, size), Position = opts.Position, Color = opts.Color,
+		Radius = math.floor(size * 0.27), ZIndex = 2, Glint = false, OnClick = opts.OnClick })
+	Widgets.Icon(opts.Icon, b.Content, UDim2.fromScale(0.78, 0.74), UDim2.fromScale(0.5, 0.235), Vector2.new(0.5, 0.5), 5)
+	Theme.Text({ Name = "Caption", Text = opts.Caption, Size = UDim2.new(1, 4, 0.4, 0), Position = UDim2.new(0.5, 0, 1, -1),
+		AnchorPoint = Vector2.new(0.5, 1), Max = math.floor(size * 0.29), Stroke = 3, StrokeColor = b.Pal.ink, ZIndex = 9, Parent = b.Content })
+	return b
 end
 
 ----------------------------------------------------------------------------

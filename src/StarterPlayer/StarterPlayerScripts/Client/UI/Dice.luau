@@ -6,13 +6,16 @@
 -- monster, bounce and knock into each other on a real simulation (UI/DiceSim) and come to rest one after the other on
 -- the server's numbers; the last one throws the brick plate with the luck off its rack. This file only keeps the clock,
 -- the skip taps and the clean-up.
--- The 3D egg / monster are staged by the CONTROLS side through ctx.Stage(stage, result): "egg" (a monster plops
--- the egg out, Client/EggShow), "settle" after EggShow.PoopLeft() seconds, "crack1".."crack3" EggShow.HatchTiming
--- (rarity) apart (crack sounds played here), then "hatch"; when no ctx.Stage exists a 2D egg is drawn as a
--- fallback. ctx comes from Dice.SetContext (Panels.Init) or arg 3.
--- Tap/click anywhere: during the dice -> the dice lie, the plate is down; again -> on to the egg; during the egg plop ->
--- jump to the settled egg; during the cracks -> hatch now.
--- Black letterbox bars ("CLICK TO SKIP" in the bottom bar), egg text "[1 in 68]" + yellow "X36 LUCK!" + size word.
+-- v19 egg: the 3D scene is staged by Client/Cinematic + EggShow through ctx.Stage(stage, result): "egg" (a monster plops
+-- the egg out), "settle", "grow2" .. "grow<size>" (one hit per size the server gave), "paint" (mutation), "crack1" ..
+-- "crack3", "hatch". All times come from EggShow.GrowPlan, on the show's own clock. When no ctx.Stage exists a 2D egg is
+-- drawn as a fallback and grows on the same plan. ctx comes from Dice.SetContext (Panels.Init) or arg 3.
+-- On the screen: "[1 in 20]" starts at the odds of the plain monster (Config.Odds with z = 1, m = 1) and counts up to the
+-- next size on every hit, 0.5 s, never past it; the last number is result.odds. The size word slams in beside the egg with "!" and
+-- then flies to its steady place at the lower right (one word at a time), and the whole picture gets the size colour for 0.2 s. Nothing is shown before it is reached.
+-- Tap / click: during the dice -> the dice lie, the plate is down; again -> on to the egg. During the plop or the growth ->
+-- the true size at once in one full hit; again (or after the last hit) -> hatch. Holding runs the egg 2.5 times as fast.
+-- Black letterbox bars while the dice roll and the egg is laid; they leave when the egg has settled, the skip text stays.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -185,9 +188,9 @@ end
 ----------------------------------------------------------------------------
 -- main
 ----------------------------------------------------------------------------
--- egg timing shared with the 3D scene (Client/EggShow): seconds left of the plop, crack gap, last crack -> burst
+-- the growth plan and its curve are shared with the 3D scene (Client/EggShow)
 local eggShowMod: any = nil
-local function eggTiming(rarity: number): (number, number, number)
+local function eggShow(): any
 	if eggShowMod == nil then
 		local ok, mod = pcall(function()
 			local client = script.Parent and script.Parent.Parent
@@ -196,17 +199,22 @@ local function eggTiming(rarity: number): (number, number, number)
 		end)
 		eggShowMod = if ok and type(mod) == "table" then mod else false
 	end
-	local poop, gap, final = 0, 0.5, 0.3
-	if eggShowMod then
-		local ok, p = pcall(eggShowMod.PoopLeft)
-		if ok then poop = tonumber(p) or 0 end
-		local ok2, g, f = pcall(eggShowMod.HatchTiming, rarity)
-		if ok2 then
-			gap = tonumber(g) or gap
-			final = tonumber(f) or final
-		end
+	return eggShowMod or nil
+end
+
+-- one line per thing that happens on the egg: { at (seconds after it settled), stage name, size? }
+local function schedule(plan: any): { any }
+	local list = {}
+	for _, h in ipairs(plan.hits) do
+		table.insert(list, { at = h.at, n = "grow" .. h.k, k = h.k })
 	end
-	return math.clamp(poop, 0, 4), math.clamp(gap, 0.2, 1), math.clamp(final, 0.1, 1)
+	if plan.paint then
+		table.insert(list, { at = plan.paint, n = "paint" })
+	end
+	for i, t in ipairs(plan.cracks) do
+		table.insert(list, { at = t, n = "crack" .. i, crack = i })
+	end
+	return list
 end
 
 local function stage(ctx: any, name: string, result: any): boolean
@@ -248,6 +256,19 @@ local function throwSide(): number
 	end)
 	return if ok and side then side else (if math.random() < 0.5 then -1 else 1)
 end
+local function reducedMotion(): boolean
+	local ok, on = pcall(function()
+		return (game:GetService("GuiService") :: any).ReducedMotionEnabled
+	end)
+	return ok and on == true
+end
+local function skipText(): string
+	local ok, touch = pcall(function()
+		local uis = game:GetService("UserInputService")
+		return uis.TouchEnabled and not uis.MouseEnabled
+	end)
+	return if ok and touch then "TAP TO SKIP" else "CLICK TO SKIP"
+end
 local function fxTier(): string
 	local ok, t = pcall(function()
 		return (require(script.Parent.Parent:WaitForChild("FxTier", 1)) :: any).Get()
@@ -281,10 +302,29 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 
 	local skip = false
 	local clickAt = 0
+	local downAt: number? = nil -- finger / button down since
+	local wasHeld = false
 	layer.Activated:Connect(function()
+		if wasHeld then -- the end of a hold is not a tap
+			wasHeld = false
+			return
+		end
 		if os.clock() - clickAt < 0.15 then return end
 		clickAt = os.clock()
 		skip = true
+	end)
+	local function isPress(i: any): boolean
+		return i ~= nil and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1)
+	end
+	layer.InputBegan:Connect(function(i)
+		if isPress(i) then
+			downAt, wasHeld = os.clock(), false
+		end
+	end)
+	layer.InputEnded:Connect(function(i)
+		if isPress(i) then
+			downAt = nil
+		end
 	end)
 	local function wait(t: number)
 		local t0 = os.clock()
@@ -295,9 +335,7 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 
 	local topInset = (ctx and tonumber(ctx.topInset)) or 0
 	local barTopH = math.floor(math.max(topInset, math.clamp(H * 0.08, 34, 70)))
-	local barBotH = math.floor(math.clamp(H * 0.12, 48, 90))
-	local _, skipLabel = Dice.Letterbox(layer, W, H, "CLICK TO SKIP", 20, topInset)
-	local _ = skipLabel
+	local barBottom, barHint = Dice.Letterbox(layer, W, H, skipText(), 20, topInset)
 
 	------------------------------------------------------------------ dice: the tray
 	local tray: any = nil
@@ -381,7 +419,7 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 		local egg, setCrack, eggScale = nil, nil, nil
 		if not staged then
 			-- fallback 2D egg (no 3D stage available)
-			local eggSize = math.floor(math.clamp(H * 0.3, 120, 200))
+			local eggSize = math.floor(math.clamp(H * 0.24, 110, 180))
 			local holder = New("Frame", { Name = "EggStage", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(eggSize * 1.6, eggSize * 1.6), ZIndex = 3, Parent = layer })
 			local glow = New("Frame", { Name = "Glow", BackgroundColor3 = color, BackgroundTransparency = 0.6, BorderSizePixel = 0,
@@ -391,101 +429,241 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 			setCrack(0)
 			eggScale = Theme.ScaleOf(egg)
 			eggScale.Scale = 0.2
-			Theme.Tween(eggScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end
 
-		local z = tonumber(p.z) or 1
-		local sizeDef = Config.Sizes and Config.Sizes[z]
-		local sizeWord = string.upper(sizeDef and sizeDef.name or "NORMAL")
-		local okOdds, odds = pcall(function()
-			return tonumber(result.odds) or Config.Odds(p)
-		end)
-		local oddsN = if okOdds and odds then odds else 1
-		-- "[1 in 68]" (lavender-white with dark stroke) at the top
-		local oddsMax = math.floor(math.clamp(H * 0.1, 40, 72))
-		local oddsL = Theme.Text({ Name = "Odds", Text = "[1 in " .. numText(oddsN) .. "]", Size = UDim2.fromOffset(math.min(W - 20, 760), oddsMax + 12),
-			AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, barTopH + 10), Max = oddsMax, Stroke = 5,
-			StrokeColor = hex("1a1030"), Color = Color3.new(1, 1, 1), ZIndex = 10, Parent = layer })
+		local z = math.clamp(math.floor(tonumber(p.z) or 1), 1, #Config.Sizes)
+		local m = tonumber(p.m) or 1
+		local function oddsOf(k: number, mut: number): number
+			local ok, n = pcall(Config.Odds, { s = p.s, z = k, m = mut })
+			return if ok and tonumber(n) then n else 1
+		end
+		local finalOdds = tonumber(result.odds) or oddsOf(z, m)
+		-- every number on the way is real, and none is above the one the server gave
+		local honest = oddsOf(z, m) == finalOdds
+		local function stepOdds(k: number): number
+			return if k >= z and m <= 1 then finalOdds else math.min(oddsOf(k, 1), finalOdds)
+		end
+
+		-- "[1 in 68]" at the top
+		-- the texts keep clear of the resting egg on every screen shape: the odds above the biggest egg (the middle of Roblox's top bar is
+		-- empty), the luck on the left below that bar, the size words in the free strip to the right of it (EGG_HALF = half the width of a resting Titanic egg)
+		local EGG_HALF = 0.405 * H
+		local edge = if W / H > 1.9 then W * 0.055 else 22 -- phones: clear of the rounded corner and the camera hole
+		local colW = math.max(90, W * 0.5 - EGG_HALF - edge - 4)
+		local oddsMax = math.floor(math.clamp(H * 0.09, 36, 58))
+		local topY = 4
+		local luckY = math.floor(math.max(barTopH, H * 0.1)) + 12
+		local oddsL = Theme.Text({ Name = "Odds", Text = "[1 in " .. numText(stepOdds(1)) .. "]", Size = UDim2.fromOffset(W * 0.5, oddsMax + 6),
+			AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, barTopH + 6), Max = oddsMax, Stroke = 5,
+			StrokeColor = hex("1a1030"), Color = Color3.new(1, 1, 1), ZIndex = 30, Parent = layer })
 		Theme.Gradient(oddsL, hex("ffffff"), hex("c9b8ff"), 90)
-		Theme.Pop(oddsL, 0.35, 0.3)
-		-- size word at the bottom (above the bar), optional yellow "X36 LUCK!" above it
-		local sizeMax = math.floor(math.clamp(H * 0.085, 34, 62))
-		local sizeY = H - barBotH - 8
-		if z > 1 then
-			local c3, seq, rainbow = Kit.SizeStyle(z)
-			local word = Theme.Text({ Name = "SizeWord", Text = sizeWord, Size = UDim2.fromOffset(math.min(W - 20, 600), sizeMax + 10), AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.new(0.5, 0, 0, sizeY), Max = sizeMax, Stroke = 4.5, StrokeColor = hex("10142a"), Color = c3, ZIndex = 10, Parent = layer })
+		Theme.Pop(oddsL, 0.3, 0.3)
+		-- "X36 LUCK!" small beside it. Luck only raised the chance: it is not said to have given the size
+		local luckN = tonumber(result.luck) or 1
+		local luckL: any = nil
+		if luckN >= 2 then
+			luckL = Theme.Text({ Name = "LuckWord", Text = "X" .. numText(luckN) .. " LUCK!", Size = UDim2.fromOffset(math.min(colW, 260), 28),
+				AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(edge + math.min(colW, 260) * 0.5, luckY), Max = 24, Stroke = 3.5, StrokeColor = hex("2a1a00"),
+				Color = hex("ffe14d"), ZIndex = 30, Parent = layer })
+		end
+		-- size colour over the whole picture (under the texts)
+		local tier, calm = fxTier(), reducedMotion()
+		local tintTop = if calm or tier == "OFF" then 0 elseif tier == "LITE" then 0.3 else 0.45
+		local tint = New("Frame", { Name = "SizeTint", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 800, 1, 800), ZIndex = 9, Parent = layer })
+		local sizeMax = math.floor(math.clamp(H * 0.1, 38, 72))
+		-- hung on its right end, so that a pulse grows toward the egg and never leaves the screen
+		local function sizeText(k: number): any
+			local c3, seq, rainbow = Kit.SizeStyle(k)
+			local l = Theme.Text({ Name = "SizeWord", Text = "", Size = UDim2.fromOffset(colW, sizeMax + 12), AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.fromOffset(W - edge, H * 0.5), Max = sizeMax, Stroke = 5, StrokeColor = hex("10142a"), Color = c3, XAlign = "Right", ZIndex = 31, Rotation = -8, Parent = layer })
 			if rainbow then
-				word.RichText = true
-				word.Text = Kit.RainbowRich(sizeWord)
-				word.TextColor3 = Color3.new(1, 1, 1)
+				l.RichText = true
+				l.TextColor3 = Color3.new(1, 1, 1)
 			elseif seq then
-				word.TextColor3 = Color3.new(1, 1, 1)
+				l.TextColor3 = Color3.new(1, 1, 1)
 				local g = Instance.new("UIGradient")
 				g.Color = seq
 				g.Rotation = 90
-				g.Parent = word
+				g.Parent = l
 			end
-			Theme.Pop(word, 0.35, 0.3)
-			sizeY -= sizeMax + 8
-		end
-		local luckN = tonumber(result.luck) or 1
-		if luckN >= 2 then
-			local lk = Theme.Text({ Name = "LuckWord", Text = "X" .. numText(luckN) .. " LUCK!", Size = UDim2.fromOffset(math.min(W - 20, 400), 30),
-				AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, sizeY), Max = 26, Stroke = 3.5, StrokeColor = hex("2a1a00"),
-				Color = hex("ffe14d"), ZIndex = 10, Parent = layer })
-			Theme.Pop(lk, 0.35, 0.3)
+			return l
 		end
 
-		if egg and setCrack and eggScale then
-			-- 2D fallback: wobble + crack
-			for i = 1, 3 do
-				if skip then break end
-				for _ = 1, 2 do
-					if skip then break end
-					Theme.Tween(egg, 0.08, { Rotation = 6 + i * 4 }, Enum.EasingStyle.Sine)
-					wait(0.08)
-					Theme.Tween(egg, 0.08, { Rotation = -(6 + i * 4) }, Enum.EasingStyle.Sine)
-					wait(0.08)
-				end
-				setCrack(i)
-				Theme.Sound("egg_crack", 0.9 + i * 0.12)
-				wait(0.22)
-			end
-			egg.Rotation = 0
-			Theme.Tween(eggScale, 0.14, { Scale = 1.35 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			task.wait(0.14)
-		else
-			-- 3D egg (Cinematic + EggShow): the monster plops the egg out (tap = jump to the settled egg), then
-			-- three cracks while it wobbles harder (tap = hatch now), a final rumble, then the burst
-			local poop, gap, final = eggTiming(tonumber(sp.rarity) or 1)
-			if poop > 0 then
-				wait(poop)
-				skip = false
-			end
-			stage(ctx, "settle", result)
-			for i = 1, 3 do
-				wait(gap)
-				if skip then break end
-				stage(ctx, "crack" .. i, result)
-				Theme.Sound("egg_crack", 0.9 + i * 0.12)
-			end
-			if not skip then wait(final) end
+		local mod = eggShow()
+		local live = if staged and mod then mod.Current else nil
+		local plan = if live then live.plan elseif mod then mod.GrowPlan(z, false, m) else { hits = {}, cracks = { 0.8, 0.95, 1.1 }, burst = 1.25, last = 0 }
+		-- seconds after the egg settled, on the show's clock
+		local clock0, clockAt, rate = -(if live then 0 else 0.45), os.clock(), 1
+		local function now(): number
+			if live and not live.dead then return live:T(live:Now()) end
+			return clock0 + (os.clock() - clockAt) * rate
 		end
-		skip = true -- stop popups
-		stage(ctx, "hatch", result)
-		Theme.Sound("egg_hatch")
-		-- the 3D scene has its own world flash + brick burst: keep the screen flash light so it stays visible
-		local flash = New("Frame", { Name = "HatchFlash", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = if staged then 0.45 else 0.1, BorderSizePixel = 0,
-			Size = UDim2.fromScale(1, 1), ZIndex = 50, Parent = parent })
-		Theme.Tween(flash, 0.55, { BackgroundTransparency = 1 })
-		task.delay(0.6, function()
-			flash:Destroy()
-		end)
+		local function setRate(r: number)
+			if r ~= rate then
+				clock0, clockAt, rate = clock0 + (os.clock() - clockAt) * rate, os.clock(), r
+				stage(ctx, if r > 1 then "fast" else "slow", result)
+			end
+		end
+
+		local list, nxt = schedule(plan), 1
+		local reached = 1 -- size on the screen
+		local settled = false
+		local word: any, hitT, bang = nil, -10, false
+		local function setWord(k: number, slam: boolean)
+			local name = string.upper(Config.Sizes[k].name) .. (if slam then "!" else "")
+			local _, _, rainbow = Kit.SizeStyle(k)
+			word.Text = if rainbow then Kit.RainbowRich(name) else name
+		end
+		local from, to, countT, dinged = stepOdds(1), stepOdds(1), -10, true
+		local shown = to
+		local cracked = 0
+		local function countTo(n: number, t: number)
+			from, to, countT, dinged = shown, n, t, false
+		end
+		local function grow(k: number, t: number)
+			reached, hitT = k, t
+			if word then word:Destroy() end
+			word = sizeText(k)
+			bang = not calm
+			setWord(k, bang)
+			-- the tint: one flat colour, only for the last hit when hits come fast (never more than 3 flashes a second)
+			local c3 = Kit.SizeStyle(k)
+			tint.BackgroundColor3 = c3
+			tint:SetAttribute("On", tintTop > 0 and (k >= z or not (plan.quick or rate > 1)))
+			countTo(stepOdds(k), t)
+			local note = (mod and mod.Note and mod.Note[k]) or 1
+			Theme.Sound("luck_tick", note, 2.2)
+			Theme.Sound("luck_tick", note * 1.5, 1.4)
+		end
+		local function run(e: any, t: number)
+			stage(ctx, e.n, result)
+			if e.k then
+				grow(e.k, t)
+			elseif e.crack then
+				cracked = e.crack
+				if setCrack then setCrack(e.crack) end
+				Theme.Sound("egg_crack", 0.9 + e.crack * 0.12)
+			elseif e.n == "paint" then
+				countTo(finalOdds, t)
+			end
+		end
+		local function settle()
+			settled = true
+			stage(ctx, "settle", result)
+			-- the bars would cover the growth
+			local top = layer:FindFirstChild("BarTop")
+			if top then Theme.Tween(top, 0.22, { Position = UDim2.new(0.5, 0, 0, -8) }) end
+			Theme.Tween(barBottom, 0.22, { Position = UDim2.new(0.5, 0, 1, 8) })
+			Theme.Tween(oddsL, 0.22, { Position = UDim2.new(0.5, 0, 0, topY) })
+			barHint.Visible = false
+			Theme.Text({ Name = "SkipHint", Text = barHint.Text, Size = UDim2.fromOffset(260, 18), AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -8), Max = 16, Stroke = 2, ZIndex = 31, Parent = layer })
+		end
+
+		local jumped = false
+		local hatchAt = math.huge
+		while layer.Parent do
+			if live and live.dead then break end -- died or left: Cinematic has cleaned up, end here too
+			-- hold = faster
+			local held = downAt ~= nil and os.clock() - (downAt :: number) > 0.3
+			if held then wasHeld = true end
+			setRate(if held then 2.5 else 1)
+			local t = now()
+			if skip then
+				skip = false
+				if jumped or (settled and t >= plan.last + (if z > 1 then 0.45 else 0)) then
+					break -- the true size is on the screen: hatch
+				end
+				jumped = true
+				if settled and t >= plan.last then
+					hatchAt = plan.last + 0.45 -- the last hit has only just come: let it be seen, then hatch
+					continue
+				end
+				if not settled then
+					if not live then clock0, clockAt = 0, os.clock() end
+				end
+				stage(ctx, "jump", result) -- 3D: settles, takes the true size in one hit
+				if not settled then settle() end
+				t = now()
+				if live then
+					plan = live.plan
+				elseif mod then
+					plan = mod.JumpPlan(z, t, (mod.ScaleAt(plan, t, 1)), m)
+				end
+				list, nxt = schedule(plan), 1
+				while reached >= 2 and list[nxt] and list[nxt].k and list[nxt].k <= reached do nxt += 1 end
+			end
+			if not settled and t >= 0 then settle() end
+			while list[nxt] and settled and t >= list[nxt].at - 1e-6 do
+				run(list[nxt], t)
+				nxt += 1
+			end
+			-- the word slams in slanted beside the egg with "!", then flies down to its steady place: one word at a time
+			local a = t - hitT
+			if word then
+				local fly = math.clamp((a - 0.36) / 0.2, 0, 1)
+				fly = fly * fly * (3 - 2 * fly)
+				if calm then fly = 1 end
+				Theme.ScaleOf(word).Scale = if calm then 1 elseif a < 0.08 then 0.5 + 1.1 * (a / 0.08) else 1 + 0.6 * math.exp(-(a - 0.08) / 0.12)
+				word.Position = UDim2.fromOffset(W - edge, H * (0.5 + 0.32 * fly))
+				word.Rotation = -8 * (1 - fly)
+				if fly >= 0.5 and bang then
+					bang = false
+					setWord(reached, false)
+				end
+			end
+			tint.BackgroundTransparency = if tint:GetAttribute("On") then 1 - tintTop * math.clamp(1 - a / 0.2, 0, 1) else 1
+			if luckL then
+				Theme.ScaleOf(luckL).Scale = if calm then 1 else 1 + 0.15 * math.clamp(1 - a / 0.12, 0, 1)
+			end
+			-- the count
+			if shown ~= to then
+				local u = math.clamp((t - countT) / 0.5, 0, 1)
+				local n = if u >= 1 or (to == finalOdds and not honest) then to else math.floor(from + (to - from) * (1 - (1 - u) ^ 3))
+				if n ~= shown then
+					shown = n
+					oddsL.Text = "[1 in " .. numText(n) .. "]"
+				end
+			elseif not dinged then
+				dinged = true
+				Theme.Sound("luck_tick", (mod and mod.Note and mod.Note[reached]) or 1, 1.2)
+			end
+			if egg and eggScale then
+				eggScale.Scale = math.max(0.05, (if mod then (mod.ScaleAt(plan, t, if calm then 0 else 0.6)) else 1) * (if t < 0 then 1 + t else 1))
+				egg.Rotation = if cracked > 0 then (5 + 3 * cracked) * math.sin(t * 40) else 0
+			end
+			if settled and t >= math.min(plan.burst, hatchAt) then break end
+			RunService.RenderStepped:Wait()
+		end
+		setRate(1)
+		if layer.Parent and not (live and live.dead) then
+			-- however it ended: the true size and the true odds
+			if reached < z then grow(z, now()) end
+			shown, to = finalOdds, finalOdds
+			oddsL.Text = "[1 in " .. numText(finalOdds) .. "]"
+			stage(ctx, "hatch", result)
+			Theme.Sound("egg_hatch")
+			if egg then
+				-- no 3D scene: eight ink-edged bars jump out of the 2D egg
+				local bars = {}
+				for i = 1, 8 do
+					local f = New("Frame", { Name = "BurstBar", BackgroundColor3 = if i % 2 == 0 then color else hex("fff8e2"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(H * 0.16, H * 0.035), Rotation = i * 45, ZIndex = 40, Parent = parent })
+					Theme.Stroke(f, 3, hex("110c1a"), true)
+					local an = math.rad(i * 45)
+					Theme.Tween(f, 0.3, { Position = UDim2.new(0.5, math.cos(an) * H * 0.42, 0.5, math.sin(an) * H * 0.42), Size = UDim2.fromOffset(H * 0.05, 2) })
+					table.insert(bars, f)
+				end
+				task.delay(0.32, function()
+					for _, f in ipairs(bars) do f:Destroy() end
+				end)
+			end
+		end
 	end
 	end)
 
-	skip = true -- stops the size popups loop
+	skip = true
 	layer:Destroy()
 	if not okBody then
 		error(errBody, 0)

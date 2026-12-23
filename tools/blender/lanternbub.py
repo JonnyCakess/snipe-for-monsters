@@ -1,6 +1,6 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z9 import *
-k=zsetup('S066_Lanternbub',pitch=.74)
+k=zsetup('S066_Lanternbub',pitch=.74); k.safe=1
 B,D,DD,L,INK,GL,BONE,LT='#ffe14d','#d98a14','#3b2350','#fff6b8','#170c24','#22e0ff','#f6f1da','#3fe8ff'
 # a crawling lantern: its own ribs grow out of its back and clutch a light stolen from the deep
 k.blob((4.3,5.6,3.0),B,e=.75,ev=.75,nu=18,nv=8,at=(0,1.3,3.1),rot=(-4,0,0)); body=Surf(k.parts[-1]); O=(0,1.3,3.1)
@@ -11,7 +11,7 @@ for y,q in ((-1.45,.8),(-.2,1.05),(1.1,1.05),(2.35,.8)):
     P=[(.35,1.4+y*.7,4.35,.42),(1.75*q+.3,1.45+y*.9,4.75,.4),(2.4*q+.1,1.5+y*1.1,6.5,.36),(2.1*q,1.5+y*1.0,8.3,.27),(.22,1.5+y*.5,9.75-.25*abs(y),.015)]; limb(k,P,7,DD,seg=5,studs=False,mirror=True)
 k.tube([(0,-.6,4.45),(0,.6,4.75),(0,2.4,4.75),(0,3.6,4.3)],[.2,.5,.5,.2],DD,seg=6,studs=False)
 FISH=[(-1.0,.1),(-.55,.42),(.1,.4),(.55,.12),(1.05,.5),(.9,0),(1.05,-.5),(.55,-.1),(.1,-.36),(-.45,-.3),(-.7,-.12)]          # something is still in there
-for a,e,t in ((-96,24,1),(84,16,-1)): patch(k,orb,C,pit(a,e),poly(0,0,[(x*t,y) for x,y in FISH][::t],-16*t,1.05,2),'#14506e',lift=.05,rings=2); patch(k,orb,C,pit(a-8*t,e+7),oval(0,0,.24,.24,5),'#e8ffff',lift=.12)
+for a,e,t in ((-96,24,1),(84,16,-1)): patch(k,orb,C,pit(a,e),poly(0,0,[(x*t,y) for x,y in FISH][::t],-16*t,1.05,1),'#14506e',lift=.1,rings=4); patch(k,orb,C,pit(a-8*t,e+7),oval(0,0,.24,.24,5),'#e8ffff',lift=.18)
 # head: one broad gate
 n=len(k.parts)
 hb.lathe(k,[(0,-1.9),(1.5,-1.85),(2.3,-1.35),(2.65,-.4),(2.55,.6),(2.0,1.35),(1.1,1.7),(0,1.75)],B,seg=24,sy=.78); hd=Surf(k.parts[-1])

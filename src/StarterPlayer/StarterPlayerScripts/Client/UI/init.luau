@@ -13,6 +13,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Store = require(script.Parent:WaitForChild("Store"))
 
 local Theme = require(script:WaitForChild("Theme"))
+local Gloss = require(script:WaitForChild("Gloss"))
 local Widgets = require(script:WaitForChild("Widgets"))
 local Thumbs = require(script:WaitForChild("Thumbs"))
 local Hud = require(script:WaitForChild("Hud"))
@@ -46,7 +47,7 @@ local shownDum: { [number]: boolean } = {}
 local mode = "base"
 local rolling = false
 local rollQueue: { any } = {}
-local toasts: { Frame } = {}
+local toasts: { any } = {}
 local toastOrder = 0
 local floats: { any } = {}
 local lastUnlocked: number? = nil
@@ -77,36 +78,19 @@ function UI.Toast(text: string, color: Color3?)
 		local ok = pcall(Popups.Toast, toastHolder, text, color, ctx.W)
 		if ok then return end
 	end
+	-- (red = something failed, green = everything else that has a colour, blue = plain news)
 	toastOrder += 1
-	local w = math.min((ctx.W or 1000) - 40, 480)
-	local f = New("Frame", {
-		Name = "Toast",
-		BackgroundColor3 = Color3.fromHex("10162a"),
-		BackgroundTransparency = 0.25,
-		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(w, 40),
-		LayoutOrder = toastOrder,
-		ZIndex = 1,
-	})
-	Theme.Corner(f, 14)
-	Theme.Stroke(f, 2.5, Theme.Ink, true)
-	Theme.Text({ Text = tostring(text), Size = UDim2.new(1, -20, 1, -8), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), Max = 24, Stroke = 2.5, Color = color or Theme.White, ZIndex = 2, Parent = f })
-	f.Parent = toastHolder
-	Theme.Pop(f, 0.3, 0.5)
-	table.insert(toasts, f)
-	while #toasts > 3 do
-		local old = table.remove(toasts, 1)
-		if old then old:Destroy() end
+	local str = tostring(text)
+	local kind = "blue"
+	if color then
+		local h, sat = color:ToHSV()
+		kind = if sat < 0.2 or (h > 0.45 and h < 0.75) then "blue" elseif h < 0.04 or h > 0.93 then "red" else "green"
 	end
-	task.delay(2.6, function()
-		if not f.Parent then return end
-		Theme.Tween(Theme.ScaleOf(f), 0.2, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		task.wait(0.2)
-		local i = table.find(toasts, f)
-		if i then table.remove(toasts, i) end
-		f:Destroy()
-	end)
+	local w = math.min((ctx.W or 1000) - 40, 480, Theme.TextWidth(str, 22) + 90)
+	local t = Gloss.Toast({ Parent = toastHolder, Text = str, Max = 22, Icon = if kind == "blue" then "i" else "!", Color = kind,
+		IconColor = if kind == "green" then "gold" else "white", Size = UDim2.fromOffset(w, 44), LayoutOrder = toastOrder })
+	table.insert(toasts, t)
+	while #toasts > 3 do table.remove(toasts, 1):Dismiss() end
 end
 
 -- success sound per Action name (failures play "err"); OpenEgg/QuestClaim rolls play their own reveal sounds
@@ -315,7 +299,7 @@ end
 -- per-frame
 ----------------------------------------------------------------------------
 local function step(dt: number)
-	Hud.Step(dt)
+	Hud.Step(dt, Panels.IsModal())
 	Popups.Step(rolling or Panels.IsModal())
 	if #floats > 0 then
 		local cam = Workspace.CurrentCamera
@@ -524,7 +508,7 @@ function UI.Float(worldPos: Vector3, text: string, color: Color3?)
 			VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 3 * s), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grp })
 		local ic = Widgets.Icon("crosshair", grp, UDim2.fromOffset(32 * s, 29 * s), nil, nil, 6)
 		ic.LayoutOrder = 1
-		local t = Theme.Text({ Text = str, Size = UDim2.fromOffset(0, 38 * s), Max = 200, Stroke = 3 * s, Color = Theme.HudRed, ZIndex = 6, LayoutOrder = 2, Parent = grp })
+		local t = Theme.Text({ Text = str, Size = UDim2.fromOffset(0, 38 * s), Max = 200, Stroke = 3 * s, Color = Theme.HudRed, StrokeColor = Gloss.Palettes.red.ink, ZIndex = 6, LayoutOrder = 2, Parent = grp })
 		t.TextScaled = false
 		t.TextSize = math.floor(34 * s)
 		t.AutomaticSize = Enum.AutomaticSize.X
@@ -532,7 +516,7 @@ function UI.Float(worldPos: Vector3, text: string, color: Color3?)
 		return
 	end
 	local lbl = Theme.Text({ Name = "Float", Text = str, Size = UDim2.fromOffset(240 * s, 46 * s), AnchorPoint = Vector2.new(0.5, 0.5),
-		Max = math.floor(40 * s), Stroke = 3, Color = color or Theme.GoldText, ZIndex = 5, Visible = false, Parent = full })
+		Max = math.floor(40 * s), Stroke = 3.5 * s, StrokeColor = Gloss.Palette(color or Theme.GoldText).ink, Color = color or Theme.GoldText, ZIndex = 5, Visible = false, Parent = full })
 	table.insert(floats, { lbl = lbl, pos = worldPos, t = 0, stroke = lbl:FindFirstChildOfClass("UIStroke") })
 end
 

@@ -6,11 +6,14 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 
-local TagArt = require(script.Parent:WaitForChild("UI"):WaitForChild("TagArt"))
+local UI = script.Parent:WaitForChild("UI")
+local TagArt = require(UI:WaitForChild("TagArt"))
+local Gloss = require(UI:WaitForChild("Gloss"))
+local Theme = require(UI:WaitForChild("Theme"))
 
 local TagDisplay = {}
 
-local PILL_H = 22           -- pixels (constant size on screen, like the Roblox name above it)
+local PILL_H = 24           -- pixels (constant size on screen, like the Roblox name above it)
 local GAP_BELOW = 12        -- pixels between the pill and the anchor point (keeps it clear of the name)
 local HEAD_OFFSET = 2.35    -- studs above the head centre (just above the default name)
 local MAX_DISTANCE = 90     -- studs
@@ -47,7 +50,9 @@ local function build(p: Player)
 	clear(p)
 	local parent = getHolder()
 	if not parent then return end
-	local w = TagArt.Width(id, PILL_H)
+	local def = TagArt.Def(id)
+	local text = TagArt.Label(def)
+	local w = math.ceil(Theme.TextWidth(text, 16) + PILL_H)
 	local g = Instance.new("BillboardGui")
 	g.Name = "Tag_" .. p.UserId
 	g.Adornee = head
@@ -59,8 +64,9 @@ local function build(p: Player)
 	g.LightInfluence = 0
 	g.ResetOnSpawn = false
 	g.ClipsDescendants = false
-	local pill = TagArt.Pill({ Tag = id, Height = PILL_H, Width = w, Position = UDim2.fromOffset(4, 3), ZIndex = 1 })
-	if pill then pill.Parent = g end
+	-- v19: Gloss pill in the tag's own colours, outline and text stroke in a dark version of them
+	local c = def.colors
+	Gloss.Pill({ Name = "TagPill_" .. id, Parent = g, Text = text, Max = 16, Color = c[1]:Lerp(c[2], 0.5), Size = UDim2.fromOffset(w, PILL_H), Position = UDim2.fromOffset(4, 3) })
 	g.Parent = parent
 	boards[p] = { gui = g, head = head, tag = id }
 end

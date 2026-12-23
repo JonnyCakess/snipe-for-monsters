@@ -29,8 +29,8 @@ k.tube(curve(Tp,6),[.6,.55,.5,.45,.4,.35,.3],TAR,seg=6,studs=False)
 for p,r,c in zip(Tp[1:],(.95,.8,.62),(V2,RUST,V)): k.box((2*r,1.5*r,2*r),c,bevel=.15,at=p,rot=(20,10,35),only=('+z','+x','-x','+y'))
 k.tube([(3.2,5.2,3.0),(4.0,5.0,3.4),(4.5,4.7,4.2),(4.1,4.6,5.1),(3.4,4.7,5.0)],[.35,.36,.34,.26,.02],W,seg=5,studs=False,smooth=False)
 # signs down its back: arrow, zigzag, ring segment: neon on dark boards, no letters
-def sign(O,at,rot,col,line_,s=1): i=len(k.parts); k.slab([(x*s,z*s) for x,z in O],.34,col,bevel=0,studs=False); neon(k,[(x*s,-.24,z*s) for x,z in line_],.12*s,(MG,CY,AM)[len(k.parts)%3]); neon(k,[(x*s,.24,z*s) for x,z in line_],.12*s,(MG,CY,AM)[len(k.parts)%3]); k.group(i,T(*at,*rot))
-AR=[(-.6,-.2),(.6,-.2),(.6,1.6),(1.3,1.5),(0,3.2),(-1.3,1.7),(-.6,1.6)]; AL=[(0,.1),(0,2.6),(-.75,1.85),(0,2.6),(.75,1.85)]
+def sign(O,at,rot,col,line_,s=1): i=len(k.parts); k.slab([(x*s,z*s) for x,z in O],.34,col,bevel=0,studs=False); neon(k,[(x*s,-.24,z*s) for x,z in line_],.12*s,(MG,CY,AM)[len(k.parts)%3]); neon(k,[(x*s,.24,z*s) for x,z in line_],.12*s,(MG,CY,AM)[len(k.parts)%3]); [neon(k,[(x*s,y,z*s) for x,z in AS],.12*s,k.parts[-1].data.materials[0]['col']) for y in (-.22,.22) if O is AR]; k.group(i,T(*at,*rot))
+AR=[(-.6,-.2),(.6,-.2),(.6,1.6),(1.3,1.5),(0,3.2),(-1.3,1.7),(-.6,1.6)]; AL=[(-.8,1.8),(0,2.6),(.8,1.8)]; AS=[(0,.1),(0,2.5)]
 ZZ=[(-.8,0),(.5,-.1),(1.1,1.5),(.35,1.5),(1.0,3.0),(-1.0,1.2),(-.2,1.2)]; ZL=[(-.2,.1),(.5,1.25),(-.35,1.3),(.55,2.45)]
 CR=[(-.9,-.1),(.9,-.1),(1.2,1.6),(.5,2.3),(.2,1.7),(-.4,2.5),(-1.2,1.5)]; CL=[(-.6,.3),(-.75,1.4),(-.4,1.9)]
 sign(AR,(-2.3,1.6,9.2),(-14,-36,-8),TAR,AL,1.55); sign(ZZ,(1.5,1.7,9.2),(-14,16,10),V3,ZL,1.75); sign(CR,(-.4,2.4,8.2),(-52,4,0),TAR,CL,1.35)

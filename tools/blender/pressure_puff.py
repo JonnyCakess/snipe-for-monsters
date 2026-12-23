@@ -19,7 +19,7 @@ def bplate(P,out,tip):                                           # curved tooth 
     for x,z in P: p,m=body.at(x,Z+z); R_.append(p)
     E_=[Vector((x*.86,min(p.y for p in R_)-out,Z+tz)) for (x,z),tz in zip(P,tip)]; V=R_+E_; m=len(P); V+=[v+Vector((0,.42,0)) for v in V]; F=[(i,i+1,m+i+1,m+i) for i in range(m-1)]+[(2*m+i,3*m+i,3*m+i+1,2*m+i+1) for i in range(m-1)]+[(m+i,m+i+1,3*m+i+1,3*m+i) for i in range(m-1)]+[(i+1,i,2*m+i,2*m+i+1) for i in range(m-1)]+[(0,m,3*m,2*m),(m-1,3*m-1,4*m-1,2*m-1)]
     k.mesh(V,F,HORN,studs=False,smooth=False)
-bplate([(-1.75,.02),(-1.35,.42),(-.9,.66),(-.45,.8),(-.05,.82)],.45,(.0,-.5,-.35,-.95,-1.35)); bplate([(.05,.82),(.45,.8),(.9,.66),(1.35,.42),(1.75,.02)],.4,(-1.2,-.6,-.75,-.2,-.1))
+bplate([(-1.75,.02),(-1.35,.42),(-.9,.66),(-.45,.8),(-.05,.82)],.45,(-.2,-.5,-.35,-.95,-1.35)); bplate([(.05,.82),(.45,.8),(.9,.66),(1.35,.42),(1.75,.02)],.4,(-1.2,-.6,-.75,-.2,-.1))
 bplate([(-1.7,-.85),(-1.3,-.88),(-.85,-.82),(-.4,-.8)],.95,(.95,-.05,.2,-.45)); bplate([(.3,-.8),(.8,-.82),(1.3,-.88),(1.7,-.85)],.9,(-.5,.1,-.25,1.25))
 for x in (1.62,): p,m=body.at(x,Z-.75); k.tube([p-m*.1,p+m*.62+Vector((.12,0,.25)),p+m*.78+Vector((.2,0,1.3)),p+m*.3+Vector((.35,0,2.5))],[.42,.44,.32,.02],BONE,seg=6,studs=False,mirror=True)
 # eyes: one squeezed half out of its socket, one crushed to a slit

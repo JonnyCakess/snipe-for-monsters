@@ -104,6 +104,9 @@ do
 	screen.Enabled = true
 	local t = os.clock()
 	for _ = 1, SCENE.frames or 45 do S3._Step(1 / 60) end
+	if REAL_THUMBS then -- v19: fill the monster thumbnails too
+		for _ = 1, 12 do game:GetService("RunService").RenderStepped:Fire(1 / 60) end
+	end
 	print(("#SIG 3D items %s, %.0f ms for all builds"):format(tostring(S3._Stats().items), (os.clock() - t) * 1000))
 end
 SCROLL_ID = scroll and rawget(scroll, "_id") or 0

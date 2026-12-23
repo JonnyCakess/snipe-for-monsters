@@ -9,13 +9,15 @@ def cloud(k,L,cols=(WHITE,HAZE,STORM),seed=1,j=.1,nu=9,nv=5,hi=.3,lo=-.2,e=.62,*
     for i,(x,y,z,a,b,c) in enumerate(L):
         hb.rock(k,(a,b,c),cols[1],(x,y,z),nu=nu,nv=nv,e=e,seed=seed+i,j=j,rot=(0,0,(seed+i)*37%60),**kw); o=k.parts[-1]
         tone(k,o,cols[0],lambda p,n:n.z>hi); tone(k,o,cols[2],lambda p,n:n.z<lo)
-def bolt(k,a,b,r,cols,side=(1,0,0),amp=.16,steps=3,seg=4,end=.02,**kw):
-    """3D lightning: straight runs with short hard kick-backs, thick root, needle tip"""
-    a,b=Vector(a),Vector(b); d=b-a; u=Vector(side); u=(u-d.normalized()*u.dot(d.normalized())).normalized()*d.length*amp; P=[a];R_=[r]
+def bolt(k,a,b,r,cols,side=(1,0,0),amp=.16,steps=3,end=.02,**kw):
+    """3D lightning: straight runs with short hard side kicks, thick root, needle tip. All sections stay square to a-b and move forward only, so no face turns inside out"""
+    a,b=Vector(a),Vector(b); d=b-a; L=d.length; e=d/L; u=Vector(side); u=(u-e*u.dot(e)).normalized(); v=e.cross(u); P=[a];R_=[r]
     for i in range(1,steps):
-        t=i/steps; q=1-t*.55; P+=[a+d*(t+.035)+u*q*.8,a+d*(t-.035)-u*q*.55]; R_+=[r*q,r*q]
-    P.append(b); R_.append(end); cols=[cols] if isinstance(cols,str) else cols; n=len(k.parts); k.tube(P,R_,cols[0],seg=seg,studs=False,smooth=False,**kw)
-    if len(cols)>1: paint(k,n,cols,seg)
+        t=i/steps; q=1-t*.55; P+=[a+d*(t-.03)+u*q*L*amp*.8,a+d*(t+.03)-u*q*L*amp*.55]; R_+=[r*q,r*q]
+    P.append(b); R_.append(end); m=len(P); V=[p+(u*cos(pi*j/2)+v*sin(pi*j/2))*w for p,w in zip(P,R_) for j in range(4)]
+    F=[(4*i+j,4*i+(j+1)%4,4*i+4+(j+1)%4,4*i+4+j) for i in range(m-1) for j in range(4)]+[(3,2,1,0),(4*m-4,4*m-3,4*m-2,4*m-1)]
+    cols=[cols] if isinstance(cols,str) else cols; n=len(k.parts); k.mesh(V,F,cols[0],studs=False,smooth=False,**kw)
+    if len(cols)>1: paint(k,n,cols,4)
 def ribbon(k,P,w,cols,side=(0,0,1),n=6,th=.12,fork=.25,flutter=0,tip=.8,**kw):
     """strip of cloth in the wind along a path (diamond section, 8 triangles a step), swallow-tailed end; cols cycle along the length"""
     p=curve(P,n); S=Vector(side).normalized(); V=[];F=[];mi=[]; cols=[cols] if isinstance(cols,str) else cols; names=list(dict.fromkeys(cols))

@@ -12,12 +12,15 @@ Writes OUT_<n>.png per scroll position (or OUT.png for a single one).
 """
 import sys, os, json, math, re, subprocess, argparse
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageChops
+from PIL import Image, ImageDraw, ImageFont, ImageChops, ImageFilter
 
 D = os.path.dirname(os.path.abspath(__file__))
 LUAU = '/tmp/luau/luau'
 FONT_PATH = '/usr/share/fonts/truetype/google-fonts/ofl/montserrat/Montserrat[wght].ttf'
 FONT_VAR = 'ExtraBold'
+# v19: SFM_GUI_FONT=/path.ttf draws with another font (FredokaOne-Regular.ttf next to this file = the game's real font)
+if os.environ.get('SFM_GUI_FONT'):
+    FONT_PATH, FONT_VAR = os.environ['SFM_GUI_FONT'], None
 SS = 3
 
 # ----------------------------------------------------------------------------------------------- bundle + run
@@ -98,7 +101,7 @@ def parse(text):
             par.kids.append(n)
     root = next(iter(nodes.values()))
     COMP = ('UICorner', 'UIStroke', 'UIGradient', 'UIListLayout', 'UIGridLayout', 'UIPadding', 'UIScale', 'UITextSizeConstraint',
-            'UIAspectRatioConstraint', 'UISizeConstraint')
+            'UIAspectRatioConstraint', 'UISizeConstraint', 'UIShadow')
     for n in nodes.values():
         n.vp = None
         if n.cls == 'ViewportFrame':  # its 3D content is drawn by viewport_layer
@@ -116,8 +119,8 @@ def parse(text):
         guis = []
         for k in n.kids:
             if k.cls in COMP:
-                if k.cls == 'UIStroke':
-                    n.comp.setdefault('UIStroke', []).append(k)
+                if k.cls in ('UIStroke', 'UIShadow'):
+                    n.comp.setdefault(k.cls, []).append(k)
                 else:
                     n.comp.setdefault(k.cls, k)
             else:
@@ -156,7 +159,8 @@ def font(px):
     f = _fonts.get(px)
     if f is None:
         f = ImageFont.truetype(FONT_PATH, px)
-        f.set_variation_by_name(FONT_VAR)
+        if FONT_VAR:
+            f.set_variation_by_name(FONT_VAR)
         _fonts[px] = f
     return f
 
@@ -441,12 +445,16 @@ def seq_eval(kps, t):
 
 def grad_field(gr, W, H, ox, oy, w, h):
     """t parameter over a W x H layer whose element box is at (ox, oy, w, h)."""
+    # v19: pixel geometry. The gradient line keeps its true angle and its end points snap to the element's edges
+    # (docs: UIGradient.Rotation; measured on the header stripes of an in-game screenshot: length = h / |sin|).
     rot = math.radians(g(gr, 'Rotation', 0) or 0)
     off = v2(gr, 'Offset', (0, 0))
     ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
-    u = (xs + 0.5 - ox) / max(w, 1e-6) - 0.5 - off[0]
-    v = (ys + 0.5 - oy) / max(h, 1e-6) - 0.5 - off[1]
-    return 0.5 + u * math.cos(rot) + v * math.sin(rot)
+    c, sn = math.cos(rot), math.sin(rot)
+    L = max(1e-6, min(w / max(abs(c), 1e-6), h / max(abs(sn), 1e-6)))
+    u = xs + 0.5 - ox - w * (0.5 + off[0])
+    v = ys + 0.5 - oy - h * (0.5 + off[1])
+    return 0.5 + (u * c + v * sn) / L
 
 def apply_grad(rgb, alpha, gr, W, H, ox, oy, w, h):
     if gr is None or g(gr, 'Enabled', True) is False:
@@ -474,6 +482,42 @@ def rr_mask(W, H, box, r):
     else:
         d.rectangle([x0, y0, x1 - 1, y1 - 1], fill=255)
     return m
+
+CORNERS = ('TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius')
+def corner_rs(n, w, h, S):
+    """(tl, tr, br, bl) px when the UICorner uses per-corner radii, else None"""
+    c = n.comp.get('UICorner')
+    if not c or not any(k in c.p for k in CORNERS):
+        return None
+    base = ud(c, 'CornerRadius', (0, 8))
+    out = []
+    for k in CORNERS:
+        sc, off = ud(c, k, base)
+        out.append(max(0, min(sc * min(w, h) + off * S, min(w, h) / 2)))
+    return tuple(out)
+
+def sdf_mask(W, H, box, rs):
+    """antialiased rounded box, one radius per corner (tl, tr, br, bl) -> float array 0..1"""
+    x0, y0, x1, y1 = box
+    if x1 - x0 < 0.5 or y1 - y0 < 0.5:
+        return np.zeros((H, W), np.float32)
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
+    px, py = xs + 0.5 - (x0 + x1) / 2, ys + 0.5 - (y0 + y1) / 2
+    rs = [max(0, min(v, (x1 - x0) / 2, (y1 - y0) / 2)) for v in rs]
+    r = np.where(py < 0, np.where(px < 0, rs[0], rs[1]), np.where(px < 0, rs[3], rs[2])).astype(np.float32)
+    qx, qy = np.abs(px) - (x1 - x0) / 2 + r, np.abs(py) - (y1 - y0) / 2 + r
+    d = np.minimum(np.maximum(qx, qy), 0) + np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) - r
+    return np.clip(0.5 - d, 0, 1)
+
+def stroke_span(s, w, h, S):
+    """(inner edge, outer edge) of a border stroke, px relative to the element border (+ = outside)"""
+    m = min(w, h)
+    t = g(s, 'Thickness', 1) * (m if g(s, 'StrokeSizingMode', 'FixedSize') == 'ScaledSize' else S)
+    o = ud(s, 'BorderOffset', (0, 0))
+    b = o[0] * m + o[1] * S
+    pos = g(s, 'BorderStrokePosition', 'Outer')
+    a = {'Outer': 0, 'Center': -t / 2, 'Inner': -t}.get(pos, 0)
+    return b + a, b + a + t
 
 # ----------------------------------------------------------------------------------------------- draw
 class Ctx:
@@ -509,7 +553,12 @@ def node_layer(n):
             tstroke.append(s)
     m = 2
     for s in border:
-        m = max(m, g(s, 'Thickness', 1) * S + 2)
+        m = max(m, stroke_span(s, w, h, S)[1] + 2)
+    shadows = [s for s in n.comp.get('UIShadow', []) if g(s, 'Enabled', True) is not False]
+    for s in shadows:
+        bl = ud(s, 'BlurRadius', (0, 0)); so = u2(s, 'Offset'); sp = u2(s, 'Spread')
+        m = max(m, (bl[0] * min(w, h) + bl[1] * S) * 1.6 + 2
+                + max(abs(so[0] * w + so[1] * S) + sp[0] * w + sp[1] * S, abs(so[2] * h + so[3] * S) + sp[2] * h + sp[3] * S))
     for s in tstroke:
         m = max(m, g(s, 'Thickness', 1) * S + 2)
     m = int(math.ceil(m))
@@ -520,6 +569,7 @@ def node_layer(n):
     bx0, by0 = x - ox, y - oy
     box = (bx0, by0, bx0 + w, by0 + h)
     r = corner_r(n, w, h, S)
+    rs4 = corner_rs(n, w, h, S)
     layer = np.zeros((H, W, 4), dtype=np.float32)
     gr = n.comp.get('UIGradient')
 
@@ -531,10 +581,45 @@ def node_layer(n):
 
     bt = g(n, 'BackgroundTransparency', 0)
     drew = False
+    # v19 UIShadow (released subset: Color, Transparency, BlurRadius, Offset, Spread, ZIndex): the element's shape, blurred
+    # like a CSS box-shadow (sigma = BlurRadius / 2, an assumption), always under the element
+    for s in sorted(shadows, key=lambda s: g(s, 'ZIndex', 0) or 0):
+        bl = ud(s, 'BlurRadius', (0, 0)); so = u2(s, 'Offset'); sp = u2(s, 'Spread')
+        dx, dy = so[0] * w + so[1] * S, so[2] * h + so[3] * S
+        ex, ey = (sp[0] * w + sp[1] * S) / 2, (sp[2] * h + sp[3] * S) / 2
+        sm = sdf_mask(W, H, (box[0] + dx - ex, box[1] + dy - ey, box[2] + dx + ex, box[3] + dy + ey), rs4 or (r, r, r, r))
+        sig = max(0, bl[0] * min(w, h) + bl[1] * S) / 2
+        if sig > 0.3:
+            sm = np.asarray(Image.fromarray((sm * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(sig)), np.float32) / 255
+        comp(np.broadcast_to(np.array(c3(s, 'Color', (0, 0, 0)), np.float32), (H, W, 3)), sm * (1 - (g(s, 'Transparency', 0) or 0)))
+        drew = True
+
+    def fancy_stroke(s):
+        # v19: BorderStrokePosition / BorderOffset / StrokeSizingMode / per-corner radii, concentric corners
+        a0, a1 = stroke_span(s, w, h, S)
+        rr = rs4 or (r, r, r, r)
+        def shape(e):
+            return sdf_mask(W, H, (box[0] - e, box[1] - e, box[2] + e, box[3] + e), [max(0, v + e) if v > 0 else 0 for v in rr])
+        a = np.clip(shape(a1) - shape(a0), 0, 1) * (1 - (g(s, 'Transparency', 0) or 0))
+        rgb = np.broadcast_to(np.array(c3(s, 'Color', (0, 0, 0)), np.float32), (H, W, 3)).astype(np.float32)
+        sg = s.comp.get('UIGradient')
+        if sg is not None:
+            rgb, a = apply_grad(rgb, a, sg, W, H, bx0 - a1, by0 - a1, w + 2 * a1, h + 2 * a1)
+        comp(rgb, a)
+
+    border.sort(key=lambda s: g(s, 'ZIndex', 1) or 0)
+    late = []
     # border strokes (outside the edge)
     for s in border:
         t = g(s, 'Thickness', 1) * S
         if t <= 0:
+            continue
+        if g(s, 'BorderStrokePosition', 'Outer') != 'Outer' or 'BorderOffset' in s.p and any(ud(s, 'BorderOffset')):
+            late.append(s)  # drawn over the background
+            continue
+        if rs4 or g(s, 'StrokeSizingMode', 'FixedSize') == 'ScaledSize':
+            fancy_stroke(s)
+            drew = True
             continue
         outer = rr_mask(W, H, (box[0] - t, box[1] - t, box[2] + t, box[3] + t), r + t if r > 0 else 0)
         inner = rr_mask(W, H, box, r)
@@ -548,12 +633,15 @@ def node_layer(n):
         comp(rgb, a)
         drew = True
     if bt < 1 and n.cls not in ('ScrollingFrame',) or (n.cls == 'ScrollingFrame' and bt < 1):
-        mask = np.asarray(rr_mask(W, H, box, r), dtype=np.float32) / 255
+        mask = sdf_mask(W, H, box, rs4) if rs4 else np.asarray(rr_mask(W, H, box, r), dtype=np.float32) / 255
         col = np.array(c3(n, 'BackgroundColor3', (0.64, 0.64, 0.65)), dtype=np.float32)
         rgb = np.broadcast_to(col, (H, W, 3)).astype(np.float32)
         a = mask * (1 - bt)
         rgb, a = apply_grad(rgb, a, gr, W, H, bx0, by0, w, h)
         comp(rgb, a)
+        drew = True
+    for s in late:
+        fancy_stroke(s)
         drew = True
     if n.cls == 'ViewportFrame' and n.vp and n.vcam is not None:
         rgb, a = viewport_layer(n, int(round(w)), int(round(h)))

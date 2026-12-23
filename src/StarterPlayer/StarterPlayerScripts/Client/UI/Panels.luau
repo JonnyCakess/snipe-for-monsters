@@ -1,4 +1,4 @@
--- Snipe for Monsters :: menu windows (SFA style: dark body, coloured striped header, title left, red X).
+-- Snipe for Monsters :: menu windows (look: UI/Gloss.luau through Kit.Window; one header colour per window).
 -- Panels: Shop (Robux shop), Guns, Animals (right-side, alias Bag), Sell, Index, Quests, Lucky, Help, Pet(slot).
 -- Builders live in Panel*.luau modules; this file owns the window, routing, refresh and live timers.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,21 +24,21 @@ local cur: any = nil -- { name, arg, win, scroll, sig, w, h, cw, ch, live, first
 local building: any = nil
 local codeBox: TextBox? = nil
 
--- name -> definition
+-- name -> definition. header = Gloss palette name (the shared list is Gloss.Colors.Header), icon = Widgets.Icon name (else by title)
 local REG: { [string]: any } = {
 	Shop = { title = "Shop", header = "purple", size = "shop", build = PanelRobux.Shop, sig = PanelRobux.ShopSig, gift = true },
 	Guns = { title = "Gun Shop", header = "green", size = "guns", build = PanelShop.Guns, sig = PanelShop.GunsSig },
-	Animals = { title = "My Monsters", header = "gold", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
+	Animals = { title = "My Monsters", header = "cyan", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
 	Sell = { title = "Sell", header = "red", size = "mid", build = PanelAnimals.Sell, sig = PanelAnimals.SellSig },
-	Pet = { title = "Your Monster", header = "gold", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
+	Pet = { title = "Your Monster", header = "cyan", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
 	Index = { title = "Monster Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
-	Quests = { title = "Daily Quests", header = "orange", size = "mid", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
-	Lucky = { title = "Lucky Snipe", header = "purple", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
+	Quests = { title = "Daily Quests", header = "orange", size = "quests", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
+	Lucky = { title = "Lucky Snipe", header = "gold", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
 	-- exact odds of a paid random item / luck boost (arg "Scaled" | "Rainbow" | "Die2".."Die5" | "Lucky" | "x2Luck"), opened by the shop's ODDS buttons
 	Odds = { title = "Odds", header = "purple", size = "mid", build = PanelOdds.Odds, sig = PanelOdds.OddsSig },
 	Help = { title = "How to Play", header = "blue", size = "help", build = PanelQuests.Help, sig = PanelQuests.HelpSig, noSnap = true },
 	-- v10: admins only (server-checked); the panel refreshes itself, never rebuilt by snapshots
-	Admin = { title = "Admin Panel", header = "purple", size = "admin", build = PanelAdmin.Admin, sig = PanelAdmin.AdminSig, noSnap = true },
+	Admin = { title = "Admin Panel", header = "purple", icon = "gear", size = "admin", build = PanelAdmin.Admin, sig = PanelAdmin.AdminSig, noSnap = true },
 }
 
 local ALIAS: { [string]: string } = {
@@ -170,6 +170,8 @@ local function panelSize(def: any): (number, number)
 		local w = math.min(W - 24, 740)
 		local h = if portrait then math.min(H - 200, 900) else math.min(H - 30, 540)
 		return w, math.max(300, h)
+	elseif def.size == "quests" then
+		return math.min(W - 24, 700), math.max(300, if portrait then math.min(H - 220, 620) else math.min(H - 30, 520))
 	elseif def.size == "mid" then
 		local w = math.min(W - 24, 700)
 		local h = if portrait then math.min(H - 220, 900) else math.min(H - 30, 520)
@@ -193,7 +195,7 @@ local function newCurrent(name: string, arg: any, firstBuild: boolean)
 		if h + top + 12 > H then sideY = math.floor((H - h) / 2) end
 	end
 	c.win = Kit.Window(ctx.panelLayer, {
-		title = def.title, header = def.header, w = w, h = h, side = def.side, sideY = sideY,
+		title = def.title, header = def.header, icon = def.icon, w = w, h = h, side = def.side, sideY = sideY,
 		onClose = function() Panels.Close() end,
 		gift = if def.gift then function() PanelRobux.Gift(api) end else nil,
 	})

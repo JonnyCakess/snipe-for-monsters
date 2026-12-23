@@ -1,5 +1,6 @@
 -- Snipe for Monsters :: "Animals" (My Animals / Bag), "Sell" and "Pet" panels
 local Theme = require(script.Parent:WaitForChild("Theme"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
@@ -31,87 +32,94 @@ local function bagMax(): number
 	return tonumber(Config.BagMax) or 60
 end
 
--- tiny caps line (mutation / size)
-local function capsLine(parent: Instance, text: string, color: Color3?, order: number, z: number, rainbow: boolean?): TextLabel
-	local t = Theme.Text({ Name = "Caps", Text = text, Size = UDim2.new(1, 0, 0, 11), XAlign = "Left", Max = 11, Stroke = 1.5, Color = color,
-		LayoutOrder = order, ZIndex = z, Parent = parent })
-	if rainbow then
-		t.RichText = true
-		t.Text = Kit.RainbowRich(text)
-	end
-	return t
+-- sizes of a list row on this screen (design units): text that must be read is at least 11 real pixels
+local function rowSizes(content: Instance, cw: number): any
+	local small = Kit.TextSize(content, 12, 11.6)
+	local big = small > 14 -- phone: taller rows, bigger buttons
+	return { small = small, name = math.max(17, small), h = if big then 126 else 86, s = Gloss.Scale(content), bw = if big then 92 else 88, cw = cw,
+		tw = cw - 14 - 8 - (if big then 78 else 76) - (if big then 92 else 88) - 22 }
 end
 
--- one SFA "My Animals" row: rarity square + thumb | MUTATION / Name / SIZE / $x/s | stacked buttons
--- buttons = { {text, color, fn}, ... } (1-2, stacked vertically)
-local function petRow(scroll: Instance, order: number, p: any, cw: number, buttons: { any }, extra: string?)
-	local sp = Config.Species[p.s]
-	local r = tonumber(sp and sp.rarity) or 1
-	local rcol = Kit.RarityColor(r)
-	if r == 7 then rcol = Color3.fromHex("3a3a44") end
-	local h = 74
-	local row = Kit.Row(scroll, order, h, Z)
-	-- v13: rarity accent strip on the left edge (rarity colour language) + toned-down rarity tile behind the thumb
-	local strip = Kit.Box(row, UDim2.fromOffset(5, h - 18), UDim2.new(0, 3, 0.5, 0), Z + 1, { Name = "RarityStrip", Anchor = Vector2.new(0, 0.5),
-		Radius = UDim.new(1, 0), Color = rcol })
-	local rr = Kit.Rarity(r)
-	if rr.rainbow or rr.color2 then
-		strip.BackgroundColor3 = Color3.new(1, 1, 1)
-		New("UIGradient", { Rotation = 90, Color = if rr.rainbow then Theme.RainbowSeq() else ColorSequence.new(rr.color, rr.color2), Parent = strip })
-	end
-	local tTop, tBot = Theme.CardTint(rcol, 0.55)
-	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 12, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
-		Stroke = 2.5, Top = tTop, Bottom = tBot })
-	Theme.Gloss(sq, Z + 1, UDim.new(0, 10), 0.45, 0.6)
-	Thumbs.Make({ Parent = sq, s = p.s, m = tonumber(p.m) or 1, Size = UDim2.fromScale(1.08, 1.08), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2 })
+local function lineText(parent: Instance, name: string, text: string, size: number, order: number, color: Color3?): TextLabel
+	return Theme.Text({ Name = name, Text = text, Size = UDim2.new(1, 0, 0, math.ceil(size * 1.24)), XAlign = "Left", Max = size, Stroke = if size >= 16 then 2.2 else 1.8,
+		Color = color, LayoutOrder = order, ZIndex = Z + 2, Parent = parent })
+end
 
+-- the row's title; a long name shrinks to 14 and then breaks into two lines instead of getting tiny
+local function nameText(parent: Instance, text: string, sz: any, order: number): TextLabel
+	local px = sz.name
+	if Theme.TextWidth(text, px) > sz.tw - 6 then px = math.max(sz.small, math.min(px, 14)) end
+	local name = lineText(parent, "Name", text, px, order)
+	if string.find(text, " ") and Theme.TextWidth(text, px) > sz.tw - 6 then name.Size = UDim2.new(1, 0, 0, math.ceil(px * 2.45)) end
+	return name
+end
+
+-- the plate every list row stands on: picture tile in the item's colour on the left, stacked buttons on the right
+-- buttons = { {text, color, fn}, ... } (1-2)
+local function plate(holder: Frame, sz: any, color: Color3, buttons: { any }): (Frame, any, Frame)
+	local row = Kit.Row(holder, 1, sz.h, Z)
+	row.Size = UDim2.fromScale(1, 1)
+	local d = sz.h - 20
+	local tile = Gloss.Tile({ Parent = row, Name = "Thumb", Color = color, Size = UDim2.fromOffset(62, d), Position = UDim2.fromOffset(9, 10), Radius = 14, ZIndex = Z + 1 })
+	local col = New("Frame", { Name = "Info", BackgroundTransparency = 1, Position = UDim2.new(0, 80, 0.5, -1), AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(sz.tw, sz.h - 2), ZIndex = Z + 1, Parent = row })
+	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = col })
 	local nb = #buttons
-	local bw = 86
-	local tx = 78
-	local tw = math.max(60, cw - 8 - tx - bw - 38) -- clear of the scrollbar + buttons
-	local col = New("Frame", { Name = "Info", BackgroundTransparency = 1, Position = UDim2.new(0, tx, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-		Size = UDim2.fromOffset(tw, h - 8), ZIndex = Z + 1, Parent = row })
-	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 1), Parent = col })
-	local m, z = tonumber(p.m) or 1, tonumber(p.z) or 1
-	if m > 1 then
-		capsLine(col, Kit.MutName(m), Color3.fromHex(Kit.MutHex(m)), 1, Z + 2, Kit.IsRainbowMut(m))
-	end
-	local name = Theme.Text({ Name = "Name", Text = tostring(sp and sp.name or "???"), Size = UDim2.new(1, 0, 0, 20), XAlign = "Left", Max = 18,
-		Stroke = 2.5, LayoutOrder = 2, ZIndex = Z + 2, Parent = col })
-	Kit.RarityLabel(name, r)
-	if z > 1 then
-		local c3 = Kit.SizeStyle(z)
-		capsLine(col, Kit.SizeName(z), Color3.new(1, 1, 1):Lerp(c3, 0.25), 3, Z + 2)
-	end
-	Theme.Text({ Name = "Income", Text = Kit.Money(Kit.Income(p)) .. "/s" .. (if extra then "  " .. extra else ""), Size = UDim2.new(1, 0, 0, 15),
-		XAlign = "Left", Max = 14, Stroke = 2, Color = Theme.CashGreen, LayoutOrder = 4, ZIndex = Z + 2, Parent = col })
-
-	local bh = if nb >= 2 then 28 else 36
+	local bh = if nb >= 2 then math.floor((sz.h - 30) / 2) - (if sz.h > 100 then 2 else 0) else math.min(42, sz.h - 34)
+	-- two finger targets of 44 real pixels must not overlap: PICK UP and SELL are too different for a slip
+	local apart = math.max(bh / 2 + 4, if sz.h > 100 then 22 / sz.s else 0)
 	local ROLE = { blue = "info", red = "cant", green = "buy" }
 	for i, b in ipairs(buttons) do
-		local y = if nb >= 2 then (if i == 1 then -16 else 16) else 0
-		Kit.Button({ Parent = row, Name = "Btn" .. i, Color = ROLE[b[2]] or b[2], Text = b[1], Max = 15, Size = UDim2.fromOffset(bw, bh), Radius = 8,
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, y - 2), ZIndex = Z + 1, OnClick = b[3] })
+		local btn = Gloss.BubbleButton({ Parent = row, Name = "Btn" .. i, Shadow = false, Color = ROLE[b[2]] or b[2], Text = b[1], Max = math.max(15, sz.small), Size = UDim2.fromOffset(sz.bw, bh),
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, (if nb >= 2 then (if i == 1 then -1 else 1) * apart else 0) - 1), ZIndex = Z + 1, OnClick = b[3] })
+		if sz.h > 100 then Gloss.Touch(btn.Btn, sz.bw, bh, sz.s) end
 	end
-	return row
+	return row, tile, col
+end
+
+-- one "My Monsters" row: rarity tile + monster | MUTATION / Name / SIZE / $x/s | buttons
+local function petRow(holder: Frame, p: any, sz: any, buttons: { any }, extra: string?)
+	local sp = Config.Species[p.s]
+	local r = tonumber(sp and sp.rarity) or 1
+	local rar = Kit.Rarity(r)
+	local _, tile, col = plate(holder, sz, Gloss.Colors.Rarity[tostring(rar.name)] or Kit.RarityColor(r), buttons)
+	local d = sz.h - 20
+	Thumbs.Make({ Parent = tile.Holder, s = p.s, m = tonumber(p.m) or 1, Size = UDim2.fromOffset(d + 6, d + 6), Position = UDim2.fromScale(0.5, 0.47),
+		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2 })
+	local m, z = tonumber(p.m) or 1, tonumber(p.z) or 1
+	if m > 1 then
+		local t = lineText(col, "Mutation", Kit.MutName(m), sz.small, 1, Color3.fromHex(Kit.MutHex(m)))
+		if Kit.IsRainbowMut(m) then
+			t.RichText = true
+			t.Text = Kit.RainbowRich(Kit.MutName(m))
+		end
+	end
+	local name = nameText(col, tostring(sp and sp.name or "???"), sz, 2)
+	if rar.rainbow or rar.color2 then Kit.RarityLabel(name, r) end
+	if z > 1 then
+		local c3 = Kit.SizeStyle(z)
+		lineText(col, "Size", Kit.SizeName(z), sz.small, 3, Color3.new(1, 1, 1):Lerp(c3, 0.3))
+	end
+	lineText(col, "Income", Kit.Money(Kit.Income(p)) .. "/s" .. (if extra then "  " .. extra else ""), math.max(14, sz.small), 4, Theme.CashGreen)
 end
 
 -- small caps label row inside the scroll: "BACKPACK  3"
-local function capsHeader(scroll: Instance, text: string, count: string, order: number)
-	local f = New("Frame", { Name = "Caps", BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 20), LayoutOrder = order, ZIndex = Z, Parent = scroll })
+local CAPS_H = 24
+local function capsHeader(list: any, text: string, count: string, sz: any)
+	local f = list:Add(CAPS_H, nil, "Caps")
+	local px = math.max(15, sz.small)
 	local hl = Kit.HList(f, UDim2.fromOffset(4, 0), UDim2.fromScale(1, 1), 6, Z, "Left")
-	local a = Theme.Text({ Text = text, Size = UDim2.fromOffset(0, 18), Max = 16, Stroke = 2, LayoutOrder = 1, ZIndex = Z, Parent = hl })
+	local a = Theme.Text({ Text = text, Size = UDim2.fromOffset(0, 22), Max = 20, Stroke = 2, LayoutOrder = 1, ZIndex = Z, Parent = hl })
 	a.TextScaled = false
-	a.TextSize = 15
+	a.TextSize = px
 	a.AutomaticSize = Enum.AutomaticSize.X
-	local b = Theme.Text({ Text = count, Size = UDim2.fromOffset(0, 18), Max = 16, Stroke = 2, Color = Theme.GoldText, LayoutOrder = 2, ZIndex = Z, Parent = hl })
+	local b = Theme.Text({ Text = count, Size = UDim2.fromOffset(0, 22), Max = 20, Stroke = 2, Color = Theme.GoldText, LayoutOrder = 2, ZIndex = Z, Parent = hl })
 	b.TextScaled = false
-	b.TextSize = 15
+	b.TextSize = px
 	b.AutomaticSize = Enum.AutomaticSize.X
 	-- v13: fading rule to the right of the caps (section divider)
-	local tw = Theme.TextWidth(text .. "  " .. count, 15) + 16
-	local rule = New("Frame", { Name = "Rule", BackgroundColor3 = Color3.fromHex("8a93b8"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+	local tw = Theme.TextWidth(text .. "  " .. count, px) + 18
+	local rule = New("Frame", { Name = "Rule", BackgroundColor3 = Color3.fromHex("c4d2ff"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, tw, 0.5, 1), Size = UDim2.new(1, -tw - 6, 0, 2), ZIndex = Z, Parent = f })
 	Theme.Corner(rule, UDim.new(1, 0))
 	New("UIGradient", { Transparency = NumberSequence.new(0.3, 1), Parent = rule })
@@ -132,67 +140,50 @@ function M.AnimalsSig(snap: any): string
 	return table.concat(parts, ",")
 end
 
--- one egg row: art tile, name, sub line, one button
-local function eggRow(scroll: Instance, order: number, kind: string, cw: number, title: string, sub: string, subColor: Color3, btn: { any })
-	local h = 74
+-- one egg row: picture tile, name, sub line, one button
+local function eggRow(list: any, scroll: Instance, kind: string, sz: any, title: string, sub: string, subColor: Color3, btn: { any })
 	local def = Config.Eggs[kind]
-	local col = if typeof(def.color) == "Color3" then def.color else Theme.GoldText
-	local row = Kit.Row(scroll, order, h, Z)
-	row.Name = "Egg" .. kind
-	local strip = Kit.Box(row, UDim2.fromOffset(5, h - 18), UDim2.new(0, 3, 0.5, 0), Z + 1, { Name = "RarityStrip", Anchor = Vector2.new(0, 0.5),
-		Radius = UDim.new(1, 0), Color = col })
-	if kind == "Rainbow" then
-		strip.BackgroundColor3 = Color3.new(1, 1, 1)
-		New("UIGradient", { Rotation = 90, Color = Theme.RainbowSeq(), Parent = strip })
-	end
-	local tTop, tBot = Theme.CardTint(col, 0.45)
-	local sq = Kit.Box(row, UDim2.fromOffset(58, 58), UDim2.new(0, 12, 0.5, 0), Z + 1, { Name = "Thumb", Anchor = Vector2.new(0, 0.5), Radius = 10,
-		Stroke = 2.5, Top = tTop, Bottom = tBot })
-	local function art()
-		return Art.Egg(sq, 50, UDim2.fromScale(0.5, 0.52), nil, Z + 2, kind)
-	end
-	if not (Shop3D and pcall(Shop3D.Mount, { Parent = sq, Key = kind .. "Mini", Size = UDim2.fromScale(1.06, 1.06), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2, Scroll = scroll, Still = true, Fallback = art })) then
-		art()
-	end
-	local tw = math.max(60, cw - 8 - 78 - 86 - 38)
-	local name = Theme.Text({ Name = "Name", Text = title, Size = UDim2.fromOffset(tw, 22), Position = UDim2.fromOffset(78, 14), XAlign = "Left", Max = 18,
-		Stroke = 2.5, ZIndex = Z + 2, Parent = row })
-	if kind == "Rainbow" then
-		New("UIGradient", { Color = Theme.RainbowSeq(), Parent = name })
-	else
-		name.TextColor3 = Color3.fromHex("a8f56a")
-	end
-	Theme.Text({ Name = "Sub", Text = sub, Size = UDim2.fromOffset(tw, 18), Position = UDim2.fromOffset(78, 38), XAlign = "Left", Max = 15, Stroke = 2,
-		Color = subColor, ZIndex = Z + 2, Parent = row })
-	Kit.Button({ Parent = row, Name = "Btn1", Color = btn[2], Text = btn[1], Max = 15, Size = UDim2.fromOffset(86, 36), Radius = 8,
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, -2), ZIndex = Z + 1, OnClick = btn[3] })
+	local color = if typeof(def.color) == "Color3" then def.color else Theme.GoldText
+	list:Add(sz.h, function(holder: Frame)
+		local _, tile, col = plate(holder, sz, color, { btn })
+		local sq = tile.Holder
+		local function art()
+			return Art.Egg(sq, 50, UDim2.fromScale(0.5, 0.5), nil, Z + 2, kind)
+		end
+		if not (Shop3D and pcall(Shop3D.Mount, { Parent = sq, Key = kind .. "Mini", Size = UDim2.fromOffset(66, 66), Position = UDim2.fromScale(0.5, 0.48),
+			AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2, Scroll = scroll, Still = true, Fallback = art })) then
+			art()
+		end
+		local name = nameText(col, title, sz, 1)
+		if kind == "Rainbow" then
+			New("UIGradient", { Color = Theme.RainbowSeq(), Parent = name })
+		else
+			name.TextColor3 = Color3.fromHex("c4ff8a")
+		end
+		lineText(col, "Sub", sub, math.max(14, sz.small), 2, subColor)
+	end, "Egg" .. kind)
 end
 
 -- v14 EGGS section (top of the list): unplaced eggs with PLACE, the ones standing in the pen with PICK UP
-local function eggSection(scroll: Instance, snap: any, cw: number, order: number, api: any): number
+local function eggSection(list: any, scroll: Instance, snap: any, sz: any, api: any)
 	local placed = eggSlots(snap)
 	local toPlace, inPen = Kit.EggsToPlace(snap), 0
 	for _, k in ipairs(placed) do
 		if k and Config.Eggs[k] then inPen += 1 end
 	end
-	if toPlace + inPen == 0 then return order end
-	capsHeader(scroll, "EGGS", tostring(toPlace + inPen), order)
-	order += 1
+	if toPlace + inPen == 0 then return end
+	capsHeader(list, "EGGS", tostring(toPlace + inPen), sz)
 	for _, kind in ipairs(Kit.EggKinds) do
 		local n = Kit.EggsToPlace(snap, kind)
 		if n > 0 then
-			eggRow(scroll, order, kind, cw, Config.Eggs[kind].name, "x" .. n, Theme.GoldText, { "PLACE", "buy", function() api.Action("PlaceEgg", kind) end })
-			order += 1
+			eggRow(list, scroll, kind, sz, Config.Eggs[kind].name, "x" .. n, Theme.GoldText, { "PLACE", "buy", function() api.Action("PlaceEgg", kind) end })
 		end
 	end
 	for slot, kind in ipairs(placed) do
 		if kind and Config.Eggs[kind] then
-			eggRow(scroll, order, kind, cw, Config.Eggs[kind].name, "In your pen", Theme.CashGreen, { "PICK UP", "info", function() api.Action("PickUpEgg", slot) end })
-			order += 1
+			eggRow(list, scroll, kind, sz, Config.Eggs[kind].name, "In your pen", Theme.CashGreen, { "PICK UP", "info", function() api.Action("PickUpEgg", slot) end })
 		end
 	end
-	return order
 end
 
 function M.Animals(content: Frame, snap: any, c: any, api: any)
@@ -203,35 +194,30 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 		if Kit.ValidPet(p) then filled += 1 end
 	end
 	local cap = tonumber(snap.cap) or #pen
-	local list = Kit.SortedBag(snap, true)
+	local bag = Kit.SortedBag(snap, true)
+	local sz = rowSizes(content, cw)
 
-	-- "ON YOUR PLOT 10/10" (v13: on a dark glass chip with a fill bar showing how full the pen is)
-	local top = New("Frame", { Name = "Top", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), ZIndex = Z, Parent = content })
+	-- how full the pen is, and what it earns
 	local penFrac = if cap > 0 then math.clamp(filled / cap, 0, 1) else 0
-	local penBar = Kit.Box(content, UDim2.new(1, -4, 0, 4), UDim2.new(0.5, 0, 0, 23), Z, { Name = "PenFill", Anchor = Vector2.new(0.5, 0),
-		Radius = UDim.new(1, 0), Color = Color3.fromHex("0d0f18") })
-	Kit.Box(penBar, UDim2.fromScale(penFrac, 1), nil, Z + 1, { Name = "Fill", Radius = UDim.new(1, 0),
-		Color = if filled >= cap then Theme.Role.Premium else Theme.Role.Info }).Visible = penFrac > 0
-	local hl = Kit.HList(top, UDim2.fromOffset(2, 0), UDim2.fromScale(1, 1), 6, Z, "Left")
-	local a = Theme.Text({ Text = "ON YOUR PLOT", Size = UDim2.fromOffset(0, 20), Max = 16, Stroke = 2, LayoutOrder = 1, ZIndex = Z, Parent = hl })
-	a.TextScaled = false
-	a.TextSize = 15
-	a.AutomaticSize = Enum.AutomaticSize.X
-	local b = Theme.Text({ Text = filled .. "/" .. cap, Size = UDim2.fromOffset(0, 20), Max = 16, Stroke = 2,
-		Color = if filled >= cap then Theme.GoldText else Color3.new(1, 1, 1), LayoutOrder = 2, ZIndex = Z, Parent = hl })
-	b.TextScaled = false
-	b.TextSize = 15
-	b.AutomaticSize = Enum.AutomaticSize.X
-	Theme.Text({ Name = "Income", Text = Kit.Money(snap.income or 0) .. "/s", Size = UDim2.fromOffset(120, 20), AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -2, 0, 0), XAlign = "Right", Max = 16, Stroke = 2, Color = Theme.CashGreen, ZIndex = Z, Parent = top })
+	local topH = 28
+	local px = math.max(15, sz.small)
+	Gloss.Bar({ Parent = content, Name = "PenFill", Position = UDim2.fromOffset(2, 1), Size = UDim2.new(1, -112, 0, topH), Value = penFrac, Max = px, ZIndex = Z,
+		Text = "ON PLOT " .. filled .. "/" .. cap, Color = if filled >= cap and cap > 0 then "gold" else "blue" })
+	Gloss.Pill({ Parent = content, Name = "Income", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -3, 0, 1), Size = UDim2.fromOffset(100, topH), Max = px, ZIndex = Z,
+		Text = Kit.Money(snap.income or 0) .. "/s", Color = "green" })
 
-	local footer = 62
-	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, 26), UDim2.new(1, 0, 1, -26 - footer), Z, 6)
+	local footer = 64
+	local top = topH + 7
+	local listH = c.ch - top - footer
+	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, top), UDim2.new(1, 0, 1, -top - footer), Z, 7)
+	local list = Kit.LazyList(scroll, listH, 7)
 
-	local order = eggSection(scroll, snap, cw, 1, api)
+	eggSection(list, scroll, snap, sz, api)
+	local function note(text: string)
+		Kit.Note(list:Add(32), text, 1, Z, 30)
+	end
 	if filled == 0 then
-		Kit.Note(scroll, "Your pen is empty! Press EQUIP BEST.", order, Z, 30)
-		order += 1
+		note("Your pen is empty! Press EQUIP BEST.")
 	else
 		local slots = {}
 		for i, p in ipairs(pen) do
@@ -244,36 +230,43 @@ function M.Animals(content: Frame, snap: any, c: any, api: any)
 		end)
 		for _, e in ipairs(slots) do
 			local slot, pet = e.i, e.p
-			petRow(scroll, order, pet, cw, {
-				{ "PICK UP", "blue", function() api.Action("PickUp", slot) end },
-				{ "SELL", "red", function()
-					api.Action("SellPen", { slot = slot, id = pet.id })
-				end },
-			})
-			order += 1
+			list:Add(sz.h, function(holder: Frame)
+				petRow(holder, pet, sz, {
+					{ "PICK UP", "blue", function() api.Action("PickUp", slot) end },
+					{ "SELL", "red", function()
+						api.Action("SellPen", { slot = slot, id = pet.id })
+					end },
+				})
+			end, "Pen" .. slot)
 		end
 	end
 
-	capsHeader(scroll, "BACKPACK", tostring(#list), order)
-	order += 1
-	if #list == 0 then
-		Kit.Note(scroll, "Go snipe some monsters!", order, Z, 26)
+	capsHeader(list, "BACKPACK", tostring(#bag), sz)
+	if #bag == 0 then
+		note("Go snipe some monsters!")
 	else
-		for _, p in ipairs(list) do
+		for _, p in ipairs(bag) do
 			local id = p.id
-			petRow(scroll, order, p, cw, {
-				{ "EQUIP", "blue", function() api.Action("Place", id) end },
-				{ "SELL", "red", function() api.Action("Sell", id) end },
-			})
-			order += 1
+			list:Add(sz.h, function(holder: Frame)
+				petRow(holder, p, sz, {
+					{ "EQUIP", "blue", function() api.Action("Place", id) end },
+					{ "SELL", "red", function() api.Action("Sell", id) end },
+				})
+			end, "Bag")
 		end
 	end
+	list:Start(c.scrollY)
+	-- (Panels puts the old position back after a rebuild: remember it so the right rows are built at once)
+	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		c.scrollY = scroll.CanvasPosition.Y / list:Ratio()
+	end)
 
-	local eb = Kit.Button({ Parent = content, Name = "EquipBest", Color = "buy", Text = "EQUIP BEST", Max = 28,
-		Size = UDim2.new(1, -4, 0, 50), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Radius = 12,
+	local eb = Gloss.BubbleButton({ Parent = content, Name = "EquipBest", Color = "buy", Text = "EQUIP BEST", Max = 28,
+		Size = UDim2.new(1, -8, 0, 50), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Radius = 17,
 		ZIndex = Z + 1, OnClick = function() api.Action("EquipBest") end })
+	Gloss.Touch(eb.Btn, nil, 50)
 	-- the panel's one CTA: slow shine sweep
-	Art.Shine(eb.Btn, UDim.new(0, 12), Z + 2, Art.Animator(eb.Btn), { Alpha = 0.55, Period = 3.6, Sweep = 0.9 })
+	Art.Shine(eb.Face, UDim.new(0, 17), Z + 2, Art.Animator(eb.Face), { Alpha = 0.55, Period = 3.6, Sweep = 0.9 })
 	return scroll
 end
 
@@ -294,13 +287,13 @@ function M.Sell(content: Frame, snap: any, c: any, api: any)
 	local total = 0
 	for _, p in ipairs(list) do total += Kit.SellPrice(p) end
 
-	local top = Kit.Card(content, UDim2.new(1, 0, 0, 70), UDim2.fromOffset(0, 2), Z, { Name = "Total", Top = Color3.fromHex("4a4f5c"), Bottom = Color3.fromHex("2c2f37"), Rays = true, RayAlpha = 0.92 })
+	local top = Kit.Card(content, UDim2.new(1, 0, 0, 70), UDim2.fromOffset(0, 2), Z, { Name = "Total" })
 	local bw = math.clamp(math.floor(cw * 0.36), 170, 260)
 	Theme.Text({ Text = "Total Value", Size = UDim2.new(1, -bw - 40, 0, 22), Position = UDim2.fromOffset(14, 6), XAlign = "Left", Max = 18,
 		Stroke = 2, Color = Kit.Dark, ZIndex = Z + 1, Parent = top })
 	Theme.Text({ Text = Kit.Money(total), Size = UDim2.new(1, -bw - 40, 0, 38), Position = UDim2.fromOffset(14, 26), XAlign = "Left", Max = 36,
 		Stroke = 3.5, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = top })
-	Kit.Button({ Parent = top, Name = "SellAll", Color = if #list > 0 then "buy" else "grey", Text = "SELL ALL (" .. #list .. ")", Max = 26,
+	local all = Gloss.BubbleButton({ Parent = top, Name = "SellAll", Color = if #list > 0 then "buy" else "grey", Text = "SELL ALL (" .. #list .. ")", Max = 26,
 		Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, -2), ZIndex = Z + 1,
 		OnClick = function()
 			if #list > 0 then
@@ -309,16 +302,26 @@ function M.Sell(content: Frame, snap: any, c: any, api: any)
 				api.Toast("Nothing to sell!", Theme.FailRed)
 			end
 		end })
+	Gloss.Touch(all.Btn, nil, 54)
 
 	local scroll = Kit.Scroll(content, UDim2.fromOffset(0, 80), UDim2.new(1, 0, 1, -80), Z, 6)
+	local sz = rowSizes(content, cw)
+	if sz.h > 104 then sz.h = 104 end -- (one button per row here)
 	if #list == 0 then
 		Kit.Note(scroll, "Your backpack is empty. Monsters in your pen are not sold.", 1, Z, 34)
 		return scroll
 	end
-	for i, p in ipairs(list) do
+	local rows = Kit.LazyList(scroll, c.ch - 80, 6)
+	for _, p in ipairs(list) do
 		local id = p.id
-		petRow(scroll, i, p, cw, { { "SELL", "red", function() api.Action("Sell", id) end } }, "sells " .. Kit.Money(Kit.SellPrice(p)))
+		rows:Add(sz.h, function(holder: Frame)
+			petRow(holder, p, sz, { { "SELL", "red", function() api.Action("Sell", id) end } }, "sells " .. Kit.Money(Kit.SellPrice(p)))
+		end, "Bag")
 	end
+	rows:Start(c.scrollY)
+	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		c.scrollY = scroll.CanvasPosition.Y / rows:Ratio()
+	end)
 	return scroll
 end
 
@@ -344,31 +347,32 @@ function M.Pet(content: Frame, snap: any, c: any, api: any)
 	local r = tonumber(sp.rarity) or 1
 	local rcol = Kit.RarityColor(r)
 	local ch = c.ch
-	local ts = math.clamp(ch - 230, 100, 170)
-	-- v13: premium rarity-tinted shell with a slowly turning sunburst behind the spinning thumbnail
-	local dTop, dBot = Theme.CardTint(rcol, 0.5)
-	local _disc = Art.CardShell(content, UDim2.fromOffset(ts, ts), UDim2.new(0.5, -ts / 2, 0, 6), Z, { Name = "Disc", Top = dTop, Bottom = dBot,
-		Anim = Art.Animator(content), RayAlpha = 0.72, RayCY = 0.5, Hover = false, Radius = 16 })
-	Thumbs.Make({ Parent = content, s = p.s, m = tonumber(p.m) or 1, spin = true, Size = UDim2.fromOffset(ts + 20, ts + 20),
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -4), ZIndex = Z + 1 })
+	local ts = math.clamp(ch - 186, 100, 220)
+	local rar = Kit.Rarity(r)
+	local color = Gloss.Colors.Rarity[tostring(rar.name)] or rcol
+	local box = Gloss.Tile({ Parent = content, Name = "Picture", Color = color, Size = UDim2.fromOffset(ts * 1.25, ts), Position = UDim2.new(0.5, 0, 0, 6), AnchorPoint = Vector2.new(0.5, 0),
+		Radius = 20, ZIndex = Z })
+	Kit.Rays(box.Holder, Z, 8, 0.82)
+	Thumbs.Make({ Parent = box.Holder, s = p.s, m = tonumber(p.m) or 1, spin = true, Size = UDim2.fromOffset(ts + 10, ts + 10),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48), ZIndex = Z + 1 })
 	local y = ts + 12
 	local okN, full = pcall(Config.FullName, p)
 	Theme.Text({ Text = string.upper(if okN then full else sp.name), Size = UDim2.new(1, -8, 0, 32), Position = UDim2.new(0.5, 0, 0, y),
 		AnchorPoint = Vector2.new(0.5, 0), Max = 28, Stroke = 3, Color = Color3.new(1, 1, 1), ZIndex = Z + 1, Parent = content })
-	y += 34
-	local rar = Kit.Rarity(r)
+	y += 36
 	local okO, odds = pcall(Config.Odds, p)
-	Theme.Text({ Text = tostring(rar.name or "?") .. "  -  1 in " .. (if okO and odds then (if odds < 1e6 then Kit.Commas(odds) else Kit.Fmt(odds)) else "?"),
-		Size = UDim2.new(1, -8, 0, 22), Position = UDim2.new(0.5, 0, 0, y), AnchorPoint = Vector2.new(0.5, 0), Max = 20, Stroke = 2.5, Color = rcol,
-		ZIndex = Z + 1, Parent = content })
-	y += 24
+	local pill = Gloss.Pill({ Parent = content, Name = "Rarity", Size = UDim2.new(1, -90, 0, 28), Position = UDim2.new(0.5, 0, 0, y), AnchorPoint = Vector2.new(0.5, 0), ZIndex = Z + 1, Color = color,
+		Text = tostring(rar.name or "?") .. "  -  1 in " .. (if okO and odds then (if odds < 1e6 then Kit.Commas(odds) else Kit.Fmt(odds)) else "?") })
+	if rar.rainbow or rar.color2 then Kit.RarityLabel(pill.Label, r) end
+	y += 32
 	Theme.Text({ Text = "+" .. Kit.Money(Kit.Income(p)) .. "/s", Size = UDim2.new(1, -8, 0, 30), Position = UDim2.new(0.5, 0, 0, y),
 		AnchorPoint = Vector2.new(0.5, 0), Max = 28, Stroke = 3, Color = Theme.CashGreen, ZIndex = Z + 1, Parent = content })
-	Kit.Button({ Parent = content, Name = "PickUp", Color = "info", Text = "PICK UP", Max = 26, Size = UDim2.new(1, -30, 0, 54),
+	local pick = Gloss.BubbleButton({ Parent = content, Name = "PickUp", Color = "info", Text = "PICK UP", Max = 26, Size = UDim2.new(1, -30, 0, 54),
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), ZIndex = Z + 1, OnClick = function()
 			api.Action("PickUp", slot)
 			api.Close()
 		end })
+	Gloss.Touch(pick.Btn, nil, 54)
 	return nil
 end
 

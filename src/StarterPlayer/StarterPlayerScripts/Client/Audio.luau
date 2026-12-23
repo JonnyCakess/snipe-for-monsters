@@ -12,7 +12,7 @@
 --                                              sweetener set and adds the music_hunt layer while b ~= nil.
 --   Audio.PlayAt(name, pos, pitchMul?, volMul?) positional one-shot (pool of 4) - critter_flee, bounce_soft,
 --                                              tunnel_peek, spot_tunnel_breath ...
---   Audio.Duck(kind)                           "shot" | "dice" | "reveal" | "stinger": dips Ambience + Music.
+--   Audio.Duck(kind)                           "shot" | "dice" | "reveal" | "egg" | "stinger": dips Ambience + Music.
 --                                              shoot/hit/bullet_impact/dice_*/reveal_rare/reveal_epic/egg_hatch/
 --                                              unlock/stinger_rare duck automatically when played.
 --   Audio.Stinger(name?)                       music stinger (default "stinger_rare"; falls back to "announce")
@@ -304,6 +304,7 @@ local DUCK = {
 	shot    = { attack = 0.03, hold = 0.15, release = 0.6, Ambience = 0.55, Music = 0.7 },
 	dice    = { attack = 0.05, hold = 0.2,  release = 0.5, Ambience = 0.6,  Music = 0.65 },
 	reveal  = { attack = 0.08, hold = 1.2,  release = 1.0, Ambience = 0.4,  Music = 0.45 },
+	egg     = { attack = 0.04, hold = 0.8, release = 0.6, Ambience = 0.5,  Music = 0.35 }, -- the last growth hit (Titanic)
 	stinger = { attack = 0.1,  hold = 2.5,  release = 1.5, Ambience = 0.6,  Music = 0.15 },
 }
 Audio.DuckKinds = DUCK

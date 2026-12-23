@@ -4,7 +4,8 @@ local TweenService = game:GetService("TweenService")
 local Theme = {}
 
 Theme.Font = Enum.Font.FredokaOne
-Theme.Ink = Color3.fromRGB(16, 16, 24)
+Theme.Glossy = true -- v19: the one switch of the bubble look (UI/Gloss.luau reads it as Gloss.On); false = the old look
+Theme.Ink = if Theme.Glossy then Color3.fromHex("161c4c") else Color3.fromRGB(16, 16, 24) -- default outline
 Theme.White = Color3.new(1, 1, 1)
 Theme.Body = Color3.fromHex("e9f3ff")
 Theme.BodyDark = Color3.fromHex("c9dcf5")
@@ -80,8 +81,15 @@ function Theme.CardTint(c: Color3, depth: number?): (Color3, Color3)
 	local h, s, v = c:ToHSV()
 	if s < 0.08 then
 		-- greys (Common) / black (Secret): neutral slate
+		if Theme.Glossy then
+			if v < 0.3 then return Color3.fromHex("6a5a94"), Color3.fromHex("3a2c66") end
+			return Color3.fromHex("cfdcff"), Color3.fromHex("8ea2dc")
+		end
 		local top = if v < 0.3 then Color3.fromHex("5d6070") else Color3.fromHex("b9c0cc")
 		return top, Theme.Darker(top, 0.62)
+	end
+	if Theme.Glossy then -- bright and clearly coloured, hue drifts a little towards the shade side
+		return Color3.fromHSV(h, math.clamp(s * 0.62, 0.38, 0.6), 1), Color3.fromHSV(h, math.clamp(s * 0.86, 0.5, 0.78), math.max(depth or 0.62, 0.8))
 	end
 	local ts = math.clamp(s * 0.5, 0.3, 0.45)
 	local top = Color3.fromHSV(h, ts, 0.9)
@@ -141,6 +149,7 @@ function Theme.Shadow(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2
 	local c = Instance.new("UICorner")
 	c.CornerRadius = radius or UDim.new(0, 14)
 	c.Parent = f
+	if Theme.Glossy then f.BackgroundColor3 = Color3.fromHex("0a0e38") end -- never plain black on coloured ground
 	pcall(function() (f :: any).Interactable = false end)
 	f.Parent = parent
 	return f

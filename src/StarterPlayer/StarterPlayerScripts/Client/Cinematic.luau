@@ -1,8 +1,10 @@
 -- Snipe for Monsters :: in-world catch cinematic (like the real game: vortex at the hit monster -> voxel egg
 -- with light rays -> white flash -> the caught monster revealed in the world with confetti).
 -- Driven by the UI: UI.Bind("RollStage", fn(stage, result)) with stages "start", "egg", "settle", "crack1".."crack3",
--- "hatch", "reveal", "done" (UI/Dice owns the clock: it waits EggShow.PoopLeft() after "egg", then "settle",
--- three cracks EggShow.HatchTiming(rarity) apart, then "hatch"; UI/Card sends "reveal"; init.luau sends "done").
+-- "hatch", "reveal", "done" (UI/Dice owns the clock: it waits EggShow.PoopLeft() after "egg", then "settle", "grow2" ..
+-- "grow8" (one per size the egg has), "paint" (mutation), three cracks, "hatch", all at the times of EggShow.GrowPlan;
+-- "jump" = the player tapped, "fast" / "slow" = the player holds; UI/Card sends "reveal"; init.luau sends "done").
+-- v19: nothing before the hits shows the final size: vortex, stand-in, egg and pedestal are always built at size Normal.
 -- v9 egg: the scene itself (monster plops the egg out, pedestal, cracks, burst, pop-up reveal) lives in EggShow.
 -- Every exit path (done, error, death / respawn, ModeController.ReturnToPlot, watchdog) runs Stop() -> clearAll().
 -- v12: "start" first takes the camera over from the bullet cam (BulletCam.TakeHandoff): after a successful shot the
@@ -95,7 +97,7 @@ local folder: Folder? = nil
 local saved = nil -- { type, subject, cframe, fov }
 local center = Vector3.zero -- ground point of the action
 local faceDir = Vector3.new(0, 0, 1) -- horizontal direction from the point toward the camera side
-local sizeScale = 1
+local sizeScale = 1 -- final size of the monster: used by the reveal (and the simple egg) only, it would be a spoiler before
 local camGoal: CFrame? = nil
 local fovGoal = 55
 local camSpeed = 6
@@ -303,6 +305,75 @@ local function buildEgg(s: number, mut: number): Model
 	return fallbackEgg(s)
 end
 
+-- how much of the egg show this device gets (see research/EGG_GROWTH_DESIGN.md, section 9)
+local function eggFx(): any
+	local tier, calm, phone = "FULL", false, false
+	pcall(function()
+		tier = (require(Client:WaitForChild("FxTier", 1)) :: any).Get()
+	end)
+	pcall(function()
+		calm = (game:GetService("GuiService") :: any).ReducedMotionEnabled == true
+	end)
+	pcall(function()
+		local uis = game:GetService("UserInputService")
+		phone = uis.TouchEnabled and not uis.MouseEnabled
+	end)
+	if tier == "OFF" then
+		return { over = 0.5, shake = 0, chips = 0, calm = calm }
+	elseif tier == "LITE" then
+		return { over = 1, shake = 0.5, chips = 3, calm = calm }
+	end
+	return { over = 1, shake = 1, chips = if phone then 6 else 10, calm = calm }
+end
+
+-- wild monsters that walk between the camera and the egg are hidden on this client while the show runs
+local shy: { [BasePart]: number } = {}
+local shyGui: { [BillboardGui]: boolean } = {}
+local shyModels: { [Instance]: boolean } = {}
+local shyAt = 0
+local function clearView(now: number, camDir: Vector3)
+	if now - shyAt < 0.15 then
+		return
+	end
+	shyAt = now
+	local wild = workspace:FindFirstChild("ClientWild")
+	for _, m in ipairs(if wild then wild:GetChildren() else {}) do
+		if m:IsA("Model") then
+			if not shyModels[m] then
+				local d = m:GetPivot().Position - center
+				local along = math.clamp(d.X * camDir.X + d.Z * camDir.Z, -3, 20)
+				if (Vector3.new(d.X, 0, d.Z) - camDir * along).Magnitude < 9 then
+					shyModels[m] = true
+				end
+			end
+			if shyModels[m] then
+				for _, p in ipairs(m:GetDescendants()) do
+					if p:IsA("BasePart") and p.LocalTransparencyModifier ~= 1 then
+						shy[p] = p.LocalTransparencyModifier or 0
+						p.LocalTransparencyModifier = 1
+					elseif p:IsA("BillboardGui") and p.Enabled then
+						shyGui[p] = true
+						p.Enabled = false
+					end
+				end
+			end
+		end
+	end
+end
+local function showWild()
+	for p, x in pairs(shy) do
+		pcall(function()
+			p.LocalTransparencyModifier = x
+		end)
+	end
+	for g in pairs(shyGui) do
+		pcall(function()
+			g.Enabled = true
+		end)
+	end
+	shy, shyGui, shyModels = {}, {}, {}
+end
+
 local function destroyModel(rec)
 	if rec and rec.model then
 		rec.model:Destroy()
@@ -312,8 +383,8 @@ end
 ----------------------------------------------------------------------------
 -- camera
 ----------------------------------------------------------------------------
-local function frameShot(height: number)
-	local d = 10 + 6 * sizeScale
+local function frameShot(height: number, scale: number?)
+	local d = 10 + 6 * (scale or sizeScale)
 	local dir = (CFrame.Angles(0, math.rad(32), 0) * faceDir).Unit
 	local look = center + Vector3.new(0, height * 0.45, 0)
 	local pos = center + dir * d + Vector3.new(0, height * 0.35 + 2.5, 0)
@@ -358,7 +429,7 @@ end
 -- ink hoops round the monster in its own colours; more of them the rarer its species is (that is known since the scope)
 local function buildVortex(s: number)
 	local sp = Config.Species[s]
-	vortex = vfx("Swirl", center, { rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, scale = sizeScale })
+	vortex = vfx("Swirl", center, { rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, scale = 1 })
 end
 
 local function clearVortex()
@@ -386,6 +457,7 @@ local function clearRays()
 end
 
 local function clearAll()
+	showWild()
 	clearVortex()
 	clearRays()
 	if show then
@@ -456,15 +528,18 @@ local function onRender(dt: number)
 		end
 	end
 	if show then
-		show:Step(now)
+		show:Step(show:Now())
+		if not show.hatched then
+			clearView(now, show.camDir)
+		end
 	end
 	if cam then
 		if cam.CameraType ~= Enum.CameraType.Scriptable then
 			cam.CameraType = Enum.CameraType.Scriptable
 		end
-		local goal, fov, shake = camGoal, fovGoal, nil
+		local goal, fov, shake, speed = camGoal, fovGoal, nil, camSpeed
 		if show then
-			goal, fov, shake = show:Camera(now)
+			goal, fov, shake, speed = show:Camera(show:Now())
 		end
 		if handOrbit and show then
 			handOrbit = nil -- the egg scene takes over: glide on from wherever the orbit is
@@ -485,7 +560,7 @@ local function onRender(dt: number)
 				handOrbit = nil
 			end
 		elseif goal then
-			local a = 1 - math.exp(-dt * camSpeed)
+			local a = 1 - math.exp(-dt * speed)
 			local base = (camBase or cam.CFrame):Lerp(goal, a)
 			camBase = base
 			cam.FieldOfView += (fov - cam.FieldOfView) * a
@@ -668,8 +743,8 @@ local function begin(result)
 		if side.X * (0 - center.X) < 0 then
 			side = -side
 		end
-		local camPos = center - back * (9 + 5 * sizeScale) + side * (4 + 3 * sizeScale) + Vector3.new(0, 3 + 3 * sizeScale, 0)
-		local lookAt = center + back * (6 + 2 * sizeScale) + Vector3.new(0, 2.5 * sizeScale, 0)
+		local camPos = center - back * (14) + side * (7) + Vector3.new(0, 6, 0)
+		local lookAt = center + back * (8) + Vector3.new(0, 2.5, 0)
 		local flat = Vector3.new(camPos.X - center.X, 0, camPos.Z - center.Z)
 		faceDir = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, -1)
 
@@ -729,7 +804,7 @@ local function begin(result)
 		-- stand-in of the hit monster spinning inside the portal
 		local s = speciesOf(result)
 		local m = buildMonster(s, 1)
-		local h = 6 * sizeScale
+		local h = 6
 		if m then
 			sanitize(m)
 			m.Parent = getFolder()
@@ -770,7 +845,7 @@ local function begin(result)
 		end
 		fovGoal = 55
 		camSpeed = 4
-		frameShot(6 * sizeScale)
+		frameShot(6, 1)
 		if cam and camGoal then
 			cam.CameraType = Enum.CameraType.Scriptable
 			cam.CFrame = camGoal
@@ -827,10 +902,8 @@ end
 -- legacy egg (only when EggShow could not be created): wobbling egg on the ground
 local function legacyEgg(result)
 	local s = speciesOf(result)
-	local mut = petField(result, "m", 1)
-	local model = buildEgg(s, mut)
+	local model = buildEgg(s, 1)
 	sanitize(model)
-	scaleModel(model, sizeScale)
 	model.Parent = getFolder()
 	local ok, base, rel, size = pcall(placeOnGround, model, center, faceDir)
 	if not ok then
@@ -838,18 +911,38 @@ local function legacyEgg(result)
 		return
 	end
 	egg = { model = model, base = base, rel = rel, born = os.clock() }
-	local h = (typeof(size) == "Vector3" and size.Y) or 6.4 * sizeScale
-	buildRays(h)
+	local h = (typeof(size) == "Vector3" and size.Y) or 6.4
 	camSpeed = math.max(camSpeed, 3)
-	frameShot(h)
+	frameShot(h, 1.6)
 	Effects.Sound("land")
+end
+
+-- the egg of a species without sparkles and lights: during the growth only the egg itself changes
+local function plainEgg(s: number, mut: number): Model
+	local m = buildEgg(s, mut)
+	sanitize(m)
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("ParticleEmitter") or d:IsA("PointLight") then
+			d:Destroy()
+		end
+	end
+	return m
+end
+
+-- a repainted part of a Rainbow egg joins the moving rainbow like a built one
+local function paintPart(part: BasePart, src: BasePart)
+	local off = src:GetAttribute("HueOffset")
+	if off ~= nil then
+		part:SetAttribute("HueOffset", off)
+		game:GetService("CollectionService"):AddTag(part, "Rainbow")
+	end
 end
 
 local function stageEgg(result)
 	lastStageAt = os.clock()
 	clearVortex()
 	if standIn then
-		Effects.Flash(center + Vector3.new(0, 3 * sizeScale, 0), 6 * sizeScale)
+		Effects.Flash(center + Vector3.new(0, 3, 0), 6)
 		destroyModel(standIn)
 		standIn = nil
 	end
@@ -863,46 +956,27 @@ local function stageEgg(result)
 	local mut = petField(result, "m", 1)
 	local sp = Config.Species[s]
 	local ok, res = pcall(function()
+		local o: any = {
+			folder = getFolder(), now = os.clock(), center = center, toCam = faceDir, config = Config, rarity = (sp and sp.rarity) or 1,
+			z = petField(result, "z", 1), m = mut, fx = eggFx(), eye = if sp and sp.rarity >= 7 then Color3.fromRGB(255, 38, 38) else nil,
+			sound = Effects.Sound, burst = Effects.Burst, vfx = vfx,
+		}
 		if nestCF then
 			-- the very egg that stood in the pen: same model, same size, same place
 			local em = require(Shared:WaitForChild("EggModels"))
 			local look = CFrame.lookAt(center, center + faceDir):VectorToObjectSpace(nestCF.LookVector)
-			return EggShow.new({
-				folder = getFolder(), now = os.clock(), center = center, toCam = faceDir, scale = 1, rarity = (sp and sp.rarity) or 1,
-				config = Config, egg = em.Build(result.eggKind), mode = "nest", nestH = em.NEST_H, yaw0 = math.atan2(-look.X, -look.Z),
-				sound = Effects.Sound, flash = Effects.Flash, burst = Effects.Burst,
-			})
+			o.egg, o.mode, o.nestH, o.yaw0 = em.Build(result.eggKind), "nest", em.NEST_H, math.atan2(-look.X, -look.Z)
+			return EggShow.new(o)
 		end
-		local eggModel = buildEgg(s, mut)
-		sanitize(eggModel)
-		scaleModel(eggModel, sizeScale)
-		local momS = if fromShot then s else motherSpecies(s)
-		local mom = scaledMonster(momS, 1, sizeScale)
-		return EggShow.new({
-			folder = getFolder(),
-			now = os.clock(),
-			center = center,
-			toCam = faceDir,
-			scale = sizeScale,
-			rarity = (sp and sp.rarity) or 1,
-			config = Config,
-			monster = mom,
-			egg = eggModel,
-			mode = if fromShot then "drop" else "walk",
-			sound = function(name, pitch, vol)
-				Effects.Sound(name, pitch, vol)
-			end,
-			flash = function(pos, dia, col)
-				Effects.Flash(pos, dia, col)
-			end,
-			burst = function(pos, col, sc)
-				Effects.Burst(pos, col, sc)
-			end,
-		})
+		o.egg = plainEgg(s, 1) -- Normal size, no mutation: both come later, on the egg
+		o.paint = if mut > 1 then plainEgg(s, mut) else nil
+		o.paintPart = paintPart
+		o.monster = scaledMonster(if fromShot then s else motherSpecies(s), 1, 1)
+		o.mode = if fromShot then "drop" else "walk"
+		return EggShow.new(o)
 	end)
 	if ok and res then
 		show = res
-		camSpeed = 4
 		fovGoal = 55
 	else
 		warn("[Cinematic] egg show failed, using the simple egg:", res)
@@ -919,16 +993,36 @@ end
 local function stageSettle()
 	lastStageAt = os.clock()
 	if show then
-		show:Settle(os.clock())
+		show:Settle(show:Now())
+	end
+	setDark(false) -- the egg grows in plain daylight
+end
+
+local function stageGrow(k: number)
+	lastStageAt = os.clock()
+	if show then
+		show:Grow(k, show:Now())
+	elseif egg and egg.model then -- the simple egg just steps up
+		local from, to = Config.Sizes[egg.k or 1], Config.Sizes[k]
+		if from and to then
+			egg.k = k
+			local g = to.scale / from.scale
+			scaleModel(egg.model, g)
+			local r = egg.rel
+			egg.rel = CFrame.new(r.Position * g) * (r - r.Position)
+		end
+	end
+	if k >= 8 then
+		pcall(function()
+			(require(Client:WaitForChild("Audio", 1)) :: any).Duck("egg")
+		end)
 	end
 end
 
 local function stageCrack(n: number)
 	lastStageAt = os.clock()
 	if show then
-		show:Crack(n, os.clock())
-		local h = show.eggH or 6
-		vfx("EggCrack", center + Vector3.new(0, (show.pedH or 0) + h * 0.5, 0), n, h * 0.42, show:_glow(os.clock()))
+		show:Crack(n, show:Now())
 	end
 end
 
@@ -936,8 +1030,9 @@ local function stageHatch()
 	lastStageAt = os.clock()
 	grade("Flash", "hatch")
 	if show then
-		show:Hatch(os.clock())
-		camSpeed = 5
+		show:SetRate(1)
+		show:Hatch(show:Now())
+		showWild()
 		setDark(false)
 		return
 	end
@@ -972,13 +1067,13 @@ local function stageReveal(result)
 		return
 	end
 	if show then
-		show:Reveal(model, os.clock())
+		show:Reveal(model, show:Now())
 		setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
 		local h = show:RevealHeight()
 		local sp = Config.Species[s]
-		buildRays(h, show.pedH, sp and sp.rarity)
-		camSpeed = 4
-		local mid, floorY = center + Vector3.new(0, show.pedH + h * 0.5, 0), center.Y
+		local pedTop = show:_pedTop(show:Now())
+		buildRays(h, pedTop, sp and sp.rarity)
+		local mid, floorY = center + Vector3.new(0, pedTop + h * 0.5, 0), center.Y
 		task.delay(0.5, function() -- the monster has landed on the pedestal
 			if active and show then
 				vfx("Reveal", mid, { height = h, rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, z = petField(result, "z", 1), m = mut, ground = floorY })
@@ -1054,6 +1149,19 @@ local function onStage(stage: string, result)
 		stageEgg(result)
 	elseif stage == "settle" then
 		stageSettle()
+	elseif string.sub(stage, 1, 4) == "grow" then
+		stageGrow(tonumber(string.sub(stage, 5)) or 1)
+	elseif stage == "paint" then
+		lastStageAt = os.clock() -- (EggShow paints by itself, at the same time)
+	elseif stage == "jump" then
+		lastStageAt = os.clock()
+		if show then
+			show:Jump(show:Now())
+		end
+	elseif stage == "fast" or stage == "slow" then
+		if show then
+			show:SetRate(if stage == "fast" then 2.5 else 1)
+		end
 	elseif stage == "crack1" or stage == "crack2" or stage == "crack3" then
 		stageCrack(tonumber(string.sub(stage, 6)) or 1)
 	elseif stage == "hatch" then

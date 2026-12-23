@@ -5,12 +5,13 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Store = require(script.Parent:WaitForChild("Store"))
+local Gloss = require(script.Parent:WaitForChild("UI"):WaitForChild("Gloss"))
 
 local HunterMark = {}
 
 local player = Players.LocalPlayer
 local gui: BillboardGui? = nil
-local label: TextLabel? = nil
+local label: GuiObject? = nil
 local showing = false
 
 local function questsDone(snap: any): number
@@ -76,25 +77,51 @@ local function ensureGui(): boolean
 	g.Adornee = head
 	g.AlwaysOnTop = true
 	g.LightInfluence = 0
-	g.Size = UDim2.fromScale(3.2, 4.6) -- studs (scales with distance like a world object)
+	g.Size = UDim2.fromScale(3.6, 3.6) -- studs (scales with distance like a world object)
 	g.StudsOffsetWorldSpace = Vector3.new(0, 7.6, 0) -- above the name tag
 	g.MaxDistance = 400
 	g.ResetOnSpawn = false
-	local t = Instance.new("TextLabel")
+	-- glossy red badge with a white "!". Everything in Scale (no pixel strokes), so it keeps its look at every distance.
+	local t = Instance.new("Frame")
 	t.Name = "Mark"
 	t.BackgroundTransparency = 1
 	t.Size = UDim2.fromScale(1, 1)
 	t.AnchorPoint = Vector2.new(0.5, 0.5)
 	t.Position = UDim2.fromScale(0.5, 0.5)
-	t.Font = Enum.Font.FredokaOne
-	t.Text = "!"
-	t.TextScaled = true
-	t.TextColor3 = Color3.fromRGB(255, 45, 45)
-	t.TextStrokeTransparency = 1
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.Color = Color3.fromRGB(70, 0, 0)
-	stroke.Parent = t
+	local red = Gloss.Palettes.red
+	local function disc(name: string, z: number, w: number, h: number, y: number, color: Color3): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BorderSizePixel = 0
+		f.BackgroundColor3 = color
+		f.AnchorPoint = Vector2.new(0.5, 0)
+		f.Position = UDim2.fromScale(0.5, y)
+		f.Size = UDim2.fromScale(w, h)
+		f.ZIndex = z
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0.5, 0)
+		c.Parent = f
+		f.Parent = t
+		return f
+	end
+	local WHITE = Color3.new(1, 1, 1)
+	disc("Outline", 1, 1, 1, 0, red.ink)
+	disc("Rim", 2, 0.9, 0.9, 0.05, red.lip)
+	disc("Light", 3, 0.9, 0.82, 0.05, red.hi)
+	local face = disc("Face", 4, 0.84, 0.76, 0.08, WHITE)
+	local fg = Instance.new("UIGradient")
+	fg.Rotation = 90
+	fg.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, red.hi), ColorSequenceKeypoint.new(0.42, red.mid), ColorSequenceKeypoint.new(0.86, red.low), ColorSequenceKeypoint.new(1, red.bounce) })
+	fg.Parent = face
+	local shine = disc("Shine", 5, 0.6, 0.3, 0.1, WHITE)
+	local sg = Instance.new("UIGradient")
+	sg.Rotation = 90
+	sg.Transparency = NumberSequence.new(0.35, 1)
+	sg.Parent = shine
+	for i, d in ipairs({ { "BarInk", red.ink, 0.3, 0.52, 0.27, 0.2 }, { "Bar", WHITE, 0.19, 0.4, 0.17, 0.225 } }) do
+		disc(d[1] :: string, 5 + i, d[3] :: number, d[4] :: number, 0.13 + (i - 1) * 0.05, d[2] :: Color3)
+		disc((d[1] :: string) .. "Dot", 5 + i, d[5] :: number, d[5] :: number, 0.6 + (i - 1) * 0.05, d[2] :: Color3)
+	end
 	t.Parent = g
 	g.Enabled = showing
 	g.Parent = player:WaitForChild("PlayerGui")

@@ -16,7 +16,8 @@
 --
 -- API: Muzzle(pos, dir, gun, opts?), Tracer(from, to, color), Hoop(pos, dir, color), Impact(pos, opts), Miss(pos, color?),
 --   TooFar(pos), TooSlow(pos), Catch(pos, opts) , Swirl(center, opts) -> handle, Rays(center, opts) -> handle,
---   Reveal(center, opts), EggCrack(pos, n, r, color), Star(pos, r, color, pri?), Bricks(pos, color, scale?, pri?),
+--   Reveal(center, opts), EggCrack(pos, n, r, color), EggGrow(pos, r, z, opts), EggCrouch(foot, r), FloorCracks(ground, r) -> handle,
+--   LensHit(), EggPaint(pos, r), EggBurst(pos, r, opts), Star(pos, r, color, pri?), Bricks(pos, color, scale?, pri?),
 --   TrainHit(pos, dummyIndex, manual) -> combo, CashPop(parent, x, y, z), PenUpgrade(cf, size), ZoneUnlocked(c1, c2),
 --   FlightLines(on, color?), GunLook(gun), Watch(store), Clear(), Stats(). handle:Stop() lets a held shape leave.
 local RunService = game:GetService("RunService")
@@ -232,7 +233,7 @@ local function frame(sh: any, cam: any)
 		local S = SCREEN_D * cam.tan
 		sh.R, sh.U, sh.N = cf.RightVector, cf.UpVector, -cf.LookVector
 		sh.O = cf.Position + cf.LookVector * SCREEN_D + sh.R * (x * S) + sh.U * (y * S)
-		sh.S, sh.gap, sh.L = S, 0.012, sh.N
+		sh.S, sh.gap, sh.L = S * (sh.k or 1), 0.012, sh.N
 		return
 	end
 	local at: Vector3 = sh.at
@@ -441,10 +442,10 @@ local function star(at: Vector3, r: number, main: Color3, o: any?): any
 		n = math.max(5, floor(n * (if tr == "LITE" then 0.7 else 0.5)))
 	end
 	local hold, leave = p.hold or 0.08, p.leave or 0.24
-	local sh = shape(p.plane or "face", { at = at, r = r, x = p.x, y = p.y, pri = p.pri, delay = p.delay, life = 0.045 + hold + leave, dir = p.dir, back = p.back })
+	local sh = shape(p.plane or "face", { at = at, r = r, x = p.x, y = p.y, pri = p.pri, delay = p.delay, life = 0.045 + hold + leave, dir = p.dir, back = p.back, k = p.k })
 	local a0 = p.a0 or rnd(0, TAU)
 	local spikes = {}
-	local under, core = p.under or INK, p.core or light(main)
+	local under, core = p.under or INK, if p.core == false then nil else p.core or light(main)
 	for i = 1, n do
 		local a = a0 + (i / n) * TAU + (if p.even then 0 else rnd(-0.12, 0.12) * 10 / n)
 		local L = if p.even then (if i % 2 == 0 then 1 else p.even) elseif i % 2 == 0 then rnd(0.85, 1.05) else rnd(0.5, 0.72)
@@ -453,7 +454,7 @@ local function star(at: Vector3, r: number, main: Color3, o: any?): any
 		end
 		local w = (p.w or 0.42) * (0.7 + 0.5 * L) * 10 / math.max(n, 7)
 		table.insert(spikes, { a = a, L = L, w = w, i1 = ink(sh, under, 0), i2 = ink(sh, main, 1),
-			i3 = if tr ~= "OFF" and (n <= 7 or i % 2 == 0) then ink(sh, core, 2) else nil })
+			i3 = if tr ~= "OFF" and core and (n <= 7 or i % 2 == 0) then ink(sh, core, 2) else nil })
 	end
 	sh.step = function(s, t)
 		local g = if t < 0.045 then 0.45 + 0.55 * (t / 0.045) else 1 + 0.06 * out3((t - 0.045) / (hold + leave))
@@ -572,7 +573,7 @@ end
 local function paths(plane: string, at: Vector3?, r: number, list: { any }, o: any?): any
 	local p = o or {}
 	local tin, hold, leave = p.tin or 0.08, p.hold or 0.12, p.leave or 0.2
-	local sh = shape(plane, { at = at, r = r, x = p.x, y = p.y, dir = p.dir, pri = p.pri, delay = p.delay, life = tin + hold + leave, back = p.back })
+	local sh = shape(plane, { at = at, r = r, x = p.x, y = p.y, dir = p.dir, pri = p.pri, delay = p.delay, leave = leave, life = if p.held then HELD_MAX else tin + hold + leave, back = p.back })
 	for _, q in ipairs(list) do
 		q.i, q.o = {}, {}
 		for k = 1, #q.pts / 2 - 1 do
@@ -582,8 +583,8 @@ local function paths(plane: string, at: Vector3?, r: number, list: { any }, o: a
 			q.i[k] = ink(sh, q.c, 1)
 		end
 	end
-	sh.step = function(s, t)
-		local k, e = clamp(t / tin, 0, 1), clamp((t - tin - hold) / leave, 0, 1)
+	sh.step = function(s, t, _, _, stop)
+		local k, e = clamp(t / tin, 0, 1), if p.held then stop else clamp((t - tin - hold) / leave, 0, 1)
 		for _, q in ipairs(list) do
 			local n = #q.i
 			for j = 1, n do
@@ -1254,7 +1255,7 @@ local function sizeReveal(at: Vector3, r: number, z: number, ground: number?)
 	for _, s in ipairs({ { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } }) do
 		table.insert(list, { pts = { s[1] * (1 - L), s[2], s[1], s[2], s[1], s[2] * (1 - L) }, w = 0.1 + 0.012 * z, c = col })
 	end
-	paths("face", at, r * 1.02, list, { tin = 0.05, hold = 0.2 + 0.02 * z, leave = 0.26, fly = 0.25 + 0.05 * z, back = -r * 0.8 })
+	paths("face", at, r * 1.02, list, { tin = 0.05, hold = 0.08, leave = 0.26, fly = 0.25 + 0.05 * z, back = -r * 0.8 })
 	if z >= 4 and ground then
 		local cr = {}
 		local n = clamp(z + 1, 5, 8)
@@ -1305,7 +1306,7 @@ end
 ----------------------------------------------------------------------------
 -- eggs
 ----------------------------------------------------------------------------
--- crack n of 3: a bigger black split each time, and shell chips
+-- crack n of 3: black splits run over the shell from where it was hit, further each time; they stay inside its outline
 function Vfx.EggCrack(pos: Vector3, n: number, r: number, color: Color3?)
 	pcall(function()
 		if tier() == "OFF" then
@@ -1313,11 +1314,115 @@ function Vfx.EggCrack(pos: Vector3, n: number, r: number, color: Color3?)
 		end
 		local list = {}
 		local a0 = rnd(0, TAU)
-		local arms = 1 + 2 * n -- 3, 5, 7
+		local arms = 2 + n
 		for i = 1, arms do
-			table.insert(list, { pts = jag(cos(a0 + i / arms * TAU) * 0.35, sin(a0 + i / arms * TAU) * 0.35, a0 + i / arms * TAU, 0.45 + 0.22 * n, 3, 0.1), w = 0.1 + 0.03 * n, c = if i % 2 == 0 then PAPER else vivid(color), taper = true })
+			local a = a0 + i / arms * TAU + rnd(-0.25, 0.25)
+			table.insert(list, { pts = jag(cos(a) * 0.04, sin(a) * 0.04, a, (0.34 + 0.15 * n) * rnd(0.75, 1.05), 4, 0.085), w = 0.05 + 0.014 * n, c = INK, taper = true })
 		end
-		paths("face", pos, r * 1.25, list, { tin = 0.05, hold = 0.07 + 0.03 * n, leave = 0.14, back = -r * 1.1 })
+		paths("face", pos, r * 1.15, list, { tin = 0.05, hold = 0.12, leave = 0.1, back = -r * 1.15, edge = false })
+		-- one short jolt mark on each side in the rarity colour
+		arcs("face", pos, r * (1.32 + 0.06 * n), { { r = 1, a = 0.55, span = 0.7, w = 0.05 + 0.015 * n, c = vivid(color) }, { r = 1, a = 0.55 + math.pi, span = 0.7, w = 0.05 + 0.015 * n, c = vivid(color) } }, { spin = 0, grow = 0.25, hold = 0.04, leave = 0.12, back = -r * 0.2 })
+	end)
+end
+
+-- the colour of a size: tint, words and the inner strokes of the star (same as PanelKit.SizeStyle)
+local SIZE_RGB = { rgb(255, 255, 255), rgb(53, 196, 42), rgb(47, 123, 255), rgb(154, 60, 240), rgb(255, 178, 26), rgb(232, 32, 47), rgb(255, 122, 217), rgb(255, 122, 217) }
+
+-- one growth hit: a flat ink star BEHIND the egg (the egg stays the brightest thing) and chips off its foot.
+-- pos = middle of the egg at its peak, r = its half height there. o: ground, chips, colors
+function Vfx.EggGrow(pos: Vector3, r: number, z: number, opts: any?)
+	pcall(function()
+		if tier() == "OFF" then
+			return
+		end
+		local o = opts or {}
+		local full, still = tier() == "FULL", calm()
+		local col = SIZE_RGB[clamp(z, 1, 8)]
+		-- the spikes have to come out from behind the shell; they are gone well before the next hit (0.66 s)
+		star(pos, r * 1.72, col, { n = if still then 6 elseif full then (if phone then 12 else 18) else 10, w = if full and not phone and not still then 0.3 else 0.36, core = false, even = 0.8,
+			hold = if still then 0.3 else 0.1, leave = 0.22, back = r * 1.15 })
+		if still then
+			return
+		end
+		if full then -- two brush marks run round it
+			arcs("face", pos, r * 1.2, { { r = 1.05, a = 0.5, span = 1.5, w = 0.1, c = INK }, { r = 1.05, a = 0.5 + math.pi, span = 1.5, w = 0.1, c = INK } }, { spin = 2, grow = 0.3, hold = 0.06, leave = 0.24, delay = 0.04, back = r * 0.4 })
+		end
+		local n = tonumber(o.chips) or 10
+		if n > 0 and o.colors then
+			local ground = o.ground or pos.Y - r
+			bricks(V3(pos.X, ground + 0.8, pos.Z), { n = if full then n else n * 2, colors = o.colors, size = 0.5 + 0.06 * z, speed = 9 + z, up = 9 + z, scatter = r * 0.55, floor = ground, life = 0.62 })
+		end
+	end)
+end
+
+-- the crouch before a hit: two short ink arcs hug the foot
+function Vfx.EggCrouch(foot: Vector3, r: number)
+	pcall(function()
+		if tier() == "OFF" or calm() then
+			return
+		end
+		arcs("flat", foot, r * 1.25, { { r = 1, a = 3.4, span = 1.1, w = 0.13, c = INK }, { r = 1, a = 5.3, span = 1.1, w = 0.13, c = INK } }, { spin = 0, from = 1.35, grow = -0.12, tin = 0.1, hold = 0.04, leave = 0.08 })
+	end)
+end
+
+-- cracks in the floor that stay until handle:Stop()
+function Vfx.FloorCracks(ground: Vector3, r: number): any
+	local sh: any = nil
+	pcall(function()
+		if tier() == "OFF" then
+			return
+		end
+		local list = {}
+		local n = if tier() == "FULL" and not phone then 8 else 5
+		for i = 1, n do
+			local a = i / n * TAU + rnd(-0.2, 0.2)
+			table.insert(list, { pts = jag(cos(a) * 0.25, sin(a) * 0.25, a, rnd(0.55, 0.95), 3, 0.09), w = 0.075, c = INK, taper = true })
+		end
+		sh = paths("flat", ground + UP * 0.08, r, list, { tin = 0.1, held = true, leave = 0.2, edge = false })
+	end)
+	return if sh then { Stop = function()
+		sh.stopAt = sh.stopAt or os.clock()
+	end } else nil
+end
+
+-- the shell touches the lens: one small ink star on the glass
+function Vfx.LensHit()
+	pcall(function()
+		if tier() == "OFF" or calm() then
+			return
+		end
+		star(V0, 1, PAPER, { plane = "screen", k = 0.34, x = 0.28, y = 0.42, n = 9, core = false, hold = 0.12, leave = 0.2 })
+	end)
+end
+
+-- the wipe that brings the colours of a mutation: one broad ink mark runs up over the shell
+function Vfx.EggPaint(pos: Vector3, r: number)
+	pcall(function()
+		if tier() == "OFF" then
+			return
+		end
+		slashes("face", pos, r, { { x = -0.1, y = 0, a = 1.1, len = 3.4, w = 0.3, c = PAPER, bow = 0.05 }, { x = 0.45, y = -0.1, a = 1.1, len = 2.8, w = 0.14, c = INK, bow = 0.05, delay = 0.05 } }, { hold = 0.1, leave = 0.2, back = -r * 1.3 })
+	end)
+end
+
+-- the hatch: a drawn burst as big as the egg, no white screen. o: color (rarity), colors (shell), level 0..3, ground
+function Vfx.EggBurst(pos: Vector3, r: number, opts: any?)
+	pcall(function()
+		local o = opts or {}
+		local lv = clamp(tonumber(o.level) or 0, 0, 3)
+		local main = vivid(o.color)
+		local shell = o.colors and o.colors[1] or PAPER
+		star(pos, r * (1.75 + 0.15 * lv), main, { n = 11 + 2 * lv, core = PAPER, w = 0.46, hold = 0.1 + 0.02 * lv, leave = 0.26, back = -r * 0.2 })
+		if tier() == "OFF" then
+			return
+		end
+		arcs("face", pos, r * 1.7, ringArcs(4 + 2 * lv, main, vivid(shell), 0.16), { delay = 0.05, spin = 2.5, grow = 0.5, hold = 0.08, back = -r * 0.1 })
+		if o.ground then
+			arcs("flat", V3(pos.X, o.ground + 0.3, pos.Z), r * 1.5, ringArcs(5, main, PAPER, 0.12), { delay = 0.04, spin = 1, grow = 0.9, hold = 0.06, leave = 0.3 })
+		end
+		if lv >= 2 and tier() == "FULL" and not calm() then
+			speedLines(20, light(main), { at = pos, life = 0.4 })
+		end
 	end)
 end
 

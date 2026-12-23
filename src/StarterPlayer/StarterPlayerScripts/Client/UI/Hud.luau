@@ -8,6 +8,9 @@
 --         centre, left zoom control (W keycap / ZOOM IN, red bar + crosshair knob, S keycap / ZOOM OUT), touch SHOOT, LEAVE.
 --         v6: the zoom bar shows the scope TRAVEL fraction down the lane (knob at the bottom = lane start), biome pill
 --         under the header, no name/rarity pile under the crosshair (only TOO FAR!).
+-- v19: glossy "bubble" look (Gloss.luau, research/UI_RESEARCH.md): candy side buttons, currency pills, gold lucky panel,
+--         jelly bars. The objective line moved from the top centre to just above the hotbar: at the top it covered the
+--         player's own plot tag (name, picture, income), which hangs exactly there in the normal camera.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -18,6 +21,7 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Hotbar = require(script.Parent:WaitForChild("Hotbar"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 
 local New = Theme.New
 local Hud = {}
@@ -32,7 +36,10 @@ local cine = false -- in-world catch cinematic running (Hud.SetCinematic)
 local clockT = 0
 local lastRange: number? = nil
 
-local RED = Theme.HudRed
+local WHITE = Color3.new(1, 1, 1)
+local ROUND = UDim.new(0.5, 0)
+local CENTER = Vector2.new(0.5, 0.5)
+local LINE_INK = Gloss.Colors.Window.Outline -- text that floats over the 3D world: deep navy outline, not black
 local RED_HEX = Theme.HudRedHex
 
 -- training top stack geometry (design units)
@@ -96,90 +103,63 @@ local function hexOf(c: Color3): string
 	return "#" .. c:ToHex()
 end
 
-local function pressFx(btn: GuiButton, scaleObj: Instance)
-	local sc = Theme.ScaleOf(scaleObj)
-	btn.MouseButton1Down:Connect(function()
-		Theme.Tween(sc, 0.06, { Scale = 0.9 })
-	end)
-	local function up()
-		Theme.Tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+-- icon for a Gloss Icon bubble (IconMake): glyph centred in the round bubble
+local function glyph(name: string, k: number): (Instance, number) -> ()
+	return function(parent, z)
+		noInput(Widgets.Icon(name, parent, UDim2.fromScale(k, k * 0.92), UDim2.fromScale(0.5, 0.5), CENTER, z))
 	end
-	btn.MouseButton1Up:Connect(up)
-	btn.MouseLeave:Connect(up)
 end
 
--- SFA left-side square: dark rounded backing, rim, big icon, mixed-case caption under the icon.
--- v13: navy glass tile (calm chrome) with a soft accent rim in the icon's colour, top gloss, drop shadow and the shared
--- hover 1.05 / press 0.94 juice (Theme.Press). accent = rim colour (default the SFA green).
-local function squareButton(parent, name, caption, glyph, size, onClick, accent: Color3?)
-	local holder = New("Frame", { Name = name, BackgroundColor3 = Theme.Ink, BorderSizePixel = 0, Size = UDim2.fromOffset(size, size),
-		ZIndex = 2, Parent = parent })
-	Theme.Corner(holder, 14)
-	local sh = Theme.Shadow(holder, UDim2.new(1, 0, 1, 0), UDim2.new(), nil, 1, UDim.new(0, 14), 0.55, 4)
-	sh.Name = "Shadow"
-	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), ZIndex = 3, Parent = holder })
-	Theme.Corner(btn, 11)
-	local ac = accent or Color3.fromHex("43d65a")
-	local rim = Theme.Stroke(btn, 2.5, ac:Lerp(Color3.new(1, 1, 1), 0.15), true)
-	rim.Transparency = 0.1
-	Theme.Gradient(btn, Color3.fromHex("343c5c"):Lerp(ac, 0.12), Color3.fromHex("141826"), 90)
-	Theme.Gloss(btn, 3, UDim.new(0, 11), 0.42, 0.72)
-	local isz = math.floor(size * 0.74)
-	Widgets.Icon(glyph, btn, UDim2.fromOffset(isz, math.floor(isz * 40 / 44)), UDim2.new(0.5, 0, 0, math.floor(size * 0.0)), Vector2.new(0.5, 0), 4)
-	Theme.Text({ Name = "Caption", Text = caption, Size = UDim2.new(1, 6, 0, math.floor(size * 0.32)), Position = UDim2.new(0.5, 0, 1, 1),
-		AnchorPoint = Vector2.new(0.5, 1), Max = 24, Stroke = 3, ZIndex = 8, Parent = btn })
-	Theme.Press(btn, holder)
-	btn.Activated:Connect(function()
-		Theme.Sound("click")
-		task.spawn(onClick)
-	end)
-	return holder
+local function squareButton(parent, name, caption, icon, size, onClick, color: string)
+	return Widgets.SquareButton({ Name = name, Parent = parent, Caption = caption, Icon = icon, Px = size, OnClick = onClick, Color = color }).Holder
 end
 
--- v13: dark glass pill behind a HUD readout (range / cash / weather). Grows to the text in fitPill().
-local function glassPill(parent: Instance, name: string, z: number): Frame
-	local f = New("Frame", { Name = name, BackgroundColor3 = Color3.fromHex("0e1120"), BackgroundTransparency = 0.38, BorderSizePixel = 0,
-		ZIndex = z, Parent = parent })
-	Theme.Corner(f, UDim.new(1, 0))
-	local st = Theme.Stroke(f, 1.5, Color3.new(1, 1, 1), true)
-	st.Transparency = 0.82
-	noInput(f)
-	return f
+-- give a Gloss.Pill the width of its text (H = its height, size = its text size). Only works when the text changed.
+local function fitPill(pill: any, text: string, H: number, size: number)
+	if pill.FitText == text then return end
+	pill.FitText = text
+	pill:SetText(text)
+	local left = if pill.Icon then H * 0.4 + math.floor(H * 1.3) / 2 else 0
+	pill.Holder.Size = UDim2.fromOffset(math.ceil(left + H * 0.4 + Theme.TextWidth(text, size) + 10), H)
+end
+
+-- smallest touch target: 44 real pixels (in design units); 0 with a mouse only
+local function touchMin(): number
+	return if UserInputService.TouchEnabled then 44 / math.max(0.1, (ctx and ctx.s) or 1) else 0
 end
 
 ----------------------------------------------------------------------------
 -- builders
 ----------------------------------------------------------------------------
--- BASE: tutorial objective (big white caps, thick dark stroke)
+-- BASE: tutorial / guide line. A small orange (= quests) banner above the hotbar with a tilted target badge.
+local OBJ_H = 42
+local OBJ_TEXT = 24
+local OBJ_LEFT = 50 -- room for the badge
 local function buildObjective(hud)
-	-- v13: dark glass pill behind the objective (readable over bright sky) with a red target glyph; the pill follows the
-	-- label's visibility and is sized to the text. The text gets a white -> warm cream gradient (the lobby's "look here").
-	local pill = glassPill(hud, "ObjectivePill", 2)
-	pill.AnchorPoint = Vector2.new(0.5, 0.5)
-	pill.Visible = false
-	pill.BackgroundTransparency = 0.3
-	E.objPill = pill
-	E.objPillScale = Theme.ScaleOf(pill)
-	local ic = Widgets.Icon("crosshair", pill, UDim2.fromOffset(30, 27), UDim2.new(0, 10, 0.5, 0), Vector2.new(0, 0.5), 3)
-	ic.Name = "Target"
-	E.objective = Theme.Text({ Name = "Objective", Text = "", Size = UDim2.fromOffset(640, 40), AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 56), Max = 36, Stroke = 4, ZIndex = 3, Visible = false, Parent = hud })
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHex("fff0c2")), Parent = E.objective })
-	noInput(E.objective)
+	local b = Gloss.Bubble({ Name = "ObjectivePill", Parent = hud, Color = "orange", Size = UDim2.fromOffset(300, OBJ_H), AnchorPoint = CENTER,
+		Position = UDim2.new(0.5, 0, 1, -90), Radius = 15, Glint = false, Visible = false, ZIndex = 3 })
+	noInput(b.Holder)
+	E.objPill = b.Holder
+	local badge = Gloss.Bubble({ Name = "Target", Parent = b.Holder, Color = "white", Size = UDim2.fromOffset(50, 50), AnchorPoint = CENTER,
+		Position = UDim2.new(0, 15, 0.5, -2), Radius = 17, Shadow = false, Glint = false, ZIndex = 7 })
+	badge.Holder.Rotation = -8
+	glyph("crosshair", 0.74)(badge.Content, 11)
+	E.objective = Theme.Text({ Name = "Objective", Text = "", Size = UDim2.new(1, -OBJ_LEFT - 14, 1, -6), AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, OBJ_LEFT, 0.5, 0), Max = OBJ_TEXT, Stroke = 2.8, StrokeColor = b.Pal.ink, ZIndex = 8, Visible = false, Parent = b.Content })
 	E.objective:GetPropertyChangedSignal("Visible"):Connect(function()
-		pill.Visible = E.objective.Visible and E.objective.Text ~= ""
+		b.Holder.Visible = E.objective.Visible and E.objective.Text ~= ""
 	end)
 end
 
--- size / place the objective pill around the current text (called on text change and on layout)
+-- size the banner to the current text (called on text change and on layout)
 local function fitObjectivePill()
 	local l, pill = E.objective, E.objPill
 	if not l or not pill then return end
-	local ts = math.min(36, l.Size.Y.Offset)
-	local tw = math.min(l.Size.X.Offset, Theme.TextWidth(l.Text, ts))
-	pill.Size = UDim2.fromOffset(tw + 92, ts + 12)
-	pill.Position = UDim2.new(0.5, -4, 0, l.Position.Y.Offset + l.Size.Y.Offset / 2)
+	local key = l.Text .. "|" .. math.floor(E.objMaxW or 640)
+	if key ~= E.objKey then
+		E.objKey = key
+		pill.Size = UDim2.fromOffset(math.min(E.objMaxW or 640, Theme.TextWidth(l.Text, OBJ_TEXT) + OBJ_LEFT + 24), OBJ_H)
+	end
 	pill.Visible = l.Visible and l.Text ~= ""
 end
 
@@ -197,48 +177,43 @@ local function buildTop(hud)
 		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
 	local ic = Widgets.Icon("crosshair", row, UDim2.fromOffset(40, 36), nil, nil, 3)
 	ic.LayoutOrder = 1
-	E.rangeText = autoText({ Name = "Range", Text = "RANGE: 0", TextSize = 36, Height = 42, Stroke = 3.5, ZIndex = 3, LayoutOrder = 2, Parent = row })
+	E.rangeText = autoText({ Name = "Range", Text = "RANGE: 0", TextSize = 36, Height = 42, Stroke = 4, StrokeColor = LINE_INK, ZIndex = 3, LayoutOrder = 2, Parent = row })
 	E.rangeText.RichText = true
 	-- "x2 0:12" while the 2X TRAIN boost runs, just right of the RANGE line
-	E.t2Timer = Theme.Text({ Name = "Train2xTimer", Text = "", Size = UDim2.fromOffset(110, 28), AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(1, 6, 0, 21), Max = 24, Stroke = 3, Color = Color3.fromHex("d79bff"), XAlign = "Left", ZIndex = 3,
-		Visible = false, Parent = top })
-	noInput(E.t2Timer)
+	E.t2Timer = Gloss.Pill({ Name = "Train2xTimer", Color = "purple", Text = "x2 0:00", Size = UDim2.fromOffset(100, 28), Max = 19, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, 8, 0, 21), ZIndex = 3, Visible = false, Parent = top })
+	noInput(E.t2Timer.Holder)
 
 	-- line 2: NEXT: <BIOME in its ground colour>
-	E.nextText = Theme.Text({ Name = "Next", Text = "NEXT:", Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 42),
-		Max = 26, Stroke = 3, ZIndex = 3, Parent = top })
+	E.nextText = Theme.Text({ Name = "Next", Text = "NEXT:", Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 41),
+		Max = 25, Stroke = 3, StrokeColor = LINE_INK, ZIndex = 3, Parent = top })
 	E.nextText.RichText = true
 
-	-- line 3: near-black pill with red fill growing from the left, "23 / 25"
-	local track = New("Frame", { Name = "RangeBar", BackgroundColor3 = Color3.fromHex("1d1d26"), BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 73), Size = UDim2.new(1, 0, 0, 27), ZIndex = 2, Parent = top })
-	Theme.Corner(track, UDim.new(1, 0))
-	Theme.Stroke(track, 3, Color3.fromHex("0b0b10"), true)
-	local clip = New("Frame", { Name = "FillClip", BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(3, 3),
-		Size = UDim2.new(1, -6, 1, -6), ZIndex = 3, Parent = track })
-	local fill = New("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(0, 1),
-		ZIndex = 3, Parent = clip })
-	Theme.Corner(fill, UDim.new(1, 0))
-	Theme.Gradient(fill, Color3.fromHex("ff6b6b"), Color3.fromHex("d42a2a"), 90)
-	E.fill = fill
-	E.progText = Theme.Text({ Name = "BarText", Text = "", Size = UDim2.new(1, -24, 1, -8), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), Max = 18, Stroke = 2.5, ZIndex = 5, Parent = track })
+	-- line 3: jelly bar, red fill, "23 / 25"
+	E.rangeBar = Gloss.Bar({ Name = "RangeBar", Parent = top, Color = "red", Position = UDim2.fromOffset(0, 73), Size = UDim2.new(1, 0, 0, 28),
+		Text = " ", Max = 19, ZIndex = 2 })
+	E.progText = E.rangeBar.Label
 end
 
--- TRAIN: "+15 ⊕ / shot" top left
+-- bar growth without the shine: it moves with every training shot
+local function setRangeBar(v: number)
+	local bar = E.rangeBar
+	if math.abs(v - bar.Value) < 0.0005 then return end
+	local grew = v > bar.Value
+	local old = bar.Fill.Size
+	bar:Set(v, nil, true)
+	if grew and Gloss.Tier() ~= "OFF" then
+		local new = bar.Fill.Size
+		bar.Fill.Size = old
+		Theme.Tween(bar.Fill, 0.25, { Size = new })
+	end
+end
+
+-- TRAIN: target badge + "+15 / shot" top left
 local function buildPerShot(hud)
-	local row = New("Frame", { Name = "PerShot", BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 64), Size = UDim2.fromOffset(0, 34),
-		ZIndex = 2, Visible = false, Parent = hud })
-	row.AutomaticSize = Enum.AutomaticSize.X
-	noInput(row)
-	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
-		Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
-	E.perShot = row
-	E.perShotNum = autoText({ Name = "Gain", Text = "+1", TextSize = 28, Height = 34, Stroke = 3, Color = RED, ZIndex = 3, LayoutOrder = 1, Parent = row })
-	local ic = Widgets.Icon("crosshair", row, UDim2.fromOffset(30, 27), nil, nil, 3)
-	ic.LayoutOrder = 2
-	autoText({ Name = "Per", Text = "/ shot", TextSize = 28, Height = 34, Stroke = 3, ZIndex = 3, LayoutOrder = 3, Parent = row })
+	E.perShot = Gloss.Pill({ Name = "PerShot", Parent = hud, Text = "+1 / shot", Size = UDim2.fromOffset(150, 34), Max = 23, IconColor = "white",
+		IconMake = glyph("crosshair", 0.78), ZIndex = 2, Visible = false })
+	noInput(E.perShot.Holder)
 end
 
 local function buildTrain2x(hud)
@@ -246,24 +221,17 @@ local function buildTrain2x(hud)
 		Position = UDim2.fromScale(0.62, 0.4), Size = UDim2.fromOffset(T2, T2), ZIndex = 3, Visible = false, Parent = hud })
 	E.t2 = holder
 	E.t2Scale = Theme.ScaleOf(holder)
-	local ring = New("Frame", { Name = "Outline", BackgroundColor3 = Theme.Ink, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = holder })
-	Theme.Corner(ring, UDim.new(1, 0))
-	local btn = New("TextButton", { Name = "Btn", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-		Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), ZIndex = 4, Parent = holder })
-	Theme.Corner(btn, UDim.new(1, 0))
-	E.t2Grad = Theme.Gradient(btn, Color3.fromHex("c06bff"), Color3.fromHex("7a2fe0"), 90)
-	Widgets.Icon("hand", btn, UDim2.fromScale(0.58, 0.58), UDim2.fromScale(0.5, 0.47), Vector2.new(0.5, 0.5), 5)
-	Theme.Text({ Name = "X2", Text = "x2", Size = UDim2.fromScale(0.5, 0.36), Position = UDim2.fromScale(1.08, 1.04), AnchorPoint = Vector2.new(1, 1),
-		Max = 30, Stroke = 3.5, ZIndex = 9, Parent = holder })
-	E.t2Cap = Theme.Text({ Name = "Timer", Text = "FREE", Size = UDim2.new(1, 30, 0, 22), Position = UDim2.new(0.5, 0, 1, 6), AnchorPoint = Vector2.new(0.5, 0),
-		Max = 20, Stroke = 3, Color = Theme.OkGreen, ZIndex = 9, Parent = holder })
-	pressFx(btn, btn)
-	btn.Activated:Connect(function()
-		if not t2Shown then return end
-		Theme.Sound("click")
-		ctx.Action("Train2x")
-		Hud._t2PopOut(false)
-	end)
+	local b = Gloss.BubbleButton({ Name = "Bubble", Parent = holder, Color = "purple", Size = UDim2.fromScale(1, 1), H = T2, Radius = ROUND, ZIndex = 3,
+		OnClick = function()
+			if not t2Shown then return end
+			ctx.Action("Train2x")
+			Hud._t2PopOut(false)
+		end })
+	Widgets.Icon("hand", b.Content, UDim2.fromScale(0.62, 0.6), UDim2.fromScale(0.5, 0.45), CENTER, 6)
+	Theme.Text({ Name = "X2", Text = "x2", Size = UDim2.fromScale(0.56, 0.44), Position = UDim2.fromScale(1.12, 1.02), AnchorPoint = Vector2.new(1, 1),
+		Max = 32, Stroke = 3.5, StrokeColor = b.Pal.ink, ZIndex = 12, Parent = holder })
+	E.t2Cap = Theme.Text({ Name = "Timer", Text = "FREE", Size = UDim2.new(1, 30, 0, 26), Position = UDim2.new(0.5, 0, 1, 5), AnchorPoint = Vector2.new(0.5, 0),
+		Max = 22, Stroke = 3, StrokeColor = Gloss.Palettes.green.ink, Color = Theme.OkGreen, ZIndex = 12, Parent = holder })
 end
 
 local function randIn(r: any, a: number, b: number): number
@@ -294,6 +262,7 @@ local function t2PopIn()
 	t2AnimUntil = clockT + 0.4
 	if t2Tween then t2Tween:Cancel() end
 	E.t2Scale.Scale = 0
+	E.t2.Rotation = 0
 	E.t2.Visible = true
 	t2Tween = Theme.Tween(E.t2Scale, 0.38, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	Theme.Sound("bubble")
@@ -327,149 +296,91 @@ function Hud._t2PopOut(instant: boolean)
 	end
 end
 
--- top right: clover + purple "LUCKY SNIPE" banner, dark pill "⊙ 13" / "10 READY", blue DETAILS
+-- top right: gold (= luck) banner with the clover breaking out, jelly bar "196 TO GO" / "3 READY", blue DETAILS.
+-- The whole card opens the window: DETAILS alone is too small for a finger.
 local function buildLucky(hud)
 	local card = New("Frame", { Name = "LuckyCard", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 6), Size = UDim2.fromOffset(200, 112), ZIndex = 3, Parent = hud })
+		Position = UDim2.new(1, -8, 0, 6), Size = UDim2.fromOffset(200, 118), ZIndex = 3, Parent = hud })
 	E.lucky = card
-	local banner = New("Frame", { Name = "Banner", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Position = UDim2.fromOffset(36, 12),
-		Size = UDim2.fromOffset(164, 36), ZIndex = 3, Parent = card })
-	Theme.Corner(banner, 6)
-	Theme.Stroke(banner, 2.5, Color3.fromHex("3a0f6e"), true)
-	E.luckyGrad = Theme.Gradient(banner, Color3.fromHex("9b3cff"), Color3.fromHex("6a1fd1"), 90)
-	Theme.Stripes(banner, 3, 0.86, 3)
-	-- thin pink highlight along the top edge (SFA banner)
-	local hl = New("Frame", { Name = "Edge", BackgroundColor3 = Color3.fromHex("ff6bd5"), BorderSizePixel = 0, Size = UDim2.new(1, -10, 0, 3),
-		Position = UDim2.fromOffset(5, 2), ZIndex = 4, Parent = banner })
-	Theme.Corner(hl, UDim.new(1, 0))
-	E.luckyText = Theme.Text({ Name = "Title", Text = "LUCKY SNIPE", Size = UDim2.new(1, -34, 1, -8), Position = UDim2.new(1, -6, 0.5, 1),
-		AnchorPoint = Vector2.new(1, 0.5), Max = 22, Stroke = 3, Color = Theme.LuckyText, ZIndex = 5, Parent = banner })
-	E.luckyClover = Widgets.Icon("clover", card, UDim2.fromOffset(62, 57), UDim2.fromOffset(0, 0), nil, 6)
-	E.luckyCloverScale = Theme.ScaleOf(E.luckyClover)
-
-	local pill = New("Frame", { Name = "Counter", BackgroundColor3 = Color3.fromHex("1d1f2b"), BackgroundTransparency = 0.05, BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(122, 50), Size = UDim2.fromOffset(78, 22), ZIndex = 3, Parent = card })
-	Theme.Corner(pill, UDim.new(1, 0))
-	E.luckyPill = pill
-	local inner = New("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = pill })
-	New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = inner })
-	E.luckyRing = Widgets.Icon("ring", inner, UDim2.fromOffset(16, 15), nil, nil, 4)
-	E.luckyRing.LayoutOrder = 1
-	E.luckyCount = autoText({ Name = "Count", Text = "0", TextSize = 16, Height = 20, Stroke = 1.5, ZIndex = 5, LayoutOrder = 2, Parent = inner })
-	-- v13: thin progress line under the counter (catches toward the next free Lucky Snipe); gold glow ring when ready
-	local track = New("Frame", { Name = "Progress", BackgroundColor3 = Color3.fromHex("0b0c12"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -1), Size = UDim2.new(1, -16, 0, 3), ZIndex = 5, Parent = pill })
-	Theme.Corner(track, UDim.new(1, 0))
-	local pf = New("Frame", { Name = "Fill", BackgroundColor3 = Theme.Role.Premium, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1), ZIndex = 6, Parent = track })
-	Theme.Corner(pf, UDim.new(1, 0))
-	E.luckyProg = pf
-	E.luckyProgTrack = track
-	local glow = Theme.Stroke(pill, 2, Theme.Role.Premium, true)
-	glow.Transparency = 1
-	E.luckyGlow = glow
-
-	Widgets.Button({ Parent = card, Name = "Details", Color = "index", Text = "DETAILS", Max = 15, Radius = 9,
-		Size = UDim2.fromOffset(92, 26), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(122, 78), ZIndex = 3,
-		OnClick = function() ctx.OpenPanel("Lucky") end })
+	local banner = Gloss.Bubble({ Name = "Banner", Parent = card, Color = "gold", Position = UDim2.fromOffset(28, 8), Size = UDim2.fromOffset(170, 42), Radius = 15,
+		Glint = false, ZIndex = 3 })
+	E.luckyText = Theme.Text({ Name = "Title", Text = "LUCKY SNIPE", Size = UDim2.new(1, -52, 1, -8), Position = UDim2.new(1, -9, 0.5, 0),
+		AnchorPoint = Vector2.new(1, 0.5), Max = 22, Stroke = 2.6, StrokeColor = banner.Pal.ink, ZIndex = 7, Parent = banner.Content })
+	E.luckyClover = Widgets.Icon("clover", card, UDim2.fromOffset(62, 57), UDim2.fromOffset(29, 28), CENTER, 9)
+	E.luckyClover.Rotation = -8
+	E.luckyBar = Gloss.Bar({ Name = "Counter", Parent = card, Color = "gold", Position = UDim2.fromOffset(44, 54), Size = UDim2.fromOffset(148, 25), Text = "0",
+		Max = 17, ZIndex = 3 })
+	local d = Gloss.BubbleButton({ Name = "Details", Parent = card, Color = "blue", Text = "DETAILS", Max = 18, Radius = 12, Size = UDim2.fromOffset(112, 32),
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(118, 84), ZIndex = 4, OnClick = function() ctx.OpenPanel("Lucky") end })
+	d.Btn.Position, d.Btn.Size = UDim2.fromOffset(-62, -84), UDim2.fromOffset(200, 118)
 end
 
 local function buildSides(hud)
 	-- left: Shop + Index
 	local left = New("Frame", { Name = "Left", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(74, 156), ZIndex = 2, Parent = hud })
+		Size = UDim2.fromOffset(74, 160), ZIndex = 2, Parent = hud })
 	E.left = left
 	E.leftScale = Theme.ScaleOf(left)
-	local shop = squareButton(left, "Shop", "Shop", "basketred", 74, function() ctx.OpenPanel("Shop") end, Color3.fromHex("ff6b6b"))
+	local shop = squareButton(left, "Shop", "Shop", "basketred", 74, function() ctx.OpenPanel("Shop") end, "red")
 	shop.Position = UDim2.fromOffset(0, 0)
-	local idx = squareButton(left, "Index", "Index", "bookblue", 74, function() ctx.OpenPanel("Index") end, Color3.fromHex("4fb2ff"))
-	idx.Position = UDim2.fromOffset(0, 82)
+	local idx = squareButton(left, "Index", "Index", "book", 74, function() ctx.OpenPanel("Index") end, Gloss.Colors.Header.index)
+	idx.Position = UDim2.fromOffset(0, 86)
 
 	-- right: My Animals (gold square, blue paw). Quests are opened at the Bounty Hunter in the world.
 	local right = New("Frame", { Name = "Right", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
 		Size = UDim2.fromOffset(60, 60), ZIndex = 2, Parent = hud })
 	E.right = right
 	E.rightScale = Theme.ScaleOf(right)
-	-- v13: same navy glass tile as Shop / Index (gold is reserved for luck / premium), blue paw, "Pets" caption
-	local ani = squareButton(right, "Animals", "Pets", "pawblue", 60, function() ctx.OpenPanel("Animals") end, Color3.fromHex("4fb2ff"))
+	-- (60 units because the crown ADMIN button hangs under it at y 70; the column is scaled up to match the left one)
+	local ani = squareButton(right, "Animals", "Pets", "pawblue", 60, function() ctx.OpenPanel("Animals") end, Gloss.Colors.Header.pets)
 	ani.Position = UDim2.fromOffset(0, 0)
 	-- v14: red count badge while bought eggs wait to be placed in the pen
-	local bd = New("Frame", { Name = "EggBadge", BackgroundColor3 = Color3.fromHex("ff3b4a"), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(24, 24), ZIndex = 12, Visible = false, Parent = ani })
-	Theme.Corner(bd, UDim.new(1, 0))
-	Theme.Stroke(bd, 2.5, Color3.new(1, 1, 1), true)
-	E.eggBadge = bd
-	E.eggBadgeText = Theme.Text({ Name = "N", Text = "1", Size = UDim2.new(1, -4, 1, -4), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), Max = 17, Stroke = 1.5, ZIndex = 13, Parent = bd })
+	local bd = Gloss.Bubble({ Name = "EggBadge", Parent = ani, Color = "red", Size = UDim2.fromOffset(27, 27), Radius = ROUND, AnchorPoint = CENTER,
+		Position = UDim2.fromOffset(4, 4), Glint = false, Shadow = false, Visible = false, ZIndex = 14 })
+	E.eggBadge = bd.Holder
+	E.eggBadgeText = Theme.Text({ Name = "N", Text = "1", Size = UDim2.new(1, -4, 1, 0), Position = UDim2.new(0.5, 0, 0.5, -1),
+		AnchorPoint = CENTER, Max = 19, Stroke = 2, StrokeColor = bd.Pal.ink, ZIndex = 19, Parent = bd.Holder })
 end
 
--- bottom left: red crosshair + red range (x2) + grey gear / green money stack + cash (x2)
+-- bottom left: target pill (range) + settings gear, "$" pill (cash)
+local BL_H, BL_TEXT, BL_STEP = 33, 23, 43 -- pill height, text size, distance between the rows
 local function buildBottomLeft(hud)
 	local bl = New("Frame", { Name = "BottomLeft", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -4),
-		Size = UDim2.fromOffset(240, 66), ZIndex = 2, Parent = hud })
+		Size = UDim2.fromOffset(240, BL_STEP * 2), ZIndex = 2, Parent = hud })
 	E.bl = bl
-	local function row(name, y)
-		local r = New("Frame", { Name = name, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.fromOffset(240, 30),
-			ZIndex = 2, Parent = bl })
-		New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = r })
-		return r
+	local function pill(name, y, o)
+		o.Name, o.Parent, o.AnchorPoint, o.Position = name, bl, Vector2.new(0, 0.5), UDim2.fromOffset(9, y + BL_STEP / 2)
+		o.Size, o.Max, o.Text, o.ZIndex = UDim2.fromOffset(110, BL_H), BL_TEXT, "0", 2
+		local p = Gloss.Pill(o)
+		noInput(p.Holder)
+		return p
 	end
-	-- v13: glass pills behind both readouts (sized in fitBottomLeft)
-	E.blRangeBack = glassPill(bl, "RangeBack", 1)
-	E.blRangeBack.Position = UDim2.fromOffset(-4, -1)
-	E.blCashBack = glassPill(bl, "CashBack", 1)
-	E.blCashBack.Position = UDim2.fromOffset(-4, 33)
-	local r1 = row("RangeRow", 0)
-	E.blRangeRow = r1
-	local ic = Widgets.Icon("crosshair", r1, UDim2.fromOffset(30, 27), nil, nil, 3)
-	ic.LayoutOrder = 1
-	E.blRange = autoText({ Name = "Range", Text = "0", TextSize = 24, Height = 30, Stroke = 3, Color = RED, ZIndex = 3, LayoutOrder = 2, Parent = r1 })
-	local gear = New("ImageButton", { Name = "Settings", BackgroundTransparency = 1, Image = "", Size = UDim2.fromOffset(24, 24), LayoutOrder = 3,
-		ZIndex = 3, Parent = r1 })
-	Widgets.Icon("gear", gear, UDim2.fromScale(1, 0.92), nil, nil, 4)
-	pressFx(gear, gear)
-	gear.Activated:Connect(function()
-		Theme.Sound("click")
-		ctx.OpenPanel("Help")
-	end)
-
-	local r2 = row("CashRow", 34)
-	local mi = Widgets.Icon("money", r2, UDim2.fromOffset(32, 29), nil, nil, 3)
-	mi.LayoutOrder = 1
-	E.blCash = autoText({ Name = "Cash", Text = "0", TextSize = 24, Height = 30, Stroke = 3, Color = Theme.HudCash, ZIndex = 3, LayoutOrder = 2, Parent = r2 })
-	E.blRangeScale = Theme.ScaleOf(r1)
-	E.blCashRow = r2
-	E.blCashScale = Theme.ScaleOf(r2)
-	E.blMoneyIcon = mi
+	E.rangePill = pill("RangeRow", 0, { IconColor = "white", IconMake = glyph("crosshair", 0.78) })
+	E.cashPill = pill("CashRow", BL_STEP, { IconColor = "green", Icon = "$" })
+	E.blRange, E.blCash = E.rangePill.Label, E.cashPill.Label
+	E.blRangeRow = E.rangePill.Holder
+	E.blCashScale = Theme.ScaleOf(E.cashPill.Holder)
+	E.blMoneyIcon = E.cashPill.Icon.Holder
+	E.gear = Gloss.BubbleButton({ Name = "Settings", Parent = bl, Color = "white", Size = UDim2.fromOffset(34, 34), Radius = ROUND, AnchorPoint = CENTER,
+		Position = UDim2.fromOffset(150, BL_STEP / 2), Glint = false, Shadow = false, ZIndex = 3, OnClick = function() ctx.OpenPanel("Help") end })
+	Widgets.Icon("gear", E.gear.Content, UDim2.fromScale(0.96, 0.9), UDim2.fromScale(0.5, 0.5), CENTER, 6)
 end
 
-local function fitBottomLeft()
-	if not E.blRangeBack then return end
-	local rw = 30 + 5 + Theme.TextWidth(E.blRange.Text, 24) + 5 + 24 + 12
-	local cw = 32 + 5 + Theme.TextWidth(E.blCash.Text, 24) + 14
-	E.blRangeBack.Size = UDim2.fromOffset(rw, 32)
-	E.blCashBack.Size = UDim2.fromOffset(cw, 32)
+local function fitBottomLeft(range: string, cash: string)
+	fitPill(E.rangePill, range, BL_H, BL_TEXT)
+	fitPill(E.cashPill, cash, BL_H, BL_TEXT)
+	E.gear.Holder.Position = UDim2.fromOffset(9 + E.rangePill.Holder.Size.X.Offset + 28, BL_STEP / 2)
 end
 
--- bottom right: small white weather line (+ red "2X TRAIN 4:32" above it while running)
+-- bottom right: small weather pill (indigo countdown, candy in the event's colour while one runs), "2X TRAIN 4:32" above it
+local WEATHER_H, WEATHER_TEXT = 26, 17
 local function buildBottomRight(hud)
-	-- v13: glass pill + coloured status dot (event colour while a weather event runs, white countdown otherwise)
-	E.weatherPill = glassPill(hud, "WeatherPill", 2)
-	E.weatherPill.AnchorPoint = Vector2.new(1, 1)
-	local dot = New("Frame", { Name = "Dot", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 3, Parent = E.weatherPill })
-	Theme.Corner(dot, UDim.new(1, 0))
-	E.weatherDot = dot
-	E.weather = Theme.Text({ Name = "Weather", Text = "", Size = UDim2.fromOffset(320, 16), AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -8, 1, -4), Max = 15, Stroke = 2, XAlign = "Right", ZIndex = 3, Parent = hud })
-	noInput(E.weather)
-	E.weather:GetPropertyChangedSignal("Visible"):Connect(function()
-		E.weatherPill.Visible = E.weather.Visible and E.weather.Text ~= ""
-	end)
-	E.t2Line = Theme.Text({ Name = "Train2xLine", Text = "", Size = UDim2.fromOffset(320, 16), AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -8, 1, -22), Max = 15, Stroke = 2, Color = RED, XAlign = "Right", ZIndex = 3, Visible = false, Parent = hud })
-	noInput(E.t2Line)
+	E.weather = Gloss.Pill({ Name = "WeatherPill", Parent = hud, Text = "", Size = UDim2.fromOffset(200, WEATHER_H), Max = WEATHER_TEXT, AnchorPoint = Vector2.new(1, 1),
+		ZIndex = 2, Visible = false })
+	noInput(E.weather.Holder)
+	E.t2Line = Gloss.Pill({ Name = "Train2xLine", Parent = hud, Color = "purple", Text = "", Size = UDim2.fromOffset(150, WEATHER_H), Max = WEATHER_TEXT, AnchorPoint = Vector2.new(1, 1),
+		ZIndex = 2, Visible = false })
+	noInput(E.t2Line.Holder)
 end
 
 ----------------------------------------------------------------------------
@@ -494,16 +405,16 @@ end
 local lastCashClock = 0
 
 local function cashIconPos(): Vector2
-	-- money icon centre in design units (E.bl anchored bottom-left at (10, H - 4), cash row at y 34..64 of 66)
+	-- "$" bubble centre in design units (E.bl anchored bottom-left at E.blPos, cash = second row)
 	local p = E.blPos or Vector2.new(10, 556)
-	return Vector2.new(p.X + 16, p.Y - 66 + 49)
+	return Vector2.new(p.X + 9 + BL_H * 0.4, p.Y - BL_STEP / 2)
 end
 
 local function getFloater(): TextLabel
 	floatIdx = floatIdx % FLOAT_POOL + 1
 	local l = floatPool[floatIdx]
 	if not l then
-		l = Theme.Text({ Name = "CashFloat", Text = "", Size = UDim2.fromOffset(220, 30), AnchorPoint = Vector2.new(0, 0.5), Max = 26, Stroke = 3,
+		l = Theme.Text({ Name = "CashFloat", Text = "", Size = UDim2.fromOffset(220, 30), AnchorPoint = Vector2.new(0, 0.5), Max = 26, Stroke = 3, StrokeColor = Gloss.Palettes.green.ink,
 			Color = Theme.HudCash, XAlign = "Left", ZIndex = 9, Visible = false, Parent = E.hud })
 		noInput(l)
 		floatPool[floatIdx] = l
@@ -537,7 +448,7 @@ function Hud.CashGain(amount: number, from: Vector2?)
 	Theme.Tween(E.blCashScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	-- "+$X" floater next to the counter
 	local fl = getFloater()
-	local fx = target.X + 22 + Theme.TextWidth(E.blCash.Text, 24) + 10
+	local fx = target.X + 22 + Theme.TextWidth(E.blCash.Text, BL_TEXT) + 26
 	fl.Text = "+" .. Config.Money(amount)
 	fl.Position = UDim2.fromOffset(fx, target.Y)
 	fl.TextTransparency = 0
@@ -628,7 +539,7 @@ end
 local function setSliderFrac(frac: number)
 	frac = math.clamp(frac, 0, 1)
 	E.knob.Position = UDim2.new(0.5, 0, 1 - frac, 0)
-	E.zfill.Size = UDim2.new(1, 0, frac, 0)
+	E.zfill.Size = UDim2.new(1, 0, frac, (1 - frac) * E.zfillMin) -- at least a full circle
 end
 
 local function dragTo(screenY: number)
@@ -649,85 +560,84 @@ local function inputY(inp: InputObject): number
 	return inp.Position.Y + inset
 end
 
--- white rounded keycap with a dark letter (SFA "W" / "S")
-local function keycap(parent, name, letter, y, anchorY, onClick)
-	local b = New("TextButton", { Name = name, Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0, anchorY), Position = UDim2.new(0, 0, anchorY, y), Size = UDim2.fromOffset(34, 34), ZIndex = 5, Parent = parent })
-	Theme.Corner(b, 8)
-	local l = Theme.Text({ Name = "Letter", Text = letter, Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5), Max = 24, Stroke = 0, Color = Color3.fromHex("16161d"), ZIndex = 6, Parent = b })
-	pressFx(b, b)
-	b.Activated:Connect(function()
-		Theme.Sound("click")
-		onClick()
-	end)
-	return b, l
+local CAP = 40 -- keycap size (touch: at least 44 real pixels, see Hud.Layout)
+-- white glossy keycap with a dark letter ("W" / "S", "+" / "-" on touch)
+local function keycap(parent, name, letter, anchorY, onClick)
+	return Gloss.BubbleButton({ Name = name, Parent = parent, Color = "white", Text = letter, TextColor = Gloss.Palettes.white.ink, TextStroke = 0, Max = 26, Radius = 12,
+		AnchorPoint = Vector2.new(0.5, anchorY), Position = UDim2.new(0, 22, anchorY, 0), Size = UDim2.fromOffset(CAP, CAP), Glint = false, ZIndex = 5, OnClick = onClick })
 end
 
 local function buildControls(hud)
-	-- LEAVE: wide red rounded button, bottom centre
-	E.leave = Widgets.Button({ Parent = hud, Name = "Leave", Color = "leave", Text = "LEAVE", Max = 36, Radius = 14,
-		Size = UDim2.fromOffset(200, 58), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), ZIndex = 4,
+	-- LEAVE: wide red button, bottom centre
+	E.leave = Gloss.BubbleButton({ Parent = hud, Name = "Leave", Color = "red", Text = "LEAVE", Max = 32, Deep = true, Radius = 22,
+		Size = UDim2.fromOffset(216, 58), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), ZIndex = 4,
 		Visible = false, OnClick = function() ctx.Fire("Mode", "base") end })
 
 	local snipe = New("Frame", { Name = "SnipeControls", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3, Parent = hud })
 	E.snipe = snipe
-	E.shoot = Widgets.Button({ Parent = snipe, Name = "Shoot", Color = "red", Text = "SHOOT", Round = true, Max = 28,
-		Size = UDim2.fromOffset(112, 112), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -24), ZIndex = 4,
+	E.shoot = Gloss.BubbleButton({ Parent = snipe, Name = "Shoot", Color = "red", Text = "SHOOT", Radius = ROUND, Max = 27, Deep = true,
+		Size = UDim2.fromOffset(116, 116), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -24), ZIndex = 4,
 		Sound = false, OnClick = function() ctx.Fire("Shoot") end })
+	E.shoot.Label.Position, E.shoot.LabelDepth.Position = UDim2.fromScale(0.5, 0.72), UDim2.new(0.5, 0, 0.72, 3)
+	Widgets.Icon("ring", E.shoot.Content, UDim2.fromOffset(56, 51), UDim2.fromScale(0.5, 0.36), CENTER, 8)
 
 	-- v9e: LUCKY SNIPE on/off toggle (right side of the scope, like SFA's clover "ON / TURN OFF" button).
 	-- Shown while the player has Lucky Snipe charges; click/tap it or press E. Server: Actions.ToggleLucky.
-	local lk = New("TextButton", { Name = "LuckyToggle", Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -28, 0.5, -70), Size = UDim2.fromOffset(176, 58), BackgroundColor3 = Color3.fromHex("37c43a"),
-		Visible = false, ZIndex = 4, Parent = snipe })
-	Theme.Corner(lk, UDim.new(0, 14))
-	E.luckyTglStroke = Theme.Stroke(lk, 3, Color3.fromHex("14361a"), true)
-	E.luckyTglGrad = Theme.Gradient(lk, Color3.fromHex("ffffff"), Color3.fromHex("bdbdbd"), 90)
-	Theme.Text({ Name = "Clover", Text = "\u{1F340}", Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 6, 0.5, 0), Max = 34, Stroke = 0, ZIndex = 5, Parent = lk })
-	E.luckyTglText = Theme.Text({ Name = "State", Text = "LUCKY ON", Size = UDim2.new(1, -56, 0, 28), Position = UDim2.fromOffset(52, 5),
-		XAlign = "Left", Max = 24, Stroke = 2.5, ZIndex = 5, Parent = lk })
-	E.luckyTglSub = Theme.Text({ Name = "Sub", Text = "", Size = UDim2.new(1, -56, 0, 18), Position = UDim2.fromOffset(52, 33),
-		XAlign = "Left", Max = 15, Stroke = 2, ZIndex = 5, Parent = lk })
-	E.luckyTgl = lk
 	local function toggleLucky()
-		if mode ~= "snipe" or not E.luckyTgl.Visible then return end
+		if mode ~= "snipe" or not E.luckyTgl.Holder.Visible then return end
 		Theme.Sound("click")
 		ctx.Action("ToggleLucky")
 	end
-	lk.MouseButton1Click:Connect(toggleLucky)
-	game:GetService("UserInputService").InputBegan:Connect(function(input, gpe)
+	-- gold = lucky on, grey = off (still pressable)
+	local lk = Gloss.BubbleButton({ Name = "LuckyToggle", Parent = snipe, Color = "gold", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -24, 0.5, -70),
+		Size = UDim2.fromOffset(196, 64), Radius = 21, Glint = false, Sound = false, Visible = false, ZIndex = 4, OnClick = toggleLucky })
+	local cl = Widgets.Icon("clover", lk.Content, UDim2.fromOffset(62, 57), UDim2.new(0, 28, 0.5, -4), CENTER, 8)
+	cl.Rotation = -8
+	E.luckyTglText = Theme.Text({ Name = "State", Text = "LUCKY ON", Size = UDim2.new(1, -72, 0, 32), Position = UDim2.fromOffset(62, 2),
+		XAlign = "Left", Max = 25, Stroke = 2.8, StrokeColor = lk.Pal.ink, ZIndex = 9, Parent = lk.Content })
+	E.luckyTglSub = Theme.Text({ Name = "Sub", Text = "", Size = UDim2.new(1, -72, 0, 21), Position = UDim2.fromOffset(62, 32),
+		XAlign = "Left", Max = 17, Stroke = 2.2, StrokeColor = lk.Pal.ink, ZIndex = 9, Parent = lk.Content })
+	E.luckyTgl = lk
+	UserInputService.InputBegan:Connect(function(input, gpe)
 		if not gpe and input.KeyCode == Enum.KeyCode.E then -- v10: E (prompts are off while sniping, so E is free)
 			toggleLucky()
 		end
 	end)
 
 	local zoom = New("Frame", { Name = "Zoom", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 28, 0.5, 0), Size = UDim2.fromOffset(160, 280), ZIndex = 4, Parent = snipe })
+		Position = UDim2.new(0, 24, 0.5, 0), Size = UDim2.fromOffset(170, 280), ZIndex = 4, Parent = snipe })
 	E.zoom = zoom
-	E.zIn, E.zInL = keycap(zoom, "In", "W", 0, 0, function() ctx.Fire("Zoom", ZOOM_STEP) end)
-	E.zOut, E.zOutL = keycap(zoom, "Out", "S", 0, 1, function() ctx.Fire("Zoom", -ZOOM_STEP) end)
-	Theme.Text({ Name = "InText", Text = "ZOOM IN", Size = UDim2.fromOffset(120, 24), Position = UDim2.fromOffset(42, 17), AnchorPoint = Vector2.new(0, 0.5),
-		Max = 20, Stroke = 2.5, XAlign = "Left", ZIndex = 5, Parent = zoom })
-	Theme.Text({ Name = "OutText", Text = "ZOOM OUT", Size = UDim2.fromOffset(120, 24), Position = UDim2.new(0, 42, 1, -17), AnchorPoint = Vector2.new(0, 0.5),
-		Max = 20, Stroke = 2.5, XAlign = "Left", ZIndex = 5, Parent = zoom })
+	E.zIn = keycap(zoom, "In", "W", 0, function() ctx.Fire("Zoom", ZOOM_STEP) end)
+	E.zOut = keycap(zoom, "Out", "S", 1, function() ctx.Fire("Zoom", -ZOOM_STEP) end)
+	E.zInText = Theme.Text({ Name = "InText", Text = "ZOOM IN", Size = UDim2.fromOffset(120, 27), AnchorPoint = Vector2.new(0, 0.5),
+		Max = 21, Stroke = 3, StrokeColor = LINE_INK, XAlign = "Left", ZIndex = 5, Parent = zoom })
+	E.zOutText = Theme.Text({ Name = "OutText", Text = "ZOOM OUT", Size = UDim2.fromOffset(120, 27), AnchorPoint = Vector2.new(0, 0.5),
+		Max = 21, Stroke = 3, StrokeColor = LINE_INK, XAlign = "Left", ZIndex = 5, Parent = zoom })
 
-	local track = New("TextButton", { Name = "Track", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.fromHex("3a0d12"),
-		BackgroundTransparency = 0.35, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0, 17, 0, 60),
-		Size = UDim2.new(0, 11, 1, -120), ZIndex = 5, Parent = zoom })
-	Theme.Corner(track, UDim.new(1, 0))
+	-- the invisible track is as wide as a finger; the visible groove, the jelly fill and the target knob lie inside it
+	local track = New("TextButton", { Name = "Track", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0, 22, 0, 64), Size = UDim2.new(0, 44, 1, -128), ZIndex = 5, Parent = zoom })
 	E.ztrack = track
-	local zfill = New("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0), ZIndex = 5, Parent = track })
-	Theme.Corner(zfill, UDim.new(1, 0))
-	Theme.Gradient(zfill, Color3.fromHex("ff5b4a"), Color3.fromHex("e0201f"), 0)
-	noInput(zfill)
+	local GW, PAD = 20, 3
+	local groove = Gloss.Well({ Name = "Groove", Parent = track, Color = "red", Radius = ROUND, H = GW, AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0, GW, 1, GW), ZIndex = 5 }).Holder
+	Theme.Stroke(groove, 2.5, Gloss.Palettes.red.ink, true)
+	noInput(groove)
+	E.zfillMin = GW - PAD * 2
+	local zfill = New("Frame", { Name = "Fill", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.fromScale(1, 0), ZIndex = 6, Parent = New("Frame", { Name = "Lane", BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(PAD, PAD), Size = UDim2.new(1, -PAD * 2, 1, -PAD * 2), ZIndex = 6, Parent = groove }) })
+	Theme.Corner(zfill, ROUND)
+	Theme.Gradient(zfill, Gloss.Palettes.red.hi, Gloss.Palettes.red.low, 0)
+	local streak = New("Frame", { Name = "Streak", BackgroundColor3 = WHITE, BackgroundTransparency = 0.35, BorderSizePixel = 0, Position = UDim2.new(0.2, 0, 0, 6),
+		Size = UDim2.new(0.2, 0, 1, -12), ZIndex = 6, Parent = zfill })
+	Theme.Corner(streak, ROUND)
 	E.zfill = zfill
-	local knob = Widgets.Icon("crosshair", track, UDim2.fromOffset(34, 31), UDim2.fromScale(0.5, 1), Vector2.new(0.5, 0.5), 7)
-	knob.Name = "Knob"
-	noInput(knob)
-	E.knob = knob
+	local knob = Gloss.Bubble({ Name = "Knob", Parent = track, Color = "white", Size = UDim2.fromOffset(42, 42), Radius = ROUND, AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 1),
+		Glint = false, ZIndex = 7 })
+	glyph("crosshair", 0.8)(knob.Content, 10)
+	noInput(knob.Holder)
+	E.knob = knob.Holder
 
 	track.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
@@ -767,7 +677,11 @@ local function buildScope(full)
 	E.rim = New("Frame", { Name = "Rim", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = scope })
 	Theme.Corner(E.rim, UDim.new(1, 0))
-	E.rimStroke = Theme.Stroke(E.rim, 8, Color3.fromHex("174452"), true)
+	E.rimStroke = Theme.Stroke(E.rim, 8, WHITE, true)
+	-- metal ring: light from the top left, like every other part
+	New("UIGradient", { Rotation = 65, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromHex("5fd0e6")),
+		ColorSequenceKeypoint.new(0.3, Color3.fromHex("1f6a80")), ColorSequenceKeypoint.new(0.75, Color3.fromHex("123c4c")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("2f93aa")) }), Parent = E.rimStroke })
 	E.rim2 = New("Frame", { Name = "RimInner", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = scope })
 	Theme.Corner(E.rim2, UDim.new(1, 0))
@@ -795,31 +709,28 @@ local function buildScope(full)
 		table.insert(E.crossParts, f)
 	end
 
-	E.header = Theme.Text({ Name = "Header", Text = "SHOOT A MONSTER!", Size = UDim2.fromOffset(560, 54), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.12, 0), Max = 100, Stroke = 4, ZIndex = 4, Visible = false, Parent = full })
-	E.headerStroke = E.header:FindFirstChildOfClass("UIStroke")
+	-- chunky title: white letters, navy outline, a second copy below as depth
+	E.header = New("Frame", { Name = "Header", BackgroundTransparency = 1, AnchorPoint = CENTER, Size = UDim2.fromOffset(560, 54), Position = UDim2.new(0.5, 0, 0.12, 0),
+		ZIndex = 4, Visible = false, Parent = full })
+	E.headerStrokes = {}
+	for i = 1, 2 do
+		local l = Theme.Text({ Name = if i == 1 then "Depth" else "Label", Text = "SHOOT A MONSTER!", Size = UDim2.fromScale(1, 1), Position = if i == 1 then UDim2.fromScale(0, 0.09) else UDim2.new(),
+			Max = 100, Stroke = 4, StrokeColor = LINE_INK, Color = if i == 1 then LINE_INK else WHITE, ZIndex = 3 + i, Parent = E.header })
+		table.insert(E.headerStrokes, l:FindFirstChildOfClass("UIStroke"))
+	end
 
-	-- v6: biome pill (dark rounded pill, biome-coloured rim, white caps) under the header, like SFA's pill slot
-	local pill = New("Frame", { Name = "BiomePill", BackgroundColor3 = Color3.fromHex("1b1b26"), BackgroundTransparency = 0.15,
-		BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.2, 0), Size = UDim2.fromOffset(240, 34),
-		Visible = false, ZIndex = 4, Parent = full })
-	Theme.Corner(pill, UDim.new(1, 0))
-	E.biomeStroke = Theme.Stroke(pill, 3, Color3.new(1, 1, 1), true)
-	E.biomeText = Theme.Text({ Name = "Text", Text = "", Size = UDim2.new(1, -24, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), Max = 24, Stroke = 2.5, ZIndex = 5, Parent = pill })
-	E.biomePill = pill
+	-- v6: biome pill in the biome's colour under the header, like SFA's pill slot
+	E.biomePill = Gloss.Pill({ Name = "BiomePill", Parent = full, Color = "green", Text = "", Size = UDim2.fromOffset(240, 32), AnchorPoint = CENTER,
+		Position = UDim2.new(0.5, 0, 0.2, 0), Visible = false, ZIndex = 4 })
 
-	-- aim label: Name (rarity colour) / Rarity / Too Far! / Need X Range
+	-- aim hint: red "TOO FAR!" pill + "Need X Range"
 	local aim = New("Frame", { Name = "Aim", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.5, 40), Size = UDim2.fromOffset(420, 106), Visible = false, ZIndex = 4, Parent = center })
+		Position = UDim2.new(0.5, 0, 0.5, 60), Size = UDim2.fromOffset(420, 70), Visible = false, ZIndex = 4, Parent = center })
 	E.aim = aim
-	E.aimName = Theme.Text({ Name = "Name", Text = "", Size = UDim2.new(1, 0, 0, 26), Max = 24, Stroke = 3, ZIndex = 5, Parent = aim })
-	E.aimRarity = Theme.Text({ Name = "Rarity", Text = "", Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 26), Max = 20, Stroke = 3,
-		ZIndex = 5, Parent = aim })
-	E.aimFar = Theme.Text({ Name = "TooFar", Text = "TOO FAR!", Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 48), Max = 28,
-		Stroke = 3.5, Color = Theme.TooFar, ZIndex = 5, Visible = false, Parent = aim })
-	E.aimNeed = Theme.Text({ Name = "Need", Text = "", Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 80), Max = 20, Stroke = 3,
-		Color = Color3.fromHex("ffb3b3"), ZIndex = 5, Visible = false, Parent = aim })
+	Gloss.Pill({ Name = "TooFar", Parent = aim, Color = "red", Text = "TOO FAR!", Max = 25, Size = UDim2.fromOffset(156, 38), AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0), ZIndex = 5 })
+	E.aimNeed = Theme.Text({ Name = "Need", Text = "", Size = UDim2.new(1, 0, 0, 26), Position = UDim2.fromOffset(0, 42), Max = 20, Stroke = 3,
+		StrokeColor = Gloss.Palettes.red.ink, ZIndex = 5, Visible = false, Parent = aim })
 end
 
 ----------------------------------------------------------------------------
@@ -827,9 +738,6 @@ end
 ----------------------------------------------------------------------------
 function Hud.Init(c)
 	ctx = c
-	if not Theme.Colors.leave then
-		Theme.Colors.leave = { Color3.fromHex("ff6b7d"), Color3.fromHex("e0263f") }
-	end
 	local hud = New("Frame", { Name = "Hud", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = c.root })
 	E.hud = hud
 	buildScope(c.full)
@@ -853,9 +761,6 @@ end
 function Hud.TopBottom(): number
 	if mode == "train" then
 		return E.topBottom or (TOP_H + 8)
-	end
-	if mode == "base" and E.objective and E.objective.Visible then
-		return (E.objY or 56) + 42
 	end
 	return (ctx and ctx.topInset) or 60
 end
@@ -882,8 +787,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	if not E.hud then return end
 	local topInset = ctx.topInset or 64
 	local freeL = ctx.topFreeL or 170
-	local hotH = Hotbar.Height()
-	ctx.hotbar = hotH
+	local tmin = touchMin()
 
 	-- top-right lucky card
 	local cardW = 200
@@ -895,7 +799,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	local topY = 4
 	if maxW < TOP_W * 0.8 then
 		ts = math.min(1, (W - 20) / TOP_W)
-		topY = math.max(topInset, 6 + 112) + 2
+		topY = math.max(topInset, 6 + 118) + 6
 	elseif maxW < TOP_W then
 		ts = maxW / TOP_W
 	end
@@ -903,50 +807,61 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	E.top.Position = UDim2.new(0.5, 0, 0, topY)
 	E.topBottom = topY + TOP_H * ts + 2
 
-	-- objective: just under the Roblox top-bar row (below the lucky card on narrow screens)
-	local objW = math.min(640, W - 2 * (cardW + 12))
-	local objY = topInset - 2
-	if objW < 300 then
-		objW = W - 20
-		objY = math.max(topInset, 116)
-	end
-	E.objective.Size = UDim2.fromOffset(objW, 40)
-	E.objective.Position = UDim2.new(0.5, 0, 0, objY)
-	E.objY = objY
-	fitObjectivePill()
-
 	-- "+15 ⊕ / shot": top left, fully on-screen just BELOW the Roblox top-bar row (never under its buttons)
-	E.perShot.Position = UDim2.fromOffset(14, math.max(8, topInset + 2))
+	E.perShot.Holder.Position = UDim2.fromOffset(20, if portrait then E.topBottom + 10 else math.max(8, topInset + 6))
 
 	-- side buttons: vertically centred between the lucky card and the bottom-left rows
 	local midTop, midBot = math.max(topInset, 120) + 4, H - 80
 	local mid = (midTop + midBot) / 2
 	local avail = midBot - midTop
-	E.leftScale.Scale = math.clamp(avail / 156, 0.6, 1.2)
-	E.rightScale.Scale = math.clamp(avail / 156, 0.6, 1.2)
+	local ls = math.clamp(avail / 160, 0.6, 1.12)
+	local rsc = ls * 74 / 60
+	E.leftScale.Scale = ls
+	E.rightScale.Scale = rsc
 	E.left.Position = UDim2.new(0, 10, 0, mid)
-	E.right.Position = UDim2.new(1, -10, 0, mid)
+	-- Pets lines up with Shop (the ADMIN button then with Index); not under the SERVER LUCK banner (.. 208)
+	local rTop = mid - 80 * ls
+	if not portrait then rTop = math.max(rTop, math.min(220, midBot - 130 * rsc)) end
+	E.right.Position = UDim2.new(1, -10, 0, rTop + 30 * rsc)
 
 	-- bottom rows
 	E.bl.Position = UDim2.new(0, 10, 0, H - 4)
 	E.blPos = Vector2.new(10, H - 4)
-	E.weather.Position = UDim2.new(1, -14, 0, H - 5)
-	if E.weatherPill then
-		E.weatherPill.Position = UDim2.new(1, -4, 0, H - 2)
-		-- the red "2X TRAIN 4:32" line sits above the pill
-	end
-	E.t2Line.Position = UDim2.new(1, -8, 0, H - 26)
+	local gearHit = math.max(0, tmin - 34)
+	E.gear.Btn.Position, E.gear.Btn.Size = UDim2.fromOffset(0, -gearHit / 2), UDim2.new(1, gearHit, 1, gearHit)
+	E.weather.Holder.Position = UDim2.new(1, -8, 0, H - 6)
+	E.t2Line.Holder.Position = UDim2.new(1, -8, 0, H - 6 - WEATHER_H - 7)
 	Hotbar.Layout(W, H, H - 6)
+	ctx.hotbar = Hotbar.Height()
+
+	-- objective: on the ground in front of the player, just above the hotbar. Nothing lives there in the 3D view: the
+	-- character's name tag is at 30-45 % of the height and the plot tag (name, picture, income) above the horizon.
+	E.objMaxW = math.min(640, W - (if portrait then 20 else 2 * 255)) -- (clear of the range pill and its gear)
+	Hotbar.Resized = function() -- (a second row of slots pushes the guide line up)
+		ctx.hotbar = Hotbar.Height()
+		E.objPill.Position = UDim2.new(0.5, 0, 0, Hotbar.Top() - 14 - OBJ_H / 2)
+	end
+	Hotbar.Resized()
+	fitObjectivePill()
 
 	-- LEAVE
-	E.leave.Holder.Position = UDim2.new(0.5, 0, 0, H - 14)
-	E.leave.Holder.Size = UDim2.fromOffset(math.min(200, W * 0.32), 58)
+	E.leave.Holder.Position = UDim2.new(0.5, 0, 0, if portrait then H - 98 else H - 14) -- (portrait: above the pills)
+	E.leave.Holder.Size = UDim2.fromOffset(math.min(216, W * 0.35), math.max(58, tmin))
 
 	-- snipe zoom control on the left, clear of the header and the bottom
 	local zTop, zBot = math.max(topInset, 80) + 20, H - 70
-	local zh = math.clamp(zBot - zTop, 170, 300)
-	E.zoom.Size = UDim2.fromOffset(160, zh)
-	E.zoom.Position = UDim2.new(0, 28, 0, (zTop + zBot) / 2)
+	local cap = math.max(CAP, tmin)
+	local zh = math.clamp(zBot - zTop, 170, 300 + (cap - CAP) * 2)
+	E.zoom.Size = UDim2.fromOffset(170, zh)
+	E.zoom.Position = UDim2.new(0, 24, 0, (zTop + zBot) / 2)
+	for _, b in ipairs({ E.zIn, E.zOut }) do
+		b.Holder.Size = UDim2.fromOffset(cap, cap)
+		b.Holder.Position = UDim2.new(0, cap / 2, b.Holder.Position.Y.Scale, 0)
+	end
+	E.zInText.Position = UDim2.fromOffset(cap + 10, cap / 2)
+	E.zOutText.Position = UDim2.new(0, cap + 10, 1, -cap / 2)
+	E.ztrack.Position = UDim2.new(0, cap / 2, 0, cap + 32)
+	E.ztrack.Size = UDim2.new(0, math.max(44, cap), 1, -2 * (cap + 32))
 
 	-- scope geometry (pixels): circle ~89% of the screen height, pure black outside
 	local r = math.min(vp.Y * 0.445, vp.X * 0.45)
@@ -984,11 +899,11 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	local hh = math.max(28, vp.Y * 0.068)
 	E.header.Size = UDim2.fromOffset(math.min(vp.X - 40, hh * 12), hh)
 	E.header.Position = UDim2.new(0.5, 0, 0.5, -r + hh * 0.9)
-	if E.headerStroke then E.headerStroke.Thickness = math.max(2.5, hh * 0.085) end
+	for _, st in ipairs(E.headerStrokes) do st.Thickness = math.max(2.5, hh * 0.09) end
 	if E.biomePill then
 		local ph = math.max(26, hh * 0.62)
-		E.biomePill.Size = UDim2.fromOffset(math.min(vp.X - 40, ph * 7.5), ph)
-		E.biomePill.Position = UDim2.new(0.5, 0, 0.5, -r + hh * 0.9 + hh * 0.5 + ph * 0.75)
+		E.biomePill.Holder.Size = UDim2.fromOffset(math.min(vp.X - 40, ph * 7.2), ph)
+		E.biomePill.Holder.Position = UDim2.new(0.5, 0, 0.5, -r + hh * 0.9 + hh * 0.5 + ph * 0.75)
 	end
 	E.scopeR = r
 end
@@ -999,16 +914,16 @@ local function applyVisibility()
 	local train = mode == "train"
 	E.top.Visible = train and not topHidden()
 	E.objective.Visible = objectiveShown()
-	E.perShot.Visible = train and not cine
+	E.perShot.Holder.Visible = train and not cine
 	E.lucky.Visible = not snipe
 	E.left.Visible = not snipe
 	E.right.Visible = not snipe
 	E.bl.Visible = not snipe
-	E.weather.Visible = not snipe
-	if not base then E.t2Line.Visible = false end
+	E.weather.Holder.Visible = not snipe and (E.weather.FitText or "") ~= ""
+	if not base then E.t2Line.Holder.Visible = false end
 	if not train or cine then
 		if t2Shown or E.t2.Visible then Hud._t2PopOut(true) end
-		E.t2Timer.Visible = false
+		E.t2Timer.Holder.Visible = false
 	end
 	Hotbar.SetVisible(base and not cine)
 end
@@ -1031,9 +946,9 @@ function Hud.SetMode(m: string)
 	E.shoot.Holder.Visible = touch
 	local kb = hasKeyboard()
 	local pad = not touch and string.sub(UserInputService:GetLastInputType().Name, 1, 7) == "Gamepad"
-	E.leave.Label.Text = if pad then "LEAVE (B)" elseif kb then "LEAVE (Q)" else "LEAVE"
-	E.zInL.Text = if kb then "W" else "+"
-	E.zOutL.Text = if kb then "S" else "-"
+	E.leave:SetText(if pad then "LEAVE (B)" elseif kb then "LEAVE (Q)" else "LEAVE")
+	E.zIn:SetText(if kb then "W" else "+")
+	E.zOut:SetText(if kb then "S" else "-")
 	E.center.Visible = m == "snipe" and not cine
 	E.header.Visible = m == "snipe" and not cine
 	refreshBiomePill()
@@ -1087,11 +1002,10 @@ function refreshBiomePill()
 	if not E.biomePill then return end
 	local bi = curBiome and Config.Biomes[curBiome]
 	local show = mode == "snipe" and not cine and bi ~= nil
-	E.biomePill.Visible = show
+	E.biomePill.Holder.Visible = show
 	if show then
-		E.biomeText.Text = string.upper(tostring(bi.name))
-		E.biomeStroke.Color = biomePillColor(bi)
-		E.biomeText.TextColor3 = Color3.new(1, 1, 1)
+		E.biomePill:SetText(string.upper(tostring(bi.name)))
+		E.biomePill:SetColor(biomePillColor(bi))
 	end
 end
 
@@ -1110,9 +1024,6 @@ function Hud.SetAim(info: any)
 	-- only the TOO FAR hint for monsters past the player's range
 	local tooFar = info.tooFar == true or info.locked == true
 	E.aim.Visible = tooFar
-	E.aimName.Text = ""
-	E.aimRarity.Text = ""
-	E.aimFar.Visible = tooFar
 	E.aimNeed.Visible = tooFar and tonumber(info.need) ~= nil
 	if tooFar and tonumber(info.need) then
 		E.aimNeed.Text = "Need " .. Config.Format(tonumber(info.need) :: number) .. " Range"
@@ -1161,16 +1072,16 @@ local function eventColor(id: any): Color3
 end
 
 -- called every frame
-function Hud.Step(dt: number)
+function Hud.Step(dt: number, modal: boolean?)
 	if not E.hud then return end
 	clockT += dt
-	Hotbar.Step(dt)
+	Hotbar.Step(dt, modal == true)
 	local snap = Store.Get()
 	-- v13: cash roll-up (per frame only while rolling) + gentle objective bob
 	if roll then
 		stepCashRoll(dt)
 		local cm0 = tonumber(snap and snap.cashMul) or 1
-		E.blCash.Text = Config.Format(cashShown or Store.Cash()) .. (if cm0 >= 2 then " (x" .. Config.Format(cm0) .. ")" else "")
+		fitBottomLeft(E.blRange.Text, Config.Format(cashShown or Store.Cash()) .. (if cm0 >= 2 then " (x" .. Config.Format(cm0) .. ")" else ""))
 	end
 	if E.eggBadge then
 		local n = Kit.EggsToPlace(snap)
@@ -1179,17 +1090,15 @@ function Hud.Step(dt: number)
 		E.eggBadge.Visible = n > 0 or call
 		if n > 0 or call then
 			local txt = if call then "!" elseif n > 99 then "99+" else tostring(n)
-			if E.eggBadgeText.Text ~= txt then E.eggBadgeText.Text = txt end
-			E.eggBadge.Position = UDim2.fromOffset(6, 6 - math.abs(math.sin(clockT * 3)) * 4)
+			if E.eggBadgeText.Text ~= txt then
+				E.eggBadgeText.Text = txt
+				if Gloss.Tier() ~= "OFF" then Theme.Bounce(E.eggBadge, 1.35) end
+			end
 		end
-	end
-	if E.objPill and E.objPill.Visible and clockT > (E.objPopUntil or 0) then
-		E.objPillScale.Scale = 1 + 0.015 * math.sin(clockT * 3)
 	end
 
 	local charges = if snap then tonumber(snap.luckyCharges) else nil
 	local ready = charges ~= nil and charges > 0
-	E.luckyCloverScale.Scale = if ready then 1 + 0.08 * math.sin(clockT * 6) else 1
 	-- 2X TRAIN bubble: pops up every popupEvery s (train mode, boost not running, not on cooldown), stays popupShow s
 	if mode == "train" and not cine then
 		local now = Store.ServerNow()
@@ -1199,7 +1108,8 @@ function Hud.Step(dt: number)
 			if t2Active or clockT >= t2PopHide then
 				Hud._t2PopOut(false)
 			elseif clockT >= t2AnimUntil then
-				E.t2Scale.Scale = 1 + 0.05 * math.sin(clockT * 6)
+				-- the one idle motion of the HUD: a free boost that can be claimed wiggles
+				E.t2.Rotation = if Gloss.Tier() == "OFF" then 0 else math.sin(clockT * 9) * 5 * math.max(0, math.sin(clockT * 2.2))
 			end
 		elseif t2PopNext and clockT >= t2PopNext and not topHidden() then
 			if not t2Active and t2Ready then
@@ -1215,8 +1125,14 @@ function Hud.Step(dt: number)
 		local kb = hasKeyboard()
 		local wDown = kb and (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up))
 		local sDown = kb and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down))
-		E.zIn.BackgroundColor3 = if wDown then Color3.fromHex("bfc4cc") else Color3.new(1, 1, 1)
-		E.zOut.BackgroundColor3 = if sDown then Color3.fromHex("bfc4cc") else Color3.new(1, 1, 1)
+		if wDown ~= E.wDown then
+			E.wDown = wDown
+			E.zIn:SetColor(if wDown then "gold" else "white")
+		end
+		if sDown ~= E.sDown then
+			E.sDown = sDown
+			E.zOut:SetColor(if sDown then "gold" else "white")
+		end
 	end
 
 	E.acc = (E.acc or 0) + dt
@@ -1245,11 +1161,7 @@ function Hud.Step(dt: number)
 		end
 		objSeen = true
 		E.objective.Text = objText
-		if objText ~= "" then
-			Theme.Pop(E.objective, 0.35, 0.6)
-			Theme.Pop(E.objPill, 0.35, 0.6)
-			E.objPopUntil = clockT + 0.4
-		end
+		if objText ~= "" and Gloss.Tier() ~= "OFF" then Theme.Pop(E.objPill, 0.35, 0.6) end
 	end
 	E.objective.Visible = objectiveShown()
 	fitObjectivePill()
@@ -1262,7 +1174,7 @@ function Hud.Step(dt: number)
 	local rs = Config.Format(range)
 	local x2 = if rmul >= 2 then (" x" .. Config.Format(rmul)) else ""
 	E.rangeText.Text = "RANGE: <font color=\"" .. RED_HEX .. "\">" .. rs .. x2 .. "</font>"
-	E.blRange.Text = rs .. (if rmul >= 2 then " (x" .. Config.Format(rmul) .. ")" else "")
+	fitBottomLeft(rs .. (if rmul >= 2 then " (x" .. Config.Format(rmul) .. ")" else ""), E.blCash.Text)
 	if lastRange and range > lastRange and mode == "train" then
 		Theme.Bounce(E.blRangeRow, 1.12)
 	end
@@ -1270,14 +1182,14 @@ function Hud.Step(dt: number)
 	local unlocked = math.max(snap.unlocked or 0, biomeCount(range))
 	if unlocked >= #Config.Biomes then
 		E.nextText.Text = "<font color=\"" .. RED_HEX .. "\">MAX RANGE!</font>"
-		E.fill.Size = UDim2.fromScale(1, 1)
+		setRangeBar(1)
 		E.progText.Text = rs
 	else
 		local nb = Config.Biomes[unlocked + 1]
 		E.nextText.Text = "NEXT: <font color=\"" .. hexOf(biomeColor(nb)) .. "\">" .. string.upper(nb.name) .. "</font>"
 		local prev = if unlocked >= 1 then Config.Biomes[unlocked].range else 0
 		local frac = math.clamp((range - prev) / math.max(1, nb.range - prev), 0, 1)
-		E.fill.Size = UDim2.fromScale(math.max(frac, 0.06), 1)
+		setRangeBar(frac)
 		E.progText.Text = rs .. " / " .. Config.Format(nb.range)
 	end
 
@@ -1285,35 +1197,35 @@ function Hud.Step(dt: number)
 	local cm = tonumber(snap.cashMul) or 1
 	watchCash(snap)
 	if not roll then
-		E.blCash.Text = Config.Format(Store.Cash()) .. (if cm >= 2 then " (x" .. Config.Format(cm) .. ")" else "")
-	end
-	if E.blRange.Text ~= E.lastBlR or E.blCash.Text ~= E.lastBlC then
-		E.lastBlR, E.lastBlC = E.blRange.Text, E.blCash.Text
-		fitBottomLeft()
+		fitBottomLeft(E.blRange.Text, Config.Format(Store.Cash()) .. (if cm >= 2 then " (x" .. Config.Format(cm) .. ")" else ""))
 	end
 
 	-- "+15 ⊕ / shot"
 	local dm = Config.Dummies[tonumber(snap.dum) or 1] or Config.Dummies[1]
-	E.perShotNum.Text = "+" .. Config.Format((tonumber(dm.gain) or 1) * rmul)
+	fitPill(E.perShot, "+" .. Config.Format((tonumber(dm.gain) or 1) * rmul) .. " / shot", 34, 23)
 
 	-- 2X TRAIN: the bubble itself pops in/out in the per-frame part above (train mode only, "FREE" caption);
 	-- while the boost runs: "x2 0:12" next to the RANGE line (train) / bottom-right line (base)
-	E.t2Line.Visible = mode == "base" and t2Active
-	E.t2Timer.Visible = mode == "train" and not cine and t2Active
+	E.t2Line.Holder.Visible = mode == "base" and t2Active
+	E.t2Timer.Holder.Visible = mode == "train" and not cine and t2Active
 	if t2Active then
 		local clock = Theme.Clock(t2End - now)
-		E.t2Line.Text = "2X TRAIN " .. clock
-		E.t2Timer.Text = "x2 " .. clock
+		fitPill(E.t2Line, "2X TRAIN " .. clock, WEATHER_H, WEATHER_TEXT)
+		E.t2Timer:SetText("x2 " .. clock)
 	end
-	E.t2Cap.Text = "FREE"
-	E.t2Cap.TextColor3 = Theme.OkGreen
 
 	-- v9e: scope LUCKY toggle (only while charges are banked)
 	if E.luckyTgl then
 		local on = snap.luckyOn ~= false
-		E.luckyTgl.Visible = ready
-		E.luckyTgl.BackgroundColor3 = if on then Color3.fromHex("37c43a") else Color3.fromHex("8a8a96")
-		E.luckyTglStroke.Color = if on then Color3.fromHex("14361a") else Color3.fromHex("2a2a33")
+		E.luckyTgl.Holder.Visible = ready
+		if on ~= E.luckyTglOn then
+			E.luckyTglOn = on
+			E.luckyTgl:SetColor(if on then "gold" else "grey")
+			for _, l in ipairs({ E.luckyTglText, E.luckyTglSub }) do
+				local st = l:FindFirstChildOfClass("UIStroke")
+				if st then st.Color = E.luckyTgl.Pal.ink end
+			end
+		end
 		E.luckyTglText.Text = if on then "LUCKY ON" else "LUCKY OFF"
 		local kb = hasKeyboard()
 		E.luckyTglSub.Text = (if kb then "[E] " else "") .. (if on then "x3 luck - " .. Config.Format(charges or 0) .. " left" else "saving " .. Config.Format(charges or 0))
@@ -1322,54 +1234,37 @@ function Hud.Step(dt: number)
 	-- lucky snipe charge banked (on) / used up (off)
 	if lastLuckyReady ~= nil and ready ~= lastLuckyReady then
 		Theme.Sound(if ready then "lucky_on" else "lucky_off")
+		if ready and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.luckyClover, 1.3) end
 	end
 	lastLuckyReady = ready
-	-- lucky card: "N READY" when charges are banked, else "⊙ N" catches left until the next free charge
-	if ready then
-		local n = charges or 1
-		E.luckyRing.Visible = false
-		E.luckyCount.Text = Config.Format(n) .. " READY"
-		E.luckyCount.TextColor3 = Theme.GoldText
-	else
-		local luckyN = tonumber(snap.luckyN) or Config.LuckyN
-		local left = math.max(1, luckyN - (tonumber(snap.lucky) or 0))
-		E.luckyRing.Visible = true
-		E.luckyCount.Text = tostring(left)
-		E.luckyCount.TextColor3 = Theme.White
-	end
-	local tbx = E.luckyCount.TextBounds.X
-	if tbx <= 0 then tbx = Theme.TextWidth(E.luckyCount.Text, 16) end
-	E.luckyPill.Size = UDim2.fromOffset(math.max(56, tbx + (if ready then 18 else 38)), 22)
-	-- v13: progress toward the next free charge (full + gold glow ring while charges are banked)
+	-- lucky card: "N READY" (full bar) when charges are banked, else the way to the next free charge: "N TO GO"
 	do
 		local luckyN = math.max(1, tonumber(snap.luckyN) or tonumber(Config.LuckyN) or 1)
-		local frac = if ready then 1 else math.clamp((tonumber(snap.lucky) or 0) / luckyN, 0, 1)
-		E.luckyProg.Size = UDim2.fromScale(frac, 1)
-		E.luckyGlow.Transparency = if ready then 0.25 + 0.25 * math.sin(clockT * 4) else 1
+		local done = tonumber(snap.lucky) or 0
+		local txt = if ready then Config.Format(charges or 1) .. " READY" else math.max(1, luckyN - done) .. " TO GO"
+		if txt ~= E.lastLucky then
+			local first = E.lastLucky == nil
+			E.lastLucky = txt
+			E.luckyBar:Set(if ready then 1 else done / luckyN, txt, first)
+		end
 	end
 
-	-- weather (bottom right)
+	-- weather (bottom right): calm indigo countdown; while an event runs the pill has the event's colour
 	local ev = snap.event
 	local nx = snap.nextEvent
+	local wt, wc = "", "indigo" :: any
 	if type(ev) == "table" and (tonumber(ev.endsAt) or 0) > now then
-		E.weather.Text = string.upper(tostring(ev.name or ev.id or "")) .. " " .. Theme.Clock((tonumber(ev.endsAt) or 0) - now)
-		E.weather.TextColor3 = if typeof(ev.color) == "Color3" then ev.color else eventColor(ev.id)
+		wt = string.upper(tostring(ev.name or ev.id or "")) .. " " .. Theme.Clock((tonumber(ev.endsAt) or 0) - now)
+		wc = if typeof(ev.color) == "Color3" then ev.color else eventColor(ev.id)
 	elseif type(nx) == "table" and tonumber(nx.at) then
-		E.weather.Text = "NEXT WEATHER EVENT IN " .. Theme.Clock((tonumber(nx.at) or 0) - now)
-		E.weather.TextColor3 = Theme.White
-	else
-		E.weather.Text = ""
+		wt = "NEXT WEATHER IN " .. Theme.Clock((tonumber(nx.at) or 0) - now)
 	end
-	-- v13: weather pill around the text, dot in the event colour
-	if E.weatherPill then
-		local wt = E.weather.Text
-		E.weatherPill.Visible = E.weather.Visible and wt ~= ""
-		if wt ~= E.lastWeatherText then
-			E.lastWeatherText = wt
-			E.weatherPill.Size = UDim2.fromOffset(Theme.TextWidth(wt, 15) + 30, 22)
-		end
-		E.weatherDot.BackgroundColor3 = E.weather.TextColor3
+	fitPill(E.weather, wt, WEATHER_H, WEATHER_TEXT)
+	if wc ~= E.weatherColor then
+		E.weatherColor = wc
+		E.weather:SetColor(wc)
 	end
+	E.weather.Holder.Visible = mode ~= "snipe" and wt ~= ""
 end
 
 return Hud

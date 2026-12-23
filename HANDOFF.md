@@ -25,9 +25,13 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
   slower economy, guide steps, odds windows, performance work, 3D shop, placeable eggs. Monster packs are split by zone (RANGE, SUFFIX, SKIP in pack_models.py).
 - v18 early build (Dec 22, 21:37): new look (WorldArt, PlotLook, DetailLod, Atmosphere/Grade, ZoneDress + PropKit scenery, Vfx) and Blender monsters for zones 1 to 15 plus all bosses. Five packs: guns, dummies, props, monsters 1to6, 7to18.
 - The user asked me to import: all five packs are imported and saved in C:\\Users\\ajvic\\Documents\\SnipeForMonsters\\SnipeForMonsters_v18.rbxlx (18 MB; his Explorer's Documents is OneDrive, a different folder). Playtest started fine: monster model, catch effect, lobby and stalls correct. Frame rate not measured.
-- Still building: zones 16, 17, 18 (ids 121-127, 129-135, 137-143); then one more pack with only these.
+- v19 (Dec 23): ALL 144 monsters done; glossy UI on every screen (UI/Gloss.luau is the shared kit, research/UI_RESEARCH.md the rules, Theme.Glossy=false turns it off);
+  growing egg after a shot (EggShow, research/EGG_GROWTH_*.md, tests/egggrow): one hit per size, rests 41 to 90 % of screen height; the tutorial banner no longer covers the name tag.
+- tools/merge_models.py carries models the user already imported (saved .rbxlx from their Documents/SnipeForMonsters folder) into a fresh place file, so only new models need importing.
+  v19 was built that way: it holds all imported models except 33 new or repaired ones, which are in SFM_monsters_v19_new.glb.
+- User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
-  Zones done: 1 to 10. In progress: 11 to 14.
+  All 18 zones are done.
 - Not checked in real Roblox yet: the three pack files, guns in the hand, dummies, frame rate with many 3D models.
 - Later: save the packs to the user's Roblox account and set Config.MeshPackAssetIds etc., so new versions need no import; music; publishing.
 

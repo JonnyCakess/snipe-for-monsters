@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local TextService = game:GetService("TextService")
 
 local Theme = require(script.Parent:WaitForChild("Theme"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 
 local Config: any = nil
 pcall(function()
@@ -110,8 +111,8 @@ function M.Pill(o: { [string]: any }): Frame?
 	local w = o.Width or M.Width(o.Tag, h)
 	local top, bottom = colorsOf(def)
 	if o.Dim then
-		top = top:Lerp(Color3.fromRGB(70, 72, 84), 0.72)
-		bottom = bottom:Lerp(Color3.fromRGB(40, 42, 50), 0.72)
+		top = top:Lerp(Gloss.Colors.Window.Sub[2], 0.72)
+		bottom = bottom:Lerp(Gloss.Colors.Window.Well[1], 0.72)
 	end
 	local f = New("Frame", {
 		Name = "TagPill_" .. tostring(def.id),
@@ -123,24 +124,26 @@ function M.Pill(o: { [string]: any }): Frame?
 		ZIndex = z,
 	})
 	Theme.Corner(f, UDim.new(0.5, 0))
-	Theme.Stroke(f, o.Stroke or math.max(1.5, h * 0.09), Theme.Ink, true)
+	-- outline and text stroke in the tag's own dark hue, one smooth gradient, light line inside the edge (candy pill)
+	local ink = Gloss.Ink(if o.Dim then "indigo" else top:Lerp(bottom, 0.5))
+	Theme.Stroke(f, o.Stroke or math.max(1.5, h * 0.09), ink, true)
 	New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Theme.Lighter(top, 0.18)),
-		ColorSequenceKeypoint.new(0.5, top:Lerp(bottom, 0.45)),
-		ColorSequenceKeypoint.new(0.52, top:Lerp(bottom, 0.6)),
-		ColorSequenceKeypoint.new(1, bottom),
+		ColorSequenceKeypoint.new(0, Theme.Lighter(top, if o.Dim then 0.1 else 0.3)),
+		ColorSequenceKeypoint.new(0.45, top:Lerp(bottom, 0.4)),
+		ColorSequenceKeypoint.new(0.86, bottom),
+		ColorSequenceKeypoint.new(1, Theme.Lighter(bottom, 0.2)),
 	}), Parent = f })
-	-- gloss band (top half)
-	local gl = New("Frame", { Name = "Gloss", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, math.max(1, math.floor(h * 0.08))), Size = UDim2.new(1, -math.floor(h * 0.5), 0.42, 0), ZIndex = z + 1, Parent = f })
-	Theme.Corner(gl, UDim.new(0.5, 0))
-	New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if o.Dim then 0.8 else 0.45),
-		NumberSequenceKeypoint.new(1, 0.95),
-	}), Parent = gl })
+	if not o.Dim then
+		Gloss.Rim(f, math.clamp(h * 0.055, 1, 2))
+		-- soft light along the upper edge
+		local r = math.floor(h * 0.4)
+		local gl = New("Frame", { Name = "Gloss", BackgroundColor3 = WHITE, BackgroundTransparency = 0.45, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, math.max(2, math.floor(h * 0.13))), Size = UDim2.new(1, -r * 2, 0, math.max(1, math.floor(h * 0.1))), ZIndex = z + 1, Parent = f })
+		Theme.Corner(gl, UDim.new(0.5, 0))
+	end
 	local t = Theme.Text({ Name = "Text", Text = M.Label(def), Size = UDim2.new(1, -math.floor(h * 0.6), 1, -math.floor(h * 0.22)),
-		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Max = math.floor(h * 0.62), Stroke = math.max(1.2, h * 0.075),
-		Color = if o.Dim then Color3.fromRGB(190, 192, 205) else WHITE, ZIndex = z + 2, Parent = f })
+		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Max = math.floor(h * 0.62), Stroke = math.max(1.2, h * 0.08), StrokeColor = ink,
+		Color = if o.Dim then Gloss.Colors.Window.SubText else WHITE, ZIndex = z + 2, Parent = f })
 	local _ = t
 	if o.Parent then f.Parent = o.Parent end
 	return f

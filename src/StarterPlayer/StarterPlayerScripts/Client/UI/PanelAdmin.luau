@@ -19,11 +19,13 @@ local Art = require(script.Parent:WaitForChild("ShopArt"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local TagArt = require(script.Parent:WaitForChild("TagArt"))
+local Gloss = require(script.Parent:WaitForChild("Gloss"))
 
 local Config: any = Kit.Config
 local New = Theme.New
 local hex = Kit.Hex
-local INK = Kit.Ink
+local INK = Gloss.Colors.Window.Outline
+local SUB = Gloss.Colors.Window.SubText
 local WHITE = Color3.new(1, 1, 1)
 
 local M = {}
@@ -33,18 +35,25 @@ local PAD = 6
 local INFO_EVERY = 4 -- seconds between automatic server-info refreshes while the panel is open
 local MSG_MAX = 200
 
+-- colour = group / meaning (this is a tool: no other decoration). Pairs { top, bottom }; PAINT gives the Gloss palette
 local COL = {
-	green = { hex("7df25f"), hex("25a93a") },
-	red = { hex("ff7a7a"), hex("d42a2a") },
-	darkred = { hex("c4404f"), hex("7a1622") },
+	green = { hex("7df25f"), hex("25a93a") }, -- give / start / on
+	red = { hex("ff7a7a"), hex("d42a2a") }, -- kick / stop / off / range
+	darkred = { hex("c4404f"), hex("7a1622") }, -- wipes data
 	gold = { hex("ffe46b"), hex("f2a516") },
 	blue = { hex("6cc8ff"), hex("2a7ee8") },
 	purple = { hex("c58bff"), hex("7a35e0") },
 	pink = { hex("ff8fd0"), hex("e0369a") },
 	orange = { hex("ffb648"), hex("ec6a12") },
 	teal = { hex("6ff5d0"), hex("1aa58a") },
-	dark = { hex("4a4f5c"), hex("2a2d36") },
+	dark = { hex("4a4f5c"), hex("2a2d36") }, -- not selected
 }
+local QUIET = { hi = hex("5063d2"), mid = hex("4353c0"), low = hex("3847ac"), bounce = hex("4353c0"), lip = hex("232f86"), ink = hex("161e5e") }
+local PAINT: { [any]: any } = { [COL.green] = "green", [COL.red] = "red", [COL.darkred] = hex("b3263f"), [COL.gold] = "gold", [COL.blue] = "blue",
+	[COL.purple] = "purple", [COL.pink] = "pink", [COL.orange] = "orange", [COL.teal] = "cyan", [COL.dark] = QUIET }
+local function paint(cols: any): any
+	return PAINT[cols] or cols[1]:Lerp(cols[2], 0.4)
+end
 
 local TABS = {
 	{ id = "players", text = "PLAYERS", cols = COL.blue },
@@ -91,6 +100,8 @@ local S = {
 
 local view: any = nil -- { c, api, content, body, scroll, live = {}, onInfo }
 local TS = 0 -- extra text size on small screens (set per build, like the shop)
+local CTL = 40 -- height of buttons and inputs; on a phone taller, together with HIT it makes 44 real pixels
+local HIT = 0 -- invisible extra hit area above and below a control
 local invoker: ((string, any) -> any)? = nil
 local ctxRef: any = nil
 
@@ -105,17 +116,12 @@ local function textW(text: string, size: number): number
 	return #text * size * 0.6
 end
 
-local function fitSize(text: string, maxSize: number, minSize: number, avail: number): number
-	local s = maxSize
-	while s > minSize and textW(text, s) > avail do s -= 1 end
-	return s
-end
-
 local function clip(text: string, size: number, avail: number): string
 	if textW(text, size) <= avail then return text end
 	local out = text
 	while #out > 1 and textW(out .. "...", size) > avail do
-		out = string.sub(out, 1, #out - 1)
+		-- whole characters only (names and the "·" separator are UTF-8)
+		out = string.sub(out, 1, (utf8.offset(out, -1) or #out) - 1)
 	end
 	return out .. "..."
 end
@@ -269,22 +275,33 @@ function M.Crown(parent: Instance, size: number, pos: UDim2?, anchor: Vector2?, 
 end
 local crown = M.Crown
 
--- glossy button with a centred label (fits the text into the button width)
+-- button: label fitted to its width. Height comes from CTL / HIT on phones
 local function button(parent: Instance, o: { [string]: any }): any
 	local size: UDim2 = o.Size
-	local ts = o.TextSize or 20
-	if size.X.Scale == 0 then
-		ts = fitSize(tostring(o.Text), ts, 9, size.X.Offset - 14)
-	end
-	return Art.PriceButton({ Parent = parent, Name = o.Name or "Button", Text = tostring(o.Text), Size = size, Position = o.Position,
-		AnchorPoint = o.Anchor, ZIndex = o.Z or (Z + 6), TextSize = ts, Colors = o.Colors or COL.green, OnClick = o.OnClick,
-		Sound = o.Sound, Radius = o.Radius or 10, LayoutOrder = o.Order })
+	local H = size.Y.Offset
+	local b = Gloss.BubbleButton({ Parent = parent, Name = o.Name or "Button", Text = tostring(o.Text), Size = size, Position = o.Position,
+		AnchorPoint = o.Anchor, ZIndex = o.Z or (Z + 6), Max = math.min(o.TextSize or 20, math.floor(H * 0.58)) + (if H >= 40 then TS else 0), Color = paint(o.Colors or COL.green),
+		Glint = false, Shadow = false, OnClick = o.OnClick, Sound = o.Sound, LayoutOrder = o.Order })
+	b.Label.Size = UDim2.new(1, -12, 1, -4)
+	b.Btn.Position, b.Btn.Size = UDim2.fromOffset(0, -HIT), UDim2.new(1, 0, 1, HIT * 2)
+	return b
 end
 
--- row(s) of equal chips inside `parent` from (x, y) over `w`. items = { { text, selected, onClick, cols? } }.
+-- flat pressable tile (6 instances): choices, chips
+local function tileBtn(parent: Instance, name: string, size: UDim2, pos: UDim2, color: any, selected: boolean, z: number, onClick: () -> ()): any
+	local t = Gloss.Tile({ Parent = parent, Name = name, Size = size, Position = pos, Color = color, Button = true, ZIndex = z,
+		Radius = math.floor(math.clamp(size.Y.Offset * 0.28, 9, 16)) })
+	t:SetSelected(selected)
+	Theme.Press(t.Btn, t.Btn, 1.03, 0.95)
+	t.Btn.Activated:Connect(onClick)
+	return t
+end
+
+-- row(s) of equal chips inside `parent` from (x, y) over `w`. items = { { text, selected, onClick, cols?, noRing? } }.
 -- Returns the height used.
 local function chipRows(parent: Instance, x: number, y: number, w: number, items: { any }, h: number, minW: number, z: number, ts: number?): number
-	local gap = 6
+	local gap = 7
+	h = math.max(h, CTL - (if CTL > 40 then 0 else 6))
 	local n = #items
 	if n == 0 then return 0 end
 	local perRow = math.max(1, math.min(n, math.floor((w + gap) / (minW + gap))))
@@ -292,20 +309,17 @@ local function chipRows(parent: Instance, x: number, y: number, w: number, items
 	perRow = math.ceil(n / rows)
 	local cw = math.floor((w - gap * (perRow - 1)) / perRow)
 	for i, it in ipairs(items) do
-		local r = (i - 1) // perRow
+		local row = (i - 1) // perRow
 		local c = (i - 1) % perRow
-		local cols = if it[2] then (it[4] or COL.purple) else COL.dark
-		local b = button(parent, { Name = "Chip", Text = it[1], Size = UDim2.fromOffset(cw, h), Position = UDim2.fromOffset(x + c * (cw + gap), y + r * (h + gap + 4)),
-			Colors = cols, TextSize = (ts or 16) + TS, Z = z, Radius = 8, OnClick = it[3] })
-		if it[2] then
-			local ring = New("Frame", { Name = "SelRing", BackgroundTransparency = 1, Size = UDim2.new(1, 6, 1, 6), Position = UDim2.fromOffset(-3, -3),
-				ZIndex = z, Parent = b.Holder })
-			New("UICorner", { CornerRadius = UDim.new(0, 11), Parent = ring })
-			local rs = Theme.Stroke(ring, 2, WHITE, true)
-			rs.Transparency = 0.2
-		end
+		local t = tileBtn(parent, "Chip", UDim2.fromOffset(cw, h), UDim2.fromOffset(x + c * (cw + gap), y + row * (h + gap)),
+			paint(if it[2] then (it[4] or COL.purple) else COL.dark), it[2] == true and it[5] ~= true, z, function()
+				Theme.Sound("click")
+				it[3]()
+			end)
+		Theme.Text({ Name = "Label", Text = it[1], Size = UDim2.new(1, -10, 1, -8), Position = UDim2.new(0.5, 0, 0.5, -1), AnchorPoint = Vector2.new(0.5, 0.5),
+			Max = (ts or 16) + TS, Stroke = 2, StrokeColor = t.Pal.ink, ZIndex = z + 1, Parent = t.Content })
 	end
-	return rows * h + (rows - 1) * (gap + 4)
+	return rows * h + (rows - 1) * gap
 end
 
 -- dark text input
@@ -313,7 +327,7 @@ local function input(parent: Instance, o: { [string]: any }): TextBox
 	local multi = o.Multi == true
 	local box = New("TextBox", {
 		Name = o.Name or "Input",
-		BackgroundColor3 = hex("15161c"),
+		BackgroundColor3 = hex("28348f"),
 		BorderSizePixel = 0,
 		Size = o.Size,
 		Position = o.Position or UDim2.new(),
@@ -321,10 +335,10 @@ local function input(parent: Instance, o: { [string]: any }): TextBox
 		Font = Theme.Font,
 		Text = o.Text or "",
 		PlaceholderText = o.Placeholder or "",
-		PlaceholderColor3 = hex("7d8596"),
+		PlaceholderColor3 = hex("a9b7f5"),
 		TextColor3 = WHITE,
 		TextScaled = not multi,
-		TextSize = o.TextSize or 20,
+		TextSize = (o.TextSize or 20) + TS,
 		TextWrapped = multi,
 		MultiLine = multi,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -333,10 +347,10 @@ local function input(parent: Instance, o: { [string]: any }): TextBox
 		ZIndex = o.Z or (Z + 6),
 		Parent = parent,
 	})
-	Theme.Corner(box, 10)
-	Theme.Stroke(box, 3, INK, true)
+	Theme.Corner(box, 12)
+	Theme.Stroke(box, 2.5, hex("1a2470"), true)
 	if not multi then
-		New("UITextSizeConstraint", { MaxTextSize = o.Max or 20, MinTextSize = 8, Parent = box })
+		New("UITextSizeConstraint", { MaxTextSize = (o.Max or 20) + TS, MinTextSize = 8, Parent = box })
 	end
 	New("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, if multi then 10 else 7),
 		PaddingBottom = UDim.new(0, if multi then 10 else 7), Parent = box })
@@ -378,21 +392,35 @@ local PAL = {
 	admin = { hex("b682ff"), hex("5a22c8"), hex("2e0f6e") },
 }
 
+-- group heading: small pill in the group's colour, on the left
 local function section(scroll: Instance, title: string, pal: { Color3 }, icon: string?, order: number)
-	Art.Section(scroll, title, pal, order, Z, if icon then SECTION_ICON[icon] else nil)
+	local holder = New("Frame", { Name = "Section", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = order, ZIndex = Z, Parent = scroll })
+	holder:SetAttribute("Title", title)
+	local fn = icon and SECTION_ICON[icon]
+	Gloss.Pill({ Parent = holder, Size = UDim2.fromOffset(textW(title, 20) + (if fn then 70 else 36), 30), Position = UDim2.fromOffset(if fn then 10 else 2, 3), Text = title,
+		Max = 20, Color = pal[1]:Lerp(pal[2], 0.45), ZIndex = Z + 1, IconColor = "white", IconMake = if fn then function(parent: Instance, z: number)
+			local cv = Art.Canvas(parent, 29, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z, "Icon")
+			fn(cv, 29, z)
+		end else nil })
 end
 
--- glossy dark card in the scroll; returns body, holder
-local function card(scroll: Instance, h: number, order: number, top: Color3?, bottom: Color3?): (Frame, Frame)
-	local body, holder = Art.CardShell(scroll, UDim2.new(1, 0, 0, h), nil, Z, { Top = top or hex("3e3a58"), Bottom = bottom or hex("24212f"),
-		Rays = false, Hover = false, Order = order, Radius = 14 })
-	return body, holder
+-- calm card in the scroll; returns body, holder (the same frame). color = palette name / Color3 tints it
+local function card(scroll: Instance, h: number, order: number, color: any?): (Frame, Frame)
+	local fill = nil
+	if color then
+		local p = Gloss.Palette(color)
+		fill = { p.mid, p.low }
+	end
+	local c = Gloss.Card({ Parent = scroll, Size = UDim2.new(1, 0, 0, h), LayoutOrder = order, ZIndex = Z, Color = color, Fill = fill, Radius = 16 })
+	return c.Holder, c.Holder
 end
 
 local function label(parent: Instance, text: string, x: number, y: number, w: number, h: number, o: { [string]: any }?): TextLabel
 	local op = o or {}
-	return Theme.Text({ Name = op.Name or "Label", Text = text, Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y),
-		AnchorPoint = op.Anchor, XAlign = op.XAlign or "Left", YAlign = op.YAlign, Max = (op.Max or 20) + TS, Stroke = op.Stroke or 2.5,
+	local max = (op.Max or 20) + TS
+	local hh = math.max(h, math.ceil(max * 1.24)) -- tall enough for its text size
+	return Theme.Text({ Name = op.Name or "Label", Text = text, Size = UDim2.fromOffset(w, hh), Position = UDim2.fromOffset(x, y - (hh - h) / 2),
+		AnchorPoint = op.Anchor, XAlign = op.XAlign or "Left", YAlign = op.YAlign, Max = max, Stroke = op.Stroke or 2.5, StrokeColor = INK,
 		Color = op.Color, ZIndex = op.Z or (Z + 6), Parent = parent })
 end
 
@@ -400,10 +428,10 @@ local function makeScroll(parent: Instance, y: number): ScrollingFrame
 	local sf = New("ScrollingFrame", {
 		Name = "Scroll", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 1, -y),
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = SB, ScrollBarImageColor3 = hex("c9b4ff"), ScrollBarImageTransparency = 0.1,
+		ScrollBarThickness = SB, ScrollBarImageColor3 = hex("c4d2ff"),
 		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar, ZIndex = Z, Parent = parent,
 	})
-	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10), HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = sf })
+	New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = sf })
 	New("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, PAD), PaddingRight = UDim.new(0, PAD), Parent = sf })
 	return sf
 end
@@ -419,45 +447,15 @@ function M.Banner(parent: Instance?, text: string, w: number, z: number): Frame
 	local th = lines * math.floor(ts * 1.2)
 	local bodyH = th + 50
 	local f = New("Frame", { Name = "AdminBanner", BackgroundTransparency = 1, Size = UDim2.fromOffset(w, bodyH + 16), ZIndex = z })
-	local shadow = New("Frame", { Name = "Shadow", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.5, BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, bodyH), ZIndex = z, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0, 16), Parent = shadow })
-	local body = New("Frame", { Name = "Body", BackgroundColor3 = WHITE, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 16),
-		Size = UDim2.new(1, 0, 0, bodyH), ZIndex = z + 1, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0, 16), Parent = body })
-	Theme.Stroke(body, 4, INK, true)
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, hex("4a2a8a")),
-		ColorSequenceKeypoint.new(0.55, hex("2a1856")),
-		ColorSequenceKeypoint.new(1, hex("170d33")),
-	}), Parent = body })
-	-- gold inner rim
-	local rim = New("Frame", { Name = "Rim", BackgroundTransparency = 1, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), ZIndex = z + 2, Parent = body })
-	New("UICorner", { CornerRadius = UDim.new(0, 13), Parent = rim })
-	local rs = Theme.Stroke(rim, 2.5, hex("ffd84a"), true)
-	rs.Transparency = 0.15
-	Art.Gloss(body, z + 2, UDim.new(0, 16), 0.4, 0.8)
-	Art.Rays(body, z + 1, nil, { Alpha = 0.92, CY = 0.0, Count = 12, GlowAlpha = 0.85, GlowColor = hex("ffd84a") })
-	-- ribbon
-	local rw = 236
-	local rib = New("Frame", { Name = "Ribbon", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 10, 0, 16), Size = UDim2.fromOffset(rw, 32), ZIndex = z + 4, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0, 10), Parent = rib })
-	Theme.Stroke(rib, 3, INK, true)
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, hex("fff07a")),
-		ColorSequenceKeypoint.new(0.5, hex("ffc93a")),
-		ColorSequenceKeypoint.new(0.52, hex("f8b020")),
-		ColorSequenceKeypoint.new(1, hex("e98a10")),
-	}), Parent = rib })
-	Art.Gloss(rib, z + 4, UDim.new(0, 10), 0.45, 0.55)
-	Theme.Text({ Name = "Head", Text = "ANNOUNCEMENT", Size = UDim2.new(1, -40, 1, -8), Position = UDim2.new(0.5, 14, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-		Max = 20, Stroke = 2.5, ZIndex = z + 6, Parent = rib })
-	crown(f, 46, UDim2.new(0.5, 10 - rw / 2 + 6, 0, 10), Vector2.new(0.5, 0.5), z + 7).Rotation = -12
-	Art.Sparkle(f, 14, UDim2.new(0.5, 10 + rw / 2 + 14, 0, 8), z + 7, hex("fff3a0"), 10)
-	Art.Sparkle(f, 9, UDim2.new(0.5, 10 + rw / 2 + 30, 0, 24), z + 7, WHITE, 0)
-	local t = Theme.Text({ Name = "Message", Text = text, Size = UDim2.new(1, -44, 0, th), Position = UDim2.new(0.5, 0, 0, 16 + 32),
-		AnchorPoint = Vector2.new(0.5, 0), Max = ts, Stroke = 3, ZIndex = z + 6, Parent = f })
+	Gloss.Bubble({ Name = "Body", Parent = f, Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, bodyH), Radius = 22, Lip = 7, Color = "purple", Glint = false, ZIndex = z })
+	-- gold ribbon with the crown breaking its corner
+	local rw = 264
+	local ribbon = Gloss.Bubble({ Name = "Ribbon", Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 10, 0, 17), Size = UDim2.fromOffset(rw, 36), Radius = 14,
+		Color = "gold", Text = "ANNOUNCEMENT", Max = 22, Glint = false, ZIndex = z + 6 })
+	ribbon.Label.Position = UDim2.new(0.5, 12, 0.5, 0)
+	crown(f, 48, UDim2.new(0.5, 10 - rw / 2 + 2, 0, 10), Vector2.new(0.5, 0.5), z + 14).Rotation = -12
+	local t = Theme.Text({ Name = "Message", Text = text, Size = UDim2.new(1, -44, 0, th), Position = UDim2.new(0.5, 0, 0, 16 + 30),
+		AnchorPoint = Vector2.new(0.5, 0), Max = ts, Stroke = 3, StrokeColor = Gloss.Ink("purple"), ZIndex = z + 6, Parent = f })
 	t.TextWrapped = true
 	if parent then f.Parent = parent end
 	return f
@@ -471,25 +469,26 @@ local function confirm(title: string, text: string, yesText: string, yesCols: { 
 	local main = view.c.win.Main
 	local old = main:FindFirstChild("Confirm")
 	if old then old:Destroy() end
-	local dim = New("TextButton", { Name = "Confirm", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35,
+	local dim = New("TextButton", { Name = "Confirm", Text = "", AutoButtonColor = false, BackgroundColor3 = hex("0a0e38"), BackgroundTransparency = 0.35,
 		BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 60, Parent = main })
-	New("UICorner", { CornerRadius = UDim.new(0, 18), Parent = dim })
+	New("UICorner", { CornerRadius = UDim.new(0, 22), Parent = dim })
 	local w = math.min(440, (view.c.w or 600) - 40)
-	local h = 210
-	local body, holder = Art.CardShell(dim, UDim2.fromOffset(w, h), UDim2.fromScale(0.5, 0.5), 61, { Anchor = Vector2.new(0.5, 0.5),
-		Top = hex("4a2f6e"), Bottom = hex("221836"), Rays = false, Hover = false, Radius = 16, Stroke = 4 })
-	Theme.Text({ Name = "Title", Text = title, Size = UDim2.new(1, -30, 0, 34), Position = UDim2.new(0.5, 0, 0, 14), AnchorPoint = Vector2.new(0.5, 0),
-		Max = 28, Stroke = 3.5, Color = hex("ffe066"), ZIndex = 70, Parent = body })
-	local t = Theme.Text({ Name = "Text", Text = text, Size = UDim2.new(1, -36, 0, 72), Position = UDim2.new(0.5, 0, 0, 52), AnchorPoint = Vector2.new(0.5, 0),
-		Max = 19, Stroke = 2.5, ZIndex = 70, Parent = body })
+	local h = 220
+	local dc = Gloss.Card({ Parent = dim, Size = UDim2.fromOffset(w, h), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 61,
+		Bezel = 5, Color = paint(yesCols), Radius = 22 })
+	local body, holder = dc.Holder, dc.Holder
+	Theme.Text({ Name = "Title", Text = title, Size = UDim2.new(1, -36, 0, 34), Position = UDim2.new(0.5, 0, 0, 14), AnchorPoint = Vector2.new(0.5, 0),
+		Max = 28, Stroke = 3.5, Color = Theme.GoldText, ZIndex = 70, Parent = body })
+	local t = Theme.Text({ Name = "Text", Text = text, Size = UDim2.new(1, -40, 0, 78), Position = UDim2.new(0.5, 0, 0, 54), AnchorPoint = Vector2.new(0.5, 0),
+		Max = 19 + TS, Stroke = 2.5, ZIndex = 70, Parent = body })
 	t.TextWrapped = true
 	local bw = math.floor((w - 48) / 2)
 	local function close()
 		if dim.Parent then dim:Destroy() end
 	end
-	button(body, { Name = "Cancel", Text = "CANCEL", Size = UDim2.fromOffset(bw, 46), Position = UDim2.new(0, 16, 1, -64), Colors = COL.dark, Z = 70,
+	button(body, { Name = "Cancel", Text = "CANCEL", Size = UDim2.fromOffset(bw, 52), Position = UDim2.new(0, 16, 1, -68), Colors = COL.dark, Z = 70,
 		TextSize = 21, OnClick = close })
-	button(body, { Name = "Yes", Text = yesText, Size = UDim2.fromOffset(bw, 46), Position = UDim2.new(1, -16 - bw, 1, -64), Colors = yesCols, Z = 70,
+	button(body, { Name = "Yes", Text = yesText, Size = UDim2.fromOffset(bw, 52), Position = UDim2.new(1, -16 - bw, 1, -68), Colors = yesCols, Z = 70,
 		TextSize = 21, OnClick = function()
 			close()
 			onYes()
@@ -571,7 +570,7 @@ end
 
 local function buildPlayers(body: Frame, cw: number)
 	-- top bar: search + ALL / NONE / REFRESH
-	local bar = New("Frame", { Name = "Bar", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), ZIndex = Z, Parent = body })
+	local bar = New("Frame", { Name = "Bar", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, CTL), ZIndex = Z, Parent = body })
 	local bw = if cw >= 640 then 100 else 82
 	local sw = cw - 3 * (bw + 8) - 4
 	local list: ScrollingFrame
@@ -593,8 +592,9 @@ local function buildPlayers(body: Frame, cw: number)
 			if q == "" or string.find(string.lower(dn), q, 1, true) or string.find(string.lower(un), q, 1, true) then
 				n += 1
 				local sel = S.selected[r.userId] == true
-				local rh = 70
-				local b, holder = card(list, rh, n, if sel then hex("7a4fd6") else hex("3e3a58"), if sel then hex("3d1f8a") else hex("24212f"))
+				local narrow = iw < 600 -- portrait phone: KICK / RESET go on their own line
+				local rh = if narrow then 70 + CTL + 8 else 70
+				local b, holder = card(list, rh, n, if sel then "purple" else nil)
 				local _ = holder
 				-- whole row toggles the selection
 				local hit = New("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 5, Parent = b })
@@ -610,44 +610,45 @@ local function buildPlayers(body: Frame, cw: number)
 					rebuild()
 				end)
 				-- checkbox
-				local cb = New("Frame", { Name = "Check", BackgroundColor3 = if sel then hex("5fe05a") else hex("15161c"), BorderSizePixel = 0,
-					Size = UDim2.fromOffset(26, 26), Position = UDim2.new(0, 12, 0.5, -13), ZIndex = Z + 6, Parent = b })
-				New("UICorner", { CornerRadius = UDim.new(0, 7), Parent = cb })
-				Theme.Stroke(cb, 2.5, INK, true)
+				local cb = New("Frame", { Name = "Check", BackgroundColor3 = if sel then hex("35c94a") else hex("28348f"), BorderSizePixel = 0,
+					Size = UDim2.fromOffset(28, 28), Position = UDim2.new(0, 9, 0.5, -14), ZIndex = Z + 6, Parent = b })
+				New("UICorner", { CornerRadius = UDim.new(0, 9), Parent = cb })
+				Theme.Stroke(cb, 2.5, if sel then WHITE else INK, true)
 				if sel then
 					-- check mark from two bars
-					Kit.Box(cb, UDim2.fromOffset(4, 9), UDim2.fromOffset(8, 15), Z + 7, { Radius = 2, Color = WHITE, Rotation = -45, Anchor = Vector2.new(0.5, 0.5) })
-					Kit.Box(cb, UDim2.fromOffset(4, 16), UDim2.fromOffset(15, 12), Z + 7, { Radius = 2, Color = WHITE, Rotation = 40, Anchor = Vector2.new(0.5, 0.5) })
+					Kit.Box(cb, UDim2.fromOffset(4, 10), UDim2.fromOffset(9, 16), Z + 7, { Radius = 2, Color = WHITE, Rotation = -45, Anchor = Vector2.new(0.5, 0.5) })
+					Kit.Box(cb, UDim2.fromOffset(4, 17), UDim2.fromOffset(16, 13), Z + 7, { Radius = 2, Color = WHITE, Rotation = 40, Anchor = Vector2.new(0.5, 0.5) })
 				end
 				avatar(b, r.userId, dn, 48, 46, 11, Z + 6)
 				-- names
-				local right = 96 + 128 + 14
+				local right = if narrow then 128 else 2 * 84 + 118 + 24
 				local nameW = math.max(80, iw - 104 - right)
-				local nm = label(b, clip(dn, 22, nameW - 60), 104, 8, nameW, 26, { Max = 22, Stroke = 3 })
-				local tagX = 104 + math.min(nameW - 56, textW(nm.Text, 22) + 8)
+				local nm = label(b, clip(dn, 22 + TS, nameW - 64), 104, 8, nameW, 26, { Max = 22, Stroke = 3 })
+				local tagX = 104 + math.min(nameW - 58, textW(nm.Text, 22 + TS) + 8)
 				if r.admin then
-					local tg = Widgets.Tag({ Text = "ADMIN", Color = hex("ffc21a"), Height = 20, Width = 58, Position = UDim2.fromOffset(tagX, 11), ZIndex = Z + 6 })
+					local tg = Widgets.Tag({ Text = "ADMIN", Color = hex("ffc21a"), Height = 24, Width = 66, Position = UDim2.fromOffset(tagX, 9), ZIndex = Z + 6 })
 					tg.Parent = b
 				elseif r.userId == me then
-					local tg = Widgets.Tag({ Text = "YOU", Color = hex("3aa0ff"), Height = 20, Width = 46, Position = UDim2.fromOffset(tagX, 11), ZIndex = Z + 6 })
+					local tg = Widgets.Tag({ Text = "YOU", Color = hex("3aa0ff"), Height = 24, Width = 50, Position = UDim2.fromOffset(tagX, 9), ZIndex = Z + 6 })
 					tg.Parent = b
 				end
 				local sub = "@" .. un .. "  ·  PLOT " .. tostring(r.plot or "?") .. "  ·  " .. tostring(r.pen or 0) .. "/" .. tostring(r.cap or 0) .. " PEN"
-				label(b, clip(sub, 14, nameW), 104, 36, nameW, 18, { Max = 14, Stroke = 2, Color = hex("c9c2e6") })
+				label(b, clip(sub, 14 + TS, nameW), 104, 38, nameW, 18, { Max = 14, Stroke = 2, Color = SUB })
 				-- stats
 				local sx = iw - right + 6
-				label(b, Kit.Money(tonumber(r.cash) or 0), sx, 10, 124, 24, { Max = 20, Stroke = 2.5, Color = Theme.HudCash, XAlign = "Right" })
-				label(b, Kit.Fmt(tonumber(r.range) or 0) .. " RANGE", sx, 36, 124, 20, { Max = 16, Stroke = 2.5, Color = Theme.HudRed, XAlign = "Right" })
+				label(b, Kit.Money(tonumber(r.cash) or 0), sx, 10, 112, 24, { Max = 20, Stroke = 2.5, Color = Theme.HudCash, XAlign = "Right" })
+				label(b, Kit.Fmt(tonumber(r.range) or 0) .. " RANGE", sx, 38, 112, 20, { Max = 16, Stroke = 2.5, Color = hex("ffb3b8"), XAlign = "Right" })
 				-- KICK / RESET
 				local uid, dname = r.userId, dn
-				button(b, { Name = "Kick", Text = "KICK", Size = UDim2.fromOffset(84, 26), Position = UDim2.new(1, -94, 0, 8), Colors = COL.red, Z = Z + 8,
-					TextSize = 16, Radius = 8, OnClick = function()
+				local by = if narrow then 68 else (70 - CTL) / 2 -- (the row is 70 high)
+				button(b, { Name = "Kick", Text = "KICK", Size = UDim2.fromOffset(78, CTL), Position = UDim2.new(1, -172, 0, by), Colors = COL.orange, Z = Z + 8,
+					TextSize = 18, Radius = 8, OnClick = function()
 						confirm("KICK " .. string.upper(dname) .. "?", dname .. " will be removed from this server (they can rejoin).", "KICK", COL.red, function()
 							run("Kick", { userId = uid })
 						end)
 					end })
-				button(b, { Name = "Reset", Text = "RESET", Size = UDim2.fromOffset(84, 26), Position = UDim2.new(1, -94, 0, 38), Colors = COL.darkred, Z = Z + 8,
-					TextSize = 16, Radius = 8, OnClick = function()
+				button(b, { Name = "Reset", Text = "RESET", Size = UDim2.fromOffset(78, CTL), Position = UDim2.new(1, -88, 0, by), Colors = COL.red, Z = Z + 8,
+					TextSize = 18, Radius = 8, OnClick = function()
 						confirm("RESET " .. string.upper(dname) .. "?", "This wipes ALL of " .. dname .. "'s progress (cash, range, monsters, guns, eggs). It cannot be undone!",
 							"YES, RESET", COL.red, function()
 								run("Reset", { userId = uid, confirm = "RESET" })
@@ -661,12 +662,12 @@ local function buildPlayers(body: Frame, cw: number)
 		local selN = #selectedIds()
 		Kit.Note(list, if selN > 0 then selN .. " selected - open GIVE to send them things." else "Tap players to select them for GIVE.", n + 1, Z + 2, 24)
 	end
-	input(bar, { Name = "Search", Size = UDim2.fromOffset(sw, 38), Position = UDim2.fromOffset(0, 1), Placeholder = "Search players...", Text = S.playerSearch,
+	input(bar, { Name = "Search", Size = UDim2.fromOffset(sw, CTL), Position = UDim2.fromOffset(0, 0), Placeholder = "Search players...", Text = S.playerSearch,
 		Max = 18, MaxLen = 30, OnChange = function(t)
 			S.playerSearch = t
 			if list then rebuild() end
 		end })
-	button(bar, { Name = "All", Text = "ALL", Size = UDim2.fromOffset(bw, 36), Position = UDim2.fromOffset(sw + 8, 1), Colors = COL.purple, TextSize = 17, OnClick = function()
+	button(bar, { Name = "All", Text = "ALL", Size = UDim2.fromOffset(bw, CTL), Position = UDim2.fromOffset(sw + 8, 0), Colors = COL.purple, TextSize = 17, OnClick = function()
 		for _, r in ipairs(infoPlayers()) do S.selected[r.userId] = true end
 		if next(S.selected) then
 			S.targetMode = "selected"
@@ -674,14 +675,14 @@ local function buildPlayers(body: Frame, cw: number)
 		end
 		rebuild()
 	end })
-	button(bar, { Name = "None", Text = "NONE", Size = UDim2.fromOffset(bw, 36), Position = UDim2.fromOffset(sw + 8 + bw + 8, 1), Colors = COL.dark, TextSize = 17, OnClick = function()
+	button(bar, { Name = "None", Text = "NONE", Size = UDim2.fromOffset(bw, CTL), Position = UDim2.fromOffset(sw + 8 + bw + 8, 0), Colors = COL.dark, TextSize = 17, OnClick = function()
 		table.clear(S.selected)
 		if S.targetMode == "selected" then S.targetMode = "me" end
 		rebuild()
 	end })
-	button(bar, { Name = "Refresh", Text = "REFRESH", Size = UDim2.fromOffset(bw, 36), Position = UDim2.fromOffset(sw + 8 + 2 * (bw + 8), 1), Colors = COL.blue, TextSize = 17,
+	button(bar, { Name = "Refresh", Text = "REFRESH", Size = UDim2.fromOffset(bw, CTL), Position = UDim2.fromOffset(sw + 8 + 2 * (bw + 8), 0), Colors = COL.blue, TextSize = 17,
 		OnClick = function() fetchInfo(true) end })
-	list = makeScroll(body, 48)
+	list = makeScroll(body, CTL + 6)
 	view.scroll = list
 	view.onInfo = rebuild
 	rebuild()
@@ -691,18 +692,19 @@ end
 -- tab: GIVE
 ----------------------------------------------------------------------------
 local function amountCard(scroll: Instance, order: number, iw: number, o: { [string]: any })
-	-- o: iconKind, title, hint, placeholder, get(), set(t), chips { {label, value} }, onGive(n), colors
+	-- no group heading above it: the icon tile carries the colour, the title is in the card. o: iconKind, title, hint, placeholder, get(), set(t), chips { {label, value} }, onGive(n), colors
 	local b, holder = card(scroll, 140, order)
-	local icon = Art.ProductIcon(b, o.iconKind, 1, 70, UDim2.fromOffset(46, 62), Z + 6)
-	local _ = icon
-	local x0 = 92
+	local tile = Gloss.Tile({ Name = "Icon", Parent = b, Size = UDim2.fromOffset(70, 78), Position = UDim2.fromOffset(11, 14), Color = paint(o.colors or COL.green), Radius = 16, ZIndex = Z + 1 })
+	Art.ProductIcon(tile.Content, o.iconKind, 1, 60, UDim2.fromScale(0.5, 0.47), Z + 6)
+	local x0 = 94
 	local w = iw - x0 - 14
-	label(b, o.title, x0, 10, w - 150, 26, { Max = 24, Stroke = 3 })
-	label(b, o.hint, x0, 36, w, 16, { Max = 14, Stroke = 2, Color = hex("c9c2e6") })
+	label(b, o.title, x0, 8, math.floor(w * 0.52), 26, { Max = 23, Stroke = 3 })
+	label(b, o.hint, x0 + math.floor(w * 0.4), 12, math.floor(w * 0.6), 18, { Max = 14, Stroke = 2, Color = SUB, XAlign = "Right" })
+	local y1 = 40
 	local gw = 128
-	local box = input(b, { Name = "Amount", Size = UDim2.fromOffset(w - gw - 10, 40), Position = UDim2.fromOffset(x0, 58), Text = o.get(), Placeholder = o.placeholder or "amount",
+	local box = input(b, { Name = "Amount", Size = UDim2.fromOffset(w - gw - 10, CTL), Position = UDim2.fromOffset(x0, y1), Text = o.get(), Placeholder = o.placeholder or "amount",
 		Max = 22, MaxLen = 24, OnChange = o.set })
-	button(b, { Name = "Give", Text = "GIVE", Size = UDim2.fromOffset(gw, 40), Position = UDim2.fromOffset(x0 + w - gw, 58), Colors = o.colors or COL.green, TextSize = 22,
+	button(b, { Name = "Give", Text = "GIVE", Size = UDim2.fromOffset(gw, CTL), Position = UDim2.fromOffset(x0 + w - gw, y1), Colors = o.colors or COL.green, TextSize = 22,
 		OnClick = function()
 			local n = parse(box.Text)
 			if not n or n == 0 then
@@ -720,23 +722,24 @@ local function amountCard(scroll: Instance, order: number, iw: number, o: { [str
 			box.Text = ch[1]
 		end })
 	end
-	local h = chipRows(b, x0, 106, w, items, 28, 58, Z + 6, 15)
-	holder.Size = UDim2.new(1, 0, 0, 106 + h + 12)
+	local h = chipRows(b, x0, y1 + CTL + 9, w, items, 32, 58, Z + 6, 16)
+	holder.Size = UDim2.new(1, 0, 0, y1 + CTL + 9 + h + 12)
 end
 
 local function buildGive(body: Frame, cw: number)
 	-- target strip
-	local strip, sholder = Art.CardShell(body, UDim2.new(1, 0, 0, 50), nil, Z, { Top = hex("4a2f6e"), Bottom = hex("2a1d42"), Rays = false, Hover = false, Radius = 12 })
-	local _ = sholder
-	label(strip, "TO:", 12, 12, 40, 26, { Max = 20, Stroke = 3, Color = hex("ffe066") })
+	local strip, sholder = card(body, CTL + 12, 0)
+	sholder.Size = UDim2.new(1, -4, 0, CTL + 12)
+	sholder.Position = UDim2.fromOffset(2, 2)
+	label(strip, "TO:", 12, CTL / 2 - 7, 40, 26, { Max = 20, Stroke = 3, Color = Theme.GoldText })
 	local selN = #selectedIds()
-	local chipW = { 58, 58, 118 }
-	local x = 52
+	local chipW = { 60, 60, 140 }
+	local x = 56
 	local modes = { { "ME", "me" }, { "ALL", "all" }, { "SELECTED (" .. selN .. ")", "selected" } }
 	local selBtn: any = nil
 	for i, md in ipairs(modes) do
 		local on = S.targetMode == md[2]
-		local b = button(strip, { Name = "Target", Text = md[1], Size = UDim2.fromOffset(chipW[i], 32), Position = UDim2.fromOffset(x, 9),
+		local b = button(strip, { Name = "Target", Text = md[1], Size = UDim2.fromOffset(chipW[i], CTL), Position = UDim2.fromOffset(x, 6),
 			Colors = if on then COL.gold else COL.dark, TextSize = 16, Radius = 8, OnClick = function()
 				if md[2] == "selected" and #selectedIds() == 0 then
 					toast("Select players in the PLAYERS tab first.", false)
@@ -750,8 +753,8 @@ local function buildGive(body: Frame, cw: number)
 		if md[2] == "selected" then selBtn = b end
 		x += chipW[i] + 6
 	end
-	local nameW = cw - x - 14
-	input(strip, { Name = "TargetName", Size = UDim2.fromOffset(nameW, 32), Position = UDim2.fromOffset(x + 2, 9), Text = S.targetName,
+	local nameW = cw - x - 18
+	input(strip, { Name = "TargetName", Size = UDim2.fromOffset(nameW, CTL), Position = UDim2.fromOffset(x + 2, 6), Text = S.targetName,
 		Placeholder = "or type a name...", Max = 16, MaxLen = 30, OnChange = function(t)
 			S.targetName = t
 			local trimmed = string.match(t, "^%s*(.-)%s*$") or ""
@@ -762,18 +765,17 @@ local function buildGive(body: Frame, cw: number)
 			end
 			if view and view.targetLabel then view.targetLabel.Text = "GIVING TO: " .. targetDesc() end
 		end })
-	local tl = label(body, "GIVING TO: " .. targetDesc(), 4, 54, cw - 8, 18, { Max = 15, Stroke = 2, Color = hex("ffe9a8"), XAlign = "Center" })
+	local tl = label(body, "GIVING TO: " .. targetDesc(), 4, CTL + 18, cw - 8, 18, { Max = 16, Stroke = 2, Color = Theme.GoldText, XAlign = "Center" })
 	view.targetLabel = tl
 	view.onInfo = function()
 		if tl.Parent then tl.Text = "GIVING TO: " .. targetDesc() end
 		if selBtn and selBtn.Label and selBtn.Label.Parent then
 			local t = "SELECTED (" .. #selectedIds() .. ")"
 			selBtn.Label.Text = t
-			selBtn.Label.TextSize = fitSize(t, 16, 9, chipW[3] - 14)
 		end
 	end
 
-	local scroll = makeScroll(body, 76)
+	local scroll = makeScroll(body, CTL + 38)
 	view.scroll = scroll
 	local iw = cw - SB - 2 * PAD
 	local order = 0
@@ -783,20 +785,17 @@ local function buildGive(body: Frame, cw: number)
 	end
 
 	-- Cash
-	section(scroll, "Cash", PAL.money, "money", nextO())
-	amountCard(scroll, nextO(), iw, { iconKind = "Money", title = "CASH", hint = "5M, 2.5B, 1e15... (negative removes)", placeholder = "e.g. 5M",
+	amountCard(scroll, nextO(), iw, { iconKind = "Money", title = "Cash", hint = "5M, 2.5B, 1e15 (minus removes)", placeholder = "e.g. 5M",
 		get = function() return S.cashText end, set = function(t) S.cashText = t end,
 		chips = { { "1K", 1e3 }, { "1M", 1e6 }, { "1B", 1e9 }, { "1T", 1e12 }, { "1Qa", 1e15 }, { "1Qi", 1e18 }, { "1Sx", 1e21 } },
 		onGive = function(n) give({ kind = "cash", amount = n }) end })
 	-- Range
-	section(scroll, "Range", PAL.range, "range", nextO())
-	amountCard(scroll, nextO(), iw, { iconKind = "Range", title = "RANGE", hint = "unlocks biomes: 25 / 750 / 3K / 15K ... 2T", placeholder = "e.g. 10K",
+	amountCard(scroll, nextO(), iw, { iconKind = "Range", title = "Range", hint = "biomes: 25 / 750 / 3K ... 2T", placeholder = "e.g. 10K",
 		chips = { { "100", 100 }, { "10K", 1e4 }, { "1M", 1e6 }, { "1B", 1e9 }, { "100B", 1e11 }, { "2T", 2e12 } },
-		get = function() return S.rangeText end, set = function(t) S.rangeText = t end, colors = COL.red,
+		get = function() return S.rangeText end, set = function(t) S.rangeText = t end,
 		onGive = function(n) give({ kind = "range", amount = n }) end })
 	-- Lucky Snipes
-	section(scroll, "Lucky Snipes", PAL.lucky, "lucky", nextO())
-	amountCard(scroll, nextO(), iw, { iconKind = "Lucky", title = "LUCKY SNIPE CHARGES", hint = "each = x3 luck on one catch", placeholder = "e.g. 10",
+	amountCard(scroll, nextO(), iw, { iconKind = "Lucky", title = "Lucky Snipes", hint = "each = x3 luck on one catch", placeholder = "e.g. 10",
 		chips = { { "1", 1 }, { "3", 3 }, { "10", 10 }, { "50", 50 }, { "100", 100 } },
 		get = function() return S.luckyText end, set = function(t) S.luckyText = t end,
 		onGive = function(n)
@@ -813,25 +812,21 @@ local function buildGive(body: Frame, cw: number)
 		local b, holder = card(scroll, 200, nextO())
 		local x0 = 14
 		local w = iw - 28
-		label(b, "EXTRA DICE ON EVERY ROLL", x0, 10, w, 24, { Max = 20, Stroke = 3 })
+		label(b, "Extra dice on every roll", x0, 10, w, 22, { Max = 17, Stroke = 2.5, Color = SUB })
 		local types = {}
 		for t = 2, #Config.Dice do table.insert(types, t) end
 		local tw = math.floor((w - 8 * (#types - 1)) / math.max(1, #types))
 		for i, t in ipairs(types) do
 			local on = S.dice == t
-			local tile, th = Art.CardShell(b, UDim2.fromOffset(tw, 86), UDim2.fromOffset(x0 + (i - 1) * (tw + 8), 40), Z + 6, {
-				Top = if on then hex("b47bff") else hex("3b3f4c"), Bottom = if on then hex("5b24c4") else hex("23252d"), Rays = false, Hover = true, Radius = 12 })
-			local _ = th
-			Art.Die(tile, t, 46, UDim2.new(0.5, 0, 0, 32), nil, Z + 10, -8, 5)
-			local def = Kit.DiceDef(t)
-			Theme.Text({ Text = string.upper(tostring(def.name or "Dice")), Size = UDim2.new(1, -8, 0, 20), Position = UDim2.new(0.5, 0, 1, -6), AnchorPoint = Vector2.new(0.5, 1),
-				Max = 16, Stroke = 2.5, Color = Kit.DiceTint[t], ZIndex = Z + 12, Parent = tile })
-			local hit = New("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 14, Parent = tile })
-			hit.Activated:Connect(function()
+			local tile = tileBtn(b, "Die", UDim2.fromOffset(tw, 86), UDim2.fromOffset(x0 + (i - 1) * (tw + 8), 40), if on then "purple" else QUIET, on, Z + 6, function()
 				Theme.Sound("tab")
 				S.dice = t
 				renderTab()
-			end)
+			end).Content
+			Art.Die(tile, t, 46, UDim2.new(0.5, 0, 0, 32), nil, Z + 10, -8, 5)
+			local def = Kit.DiceDef(t)
+			Theme.Text({ Text = string.upper(tostring(def.name or "Dice")), Size = UDim2.new(1, -8, 0, 20), Position = UDim2.new(0.5, 0, 1, -6), AnchorPoint = Vector2.new(0.5, 1),
+				Max = 17 + TS, Stroke = 2.5, Color = Kit.DiceTint[t], ZIndex = Z + 12, Parent = tile })
 		end
 		local mx = tonumber(Config.DiceUpMax) or 8
 		local items = {}
@@ -843,9 +838,9 @@ local function buildGive(body: Frame, cw: number)
 		end
 		local gw = 150
 		local ch = chipRows(b, x0, 138, w - gw - 10, items, 34, 52, Z + 6, 15)
-		button(b, { Name = "Give", Text = "GIVE DICE", Size = UDim2.fromOffset(gw, 40), Position = UDim2.fromOffset(x0 + w - gw, 135), Colors = COL.purple, TextSize = 20,
+		button(b, { Name = "Give", Text = "GIVE DICE", Size = UDim2.fromOffset(gw, CTL), Position = UDim2.fromOffset(x0 + w - gw, 138), Colors = COL.purple, TextSize = 20,
 			OnClick = function() give({ kind = "dice", dice = S.dice, amount = S.diceAmt }) end })
-		holder.Size = UDim2.new(1, 0, 0, 138 + math.max(ch, 40) + 14)
+		holder.Size = UDim2.new(1, 0, 0, 138 + math.max(ch, CTL) + 14)
 	end
 
 	-- Eggs
@@ -854,25 +849,22 @@ local function buildGive(body: Frame, cw: number)
 		local b, holder = card(scroll, 200, nextO())
 		local x0 = 14
 		local w = iw - 28
-		label(b, "EGGS GO TO THE INVENTORY: PLACE THEM IN THE PEN TO OPEN", x0, 10, w, 22, { Max = 18, Stroke = 3 })
+		label(b, "Eggs go to the inventory: place them in the pen to open", x0, 10, w, 22, { Max = 17, Stroke = 2.5, Color = SUB })
 		local kinds = { "Scaled", "Rainbow" }
 		local tw = math.floor((w - 8) / 2)
 		for i, k in ipairs(kinds) do
 			local on = S.egg == k
 			local def = Config.Eggs and Config.Eggs[k] or {}
-			local tile = Art.CardShell(b, UDim2.fromOffset(tw, 84), UDim2.fromOffset(x0 + (i - 1) * (tw + 8), 38), Z + 6, {
-				Top = if on then hex("ffb44a") else hex("3b3f4c"), Bottom = if on then hex("c2501a") else hex("23252d"), Rays = false, Hover = true, Radius = 12 })
-			Art.Egg(tile, 66, UDim2.new(0, 44, 0.5, 0), nil, Z + 10, k)
-			Theme.Text({ Text = string.upper(tostring(def.name or k)), Size = UDim2.new(1, -92, 0, 26), Position = UDim2.fromOffset(84, 16), XAlign = "Left",
-				Max = 21, Stroke = 3, ZIndex = Z + 12, Parent = tile })
-			Theme.Text({ Text = if k == "Rainbow" then "Rainbow MASSIVE monster" else "beats their best monster", Size = UDim2.new(1, -92, 0, 18),
-				Position = UDim2.fromOffset(84, 46), XAlign = "Left", Max = 14, Stroke = 2, Color = hex("ffe9d0"), ZIndex = Z + 12, Parent = tile })
-			local hit = New("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 14, Parent = tile })
-			hit.Activated:Connect(function()
+			local tile = tileBtn(b, "Egg", UDim2.fromOffset(tw, 84), UDim2.fromOffset(x0 + (i - 1) * (tw + 8), 38), if on then "orange" else QUIET, on, Z + 6, function()
 				Theme.Sound("tab")
 				S.egg = k
 				renderTab()
-			end)
+			end).Content
+			Art.Egg(tile, 66, UDim2.new(0, 44, 0.5, 0), nil, Z + 10, k)
+			Theme.Text({ Text = string.upper(tostring(def.name or k)), Size = UDim2.new(1, -92, 0, 26), Position = UDim2.fromOffset(84, 16), XAlign = "Left",
+				Max = 21, Stroke = 3, ZIndex = Z + 12, Parent = tile })
+			Theme.Text({ Text = if k == "Rainbow" then "Rainbow MASSIVE monster" else "beats their best monster", Size = UDim2.new(1, -92, 0, 22),
+				Position = UDim2.fromOffset(84, 44), XAlign = "Left", Max = 14 + TS, Stroke = 2, Color = hex("fff3dc"), ZIndex = Z + 12, Parent = tile })
 		end
 		local items = {}
 		for _, v in ipairs({ 1, 3, 10, 25 }) do
@@ -883,9 +875,9 @@ local function buildGive(body: Frame, cw: number)
 		end
 		local gw = 150
 		local ch = chipRows(b, x0, 134, w - gw - 10, items, 34, 52, Z + 6, 16)
-		button(b, { Name = "Give", Text = "GIVE EGGS", Size = UDim2.fromOffset(gw, 40), Position = UDim2.fromOffset(x0 + w - gw, 131), Colors = COL.orange, TextSize = 20,
+		button(b, { Name = "Give", Text = "GIVE EGGS", Size = UDim2.fromOffset(gw, CTL), Position = UDim2.fromOffset(x0 + w - gw, 134), Colors = COL.orange, TextSize = 20,
 			OnClick = function() give({ kind = "egg", egg = S.egg, amount = S.eggAmt }) end })
-		holder.Size = UDim2.new(1, 0, 0, 134 + math.max(ch, 40) + 14)
+		holder.Size = UDim2.new(1, 0, 0, 134 + math.max(ch, CTL) + 14)
 	end
 
 	-- Monster
@@ -899,19 +891,19 @@ local function buildGive(body: Frame, cw: number)
 		local stepW = math.min(300, math.floor(w * 0.52))
 		local results: Frame
 		local refreshResults: () -> ()
-		input(b, { Name = "Search", Size = UDim2.fromOffset(w - stepW - 10, 38), Position = UDim2.fromOffset(x0, y), Text = S.petSearch,
+		input(b, { Name = "Search", Size = UDim2.fromOffset(w - stepW - 10, CTL), Position = UDim2.fromOffset(x0, y), Text = S.petSearch,
 			Placeholder = "Search monster or biome...", Max = 18, MaxLen = 30, OnChange = function(t)
 				S.petSearch = t
 				if refreshResults then refreshResults() end
 			end })
 		local bx = x0 + w - stepW
 		local biome = Config.Biomes[S.petBiome] or Config.Biomes[1]
-		button(b, { Name = "Prev", Text = "<", Size = UDim2.fromOffset(38, 38), Position = UDim2.fromOffset(bx, y), Colors = COL.pink, TextSize = 22, OnClick = function()
+		button(b, { Name = "Prev", Text = "<", Size = UDim2.fromOffset(CTL, CTL), Position = UDim2.fromOffset(bx, y), Colors = COL.pink, TextSize = 22, OnClick = function()
 			S.petBiome = (S.petBiome - 2) % #Config.Biomes + 1
 			S.petSearch = ""
 			renderTab()
 		end })
-		button(b, { Name = "Next", Text = ">", Size = UDim2.fromOffset(38, 38), Position = UDim2.fromOffset(bx + stepW - 38, y), Colors = COL.pink, TextSize = 22, OnClick = function()
+		button(b, { Name = "Next", Text = ">", Size = UDim2.fromOffset(CTL, CTL), Position = UDim2.fromOffset(bx + stepW - CTL, y), Colors = COL.pink, TextSize = 22, OnClick = function()
 			S.petBiome = S.petBiome % #Config.Biomes + 1
 			S.petSearch = ""
 			renderTab()
@@ -919,8 +911,8 @@ local function buildGive(body: Frame, cw: number)
 		local bcol = hex(tostring(biome.ground or "ffffff"))
 		local _, _, bv = bcol:ToHSV()
 		if bv < 0.7 then bcol = bcol:Lerp(WHITE, 0.4) end
-		label(b, string.upper(biome.name) .. " (" .. S.petBiome .. ")", bx + 42, y + 4, stepW - 84, 30, { Max = 17, Stroke = 2.5, Color = bcol, XAlign = "Center" })
-		y += 48
+		label(b, string.upper(biome.name) .. " (" .. S.petBiome .. ")", bx + CTL + 4, y + CTL / 2 - 15, stepW - CTL * 2 - 8, 30, { Max = 17, Stroke = 2.5, Color = bcol, XAlign = "Center" })
+		y += CTL + 10
 		-- results grid
 		results = New("Frame", { Name = "Results", BackgroundTransparency = 1, Position = UDim2.fromOffset(x0, y), Size = UDim2.fromOffset(w, 80), ZIndex = Z + 6, Parent = b })
 		local resultsH = 0
@@ -949,32 +941,26 @@ local function buildGive(body: Frame, cw: number)
 		refreshResults = function()
 			for _, ch in ipairs(results:GetChildren()) do ch:Destroy() end
 			local list = speciesList()
-			local gap = 6
+			local gap = 7
 			local cols = math.max(2, math.min(4, math.floor((w + gap) / (150 + gap))))
 			local tw = math.floor((w - gap * (cols - 1)) / cols)
-			local th = 34
+			local th = math.max(38, CTL)
 			for i, s in ipairs(list) do
 				local sp = Config.Species[s]
 				local r = (i - 1) // cols
 				local c = (i - 1) % cols
 				local on = S.petS == s
-				local tile = New("TextButton", { Name = "Species", Text = "", AutoButtonColor = false, BackgroundColor3 = WHITE, BorderSizePixel = 0,
-					Size = UDim2.fromOffset(tw, th), Position = UDim2.fromOffset(c * (tw + gap), r * (th + gap)), ZIndex = Z + 7, Parent = results })
-				New("UICorner", { CornerRadius = UDim.new(0, 8), Parent = tile })
-				Theme.Stroke(tile, if on then 3 else 2.5, if on then WHITE else INK, true)
-				New("UIGradient", { Rotation = 90, Color = if on then ColorSequence.new(hex("ff8fd0"), hex("b0207a")) else ColorSequence.new(hex("3b3f4c"), hex("23252d")), Parent = tile })
-				local dot = New("Frame", { Name = "Dot", BackgroundColor3 = Kit.RarityColor(sp.rarity), BorderSizePixel = 0, Size = UDim2.fromOffset(12, 12),
-					Position = UDim2.new(0, 9, 0.5, -6), ZIndex = Z + 8, Parent = tile })
-				New("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = dot })
-				Theme.Stroke(dot, 1.5, INK, true)
-				local nl = Theme.Text({ Text = sp.name, Size = UDim2.new(1, -30, 1, -8), Position = UDim2.fromOffset(26, 4), XAlign = "Left", Max = 15, Stroke = 2,
-					ZIndex = Z + 8, Parent = tile })
-				if not on then Kit.RarityLabel(nl, sp.rarity) end
-				tile.Activated:Connect(function()
-					Theme.Sound("tab")
-					S.petS = s
-					renderTab()
-				end)
+				-- the tile has the monster's rarity colour
+				local rar = Kit.Rarity(sp.rarity)
+				local rc = Gloss.Colors.Rarity[rar.name] or Kit.RarityColor(sp.rarity)
+				local tile = tileBtn(results, "Species", UDim2.fromOffset(tw, th), UDim2.fromOffset(c * (tw + gap), r * (th + gap)),
+					Gloss.CellPalette(rc, if on then "caught" else "missing"), on, Z + 7, function()
+						Theme.Sound("tab")
+						S.petS = s
+						renderTab()
+					end)
+				Theme.Text({ Text = sp.name, Size = UDim2.new(1, -12, 1, -8), Position = UDim2.new(0.5, 0, 0.5, -1), AnchorPoint = Vector2.new(0.5, 0.5), Max = 16 + TS, Stroke = 2,
+					StrokeColor = tile.Pal.ink, ZIndex = Z + 8, Parent = tile.Content })
 			end
 			local rows = math.ceil(#list / cols)
 			resultsH = if #list == 0 then 26 else rows * th + (rows - 1) * gap
@@ -989,22 +975,24 @@ local function buildGive(body: Frame, cw: number)
 		local sp = Config.Species[S.petS] or Config.Species[1]
 		local pet = { s = S.petS, z = S.petZ, m = S.petM }
 		local ay = 10
-		local pv = Art.CardShell(after, UDim2.fromOffset(w, 96), UDim2.fromOffset(0, ay), Z + 6, { Top = hex("5a2f6e"), Bottom = hex("2a1838"), Rays = false, Hover = false, Radius = 12 })
+		local prar = Gloss.Palette(Gloss.CellPalette(Gloss.Colors.Rarity[Kit.Rarity(sp.rarity).name] or Kit.RarityColor(sp.rarity), "missing"))
+		local pv = Gloss.Card({ Parent = after, Size = UDim2.fromOffset(w, 96), Position = UDim2.fromOffset(0, ay), ZIndex = Z + 6 }).Holder
+		Gloss.Tile({ Parent = pv, Name = "Picture", Size = UDim2.fromOffset(82, 80), Position = UDim2.fromOffset(9, 8), Color = prar, Radius = 14, ZIndex = Z + 7 })
 		local okT, thumb = pcall(Thumbs.Make, { s = pet.s, m = pet.m, Size = UDim2.fromOffset(84, 84), Position = UDim2.fromOffset(8, 6), ZIndex = Z + 10, spin = true, Parent = pv })
 		local _ = okT and thumb
 		local okN, full = pcall(Config.FullName, pet)
 		local nm = Theme.Text({ Text = string.upper(if okN then full else sp.name), Size = UDim2.new(1, -110, 0, 30), Position = UDim2.fromOffset(100, 8), XAlign = "Left",
-			Max = 24, Stroke = 3, ZIndex = Z + 10, Parent = pv })
+			Max = 24, Stroke = 3, StrokeColor = INK, ZIndex = Z + 10, Parent = pv })
 		Theme.ApplyMutation(nm, pet.m)
 		local rar = Kit.Rarity(sp.rarity)
 		local rl = Theme.Text({ Text = string.upper(tostring(rar.name)) .. "  ·  " .. string.upper(Config.Biomes[sp.biome] and Config.Biomes[sp.biome].name or ""),
-			Size = UDim2.new(1, -110, 0, 20), Position = UDim2.fromOffset(100, 40), XAlign = "Left", Max = 16, Stroke = 2.5, ZIndex = Z + 10, Parent = pv })
-		Kit.RarityLabel(rl, sp.rarity)
+			Size = UDim2.new(1, -110, 0, 20), Position = UDim2.fromOffset(100, 39), XAlign = "Left", Max = 16 + TS, Stroke = 2.5, ZIndex = Z + 10, Parent = pv })
+		rl.TextColor3 = prar.hi
 		local okO, odds = pcall(Config.Odds, pet)
 		Theme.Text({ Text = "1 in " .. Kit.Commas(if okO then odds else 1) .. "   ·   " .. Kit.Money(Kit.Income(pet)) .. "/s",
-			Size = UDim2.new(1, -110, 0, 20), Position = UDim2.fromOffset(100, 64), XAlign = "Left", Max = 16, Stroke = 2.5, Color = Theme.HudCash, ZIndex = Z + 10, Parent = pv })
+			Size = UDim2.new(1, -110, 0, 20), Position = UDim2.fromOffset(100, 64), XAlign = "Left", Max = 16 + TS, Stroke = 2.5, Color = Theme.HudCash, ZIndex = Z + 10, Parent = pv })
 		ay += 106
-		label(after, "SIZE", 0, ay, 120, 20, { Max = 16, Stroke = 2.5, Color = hex("ffe9a8") })
+		label(after, "Size", 0, ay, 120, 20, { Max = 16, Stroke = 2.5, Color = Theme.GoldText })
 		ay += 22
 		local sizeItems = {}
 		for zi, sz in ipairs(Config.Sizes) do
@@ -1014,7 +1002,7 @@ local function buildGive(body: Frame, cw: number)
 			end, COL.blue })
 		end
 		ay += chipRows(after, 0, ay, w, sizeItems, 30, 76, Z + 6, 14) + 10
-		label(after, "MUTATION", 0, ay, 120, 20, { Max = 16, Stroke = 2.5, Color = hex("ffe9a8") })
+		label(after, "Mutation", 0, ay, 120, 20, { Max = 16, Stroke = 2.5, Color = Theme.GoldText })
 		ay += 22
 		local mutItems = {}
 		for mi, mu in ipairs(Config.Mutations) do
@@ -1034,9 +1022,9 @@ local function buildGive(body: Frame, cw: number)
 		end
 		local gw = math.min(230, math.floor(w * 0.45))
 		local ch = chipRows(after, 0, ay + 3, w - gw - 10, amtItems, 34, 50, Z + 6, 16)
-		button(after, { Name = "Give", Text = "GIVE MONSTER", Size = UDim2.fromOffset(gw, 42), Position = UDim2.fromOffset(w - gw, ay), Colors = COL.pink, TextSize = 21,
+		button(after, { Name = "Give", Text = "GIVE MONSTER", Size = UDim2.fromOffset(gw, math.max(44, CTL)), Position = UDim2.fromOffset(w - gw, ay), Colors = COL.pink, TextSize = 21,
 			OnClick = function() give({ kind = "pet", s = S.petS, z = S.petZ, m = S.petM, amount = S.petAmt }) end })
-		ay += math.max(ch + 3, 42) + 4
+		ay += math.max(ch + 3, 44, CTL) + 4
 		after.Size = UDim2.fromOffset(w, ay)
 		layoutAfter = function()
 			after.Position = UDim2.fromOffset(x0, y + resultsH)
@@ -1049,24 +1037,24 @@ local function buildGive(body: Frame, cw: number)
 	section(scroll, "Game Passes", PAL.passes, "passes", nextO())
 	do
 		local passes = Config.Gamepasses or {}
-		local rh = 52
+		local rh = math.max(52, CTL + 10)
 		local b, holder = card(scroll, 40 + #passes * (rh + 6), nextO())
 		local x0 = 14
 		local w = iw - 28
-		label(b, "FOR THIS SESSION ONLY (NOT SAVED)", x0, 10, w, 20, { Max = 16, Stroke = 2.5, Color = hex("c9e6ff") })
+		label(b, "For this session only (not saved)", x0, 9, w, 20, { Max = 16, Stroke = 2, Color = SUB })
 		for i, gp in ipairs(passes) do
 			local y = 36 + (i - 1) * (rh + 6)
-			local row = Kit.Box(b, UDim2.fromOffset(w, rh), UDim2.fromOffset(x0, y), Z + 6, { Radius = 10, Stroke = 2.5, Top = hex("2f4a7a"), Bottom = hex("1b2a4a") })
+			local row = Gloss.Well({ Parent = b, Size = UDim2.fromOffset(w, rh), Position = UDim2.fromOffset(x0, y), Radius = 14, ZIndex = Z + 6 }).Holder
 			local cv = Art.Canvas(row, 40, UDim2.new(0, 26, 0.5, 0), Vector2.new(0.5, 0.5), Z + 8, "X2")
 			Art.X2(cv, 50, 50, 84, Z + 8, 40)
-			Theme.Text({ Text = string.upper(tostring(gp.name)), Size = UDim2.new(1, -250, 0, 24), Position = UDim2.fromOffset(52, 5), XAlign = "Left", Max = 20, Stroke = 2.5,
+			Theme.Text({ Text = string.upper(tostring(gp.name)), Size = UDim2.new(1, -250, 0, 24), Position = UDim2.new(0, 54, 0.5, -22), XAlign = "Left", Max = 20, Stroke = 2.5,
 				ZIndex = Z + 8, Parent = row })
-			Theme.Text({ Text = tostring(gp.desc or ""), Size = UDim2.new(1, -250, 0, 16), Position = UDim2.fromOffset(52, 30), XAlign = "Left", Max = 13, Stroke = 2,
-				Color = hex("c9e6ff"), ZIndex = Z + 8, Parent = row })
+			Theme.Text({ Text = tostring(gp.desc or ""), Size = UDim2.new(1, -250, 0, 20), Position = UDim2.new(0, 54, 0.5, 2), XAlign = "Left", Max = 14 + TS, Stroke = 2,
+				Color = SUB, ZIndex = Z + 8, Parent = row })
 			local key = gp.key
-			button(row, { Name = "On", Text = "ON", Size = UDim2.fromOffset(82, 34), Position = UDim2.new(1, -180, 0.5, -17), Colors = COL.green, TextSize = 18, Z = Z + 10,
+			button(row, { Name = "On", Text = "ON", Size = UDim2.fromOffset(82, CTL), Position = UDim2.new(1, -178, 0.5, -CTL / 2), Colors = COL.green, TextSize = 18, Z = Z + 10,
 				Radius = 8, OnClick = function() give({ kind = "pass", key = key, on = true }) end })
-			button(row, { Name = "Off", Text = "OFF", Size = UDim2.fromOffset(82, 34), Position = UDim2.new(1, -90, 0.5, -17), Colors = COL.red, TextSize = 18, Z = Z + 10,
+			button(row, { Name = "Off", Text = "OFF", Size = UDim2.fromOffset(82, CTL), Position = UDim2.new(1, -90, 0.5, -CTL / 2), Colors = COL.red, TextSize = 18, Z = Z + 10,
 				Radius = 8, OnClick = function() give({ kind = "pass", key = key, on = false }) end })
 		end
 		holder.Size = UDim2.new(1, 0, 0, 36 + #passes * (rh + 6) + 8)
@@ -1082,19 +1070,15 @@ local function scopeToggle(parent: Instance, x: number, y: number, w: number, ge
 	local opts = { { "THIS SERVER", "server", COL.blue }, { "ALL SERVERS", "all", COL.pink } }
 	for i, o in ipairs(opts) do
 		local on = cur == o[2]
-		button(parent, { Name = "Scope", Text = o[1], Size = UDim2.fromOffset(bw, 44), Position = UDim2.fromOffset(x + (i - 1) * (bw + 10), y),
-			Colors = if on then o[3] else COL.dark, TextSize = 20, OnClick = function()
-				set(o[2])
-				renderTab()
-			end })
-		if on then
-			local ring = New("Frame", { Name = "SelRing", BackgroundTransparency = 1, Size = UDim2.fromOffset(bw + 8, 52), Position = UDim2.fromOffset(x + (i - 1) * (bw + 10) - 4, y - 4),
-				ZIndex = Z + 5, Parent = parent })
-			New("UICorner", { CornerRadius = UDim.new(0, 14), Parent = ring })
-			Theme.Stroke(ring, 2.5, WHITE, true)
-		end
+		local t = tileBtn(parent, "Scope", UDim2.fromOffset(bw, math.max(44, CTL)), UDim2.fromOffset(x + (i - 1) * (bw + 10), y), paint(if on then o[3] else COL.dark), on, Z + 6, function()
+			Theme.Sound("click")
+			set(o[2])
+			renderTab()
+		end)
+		Theme.Text({ Name = "Label", Text = o[1], Size = UDim2.new(1, -12, 1, -8), Position = UDim2.new(0.5, 0, 0.5, -1), AnchorPoint = Vector2.new(0.5, 0.5), Max = 20 + TS, Stroke = 2.5,
+			StrokeColor = t.Pal.ink, ZIndex = Z + 7, Parent = t.Content })
 	end
-	return 44
+	return math.max(44, CTL)
 end
 
 local function luckValues(): (number?, number?)
@@ -1114,15 +1098,14 @@ local function buildLuck(body: Frame, cw: number)
 	end
 	-- status
 	do
-		local b, holder = card(scroll, 112, nextO(), hex("3b3f4c"), hex("23252d"))
+		local b, holder = card(scroll, 112, nextO())
 		local _ = holder
 		local grad = b:FindFirstChildOfClass("UIGradient")
-		local rays = Art.Rays(b, Z + 1, nil, { Alpha = 0.85, CX = 0.12, CY = 0.5, Count = 10 })
 		local cv = Art.Canvas(b, 84, UDim2.new(0, 62, 0.5, 0), Vector2.new(0.5, 0.5), Z + 6, "Clover")
 		Art.Clover(cv, 50, 50, 92, Z + 6, 84, 0)
 		local head = label(b, "SERVER LUCK", 118, 12, iw - 132, 22, { Max = 18, Stroke = 2.5, Color = Theme.LuckyText })
 		local big = label(b, "OFF", 118, 34, iw - 132, 44, { Max = 40, Stroke = 4 })
-		local sub = label(b, "", 118, 80, iw - 132, 20, { Max = 16, Stroke = 2.5, Color = hex("e6ffe0") })
+		local sub = label(b, "", 118, 80, iw - 132, 20, { Max = 16, Stroke = 2.5 })
 		local lastOn: boolean? = nil
 		local function tick()
 			local m, e, g = luckNow()
@@ -1130,18 +1113,17 @@ local function buildLuck(body: Frame, cw: number)
 			if on ~= lastOn then
 				lastOn = on
 				if grad then
-					grad.Color = if on then ColorSequence.new(hex("4fd65a"), hex("167a34")) else ColorSequence.new(hex("3b3f4c"), hex("23252d"))
+					grad.Color = if on then ColorSequence.new(hex("5be23c"), hex("25a848")) else ColorSequence.new(Gloss.Colors.Window.Well[1], Gloss.Colors.Window.Well[2])
 				end
-				rays.Visible = on
 			end
 			if on then
 				head.Text = if g then "SERVER LUCK - ALL SERVERS" else "SERVER LUCK - THIS SERVER"
 				big.Text = "x" .. fmt(m) .. "  ·  " .. Theme.Clock(e - Kit.Now())
-				sub.Text = "multiplies every catch's luck (stacks with dice, Lucky Snipe, x2 Luck)"
+				sub.Text = "multiplies the luck of every catch"
 			else
 				head.Text = "SERVER LUCK"
 				big.Text = "OFF"
-				sub.Text = "pick a multiplier + duration below and press START"
+				sub.Text = "pick a multiplier and a time, then press START"
 			end
 		end
 		tick()
@@ -1162,13 +1144,13 @@ local function buildLuck(body: Frame, cw: number)
 			end, COL.green })
 		end
 		local h = chipRows(b, x0, 12, w, items, 38, 64, Z + 6, 19)
-		label(b, "CUSTOM  x", x0, 12 + h + 14, 110, 30, { Max = 18, Stroke = 2.5, Color = hex("ffe9a8") })
-		input(b, { Name = "Mult", Size = UDim2.fromOffset(math.min(220, w - 120), 38), Position = UDim2.fromOffset(x0 + 112, 12 + h + 10), Text = S.luckText,
+		label(b, "Custom  x", x0, 12 + h + 10 + CTL / 2 - 15, 110, 30, { Max = 18, Stroke = 2.5, Color = Theme.GoldText })
+		input(b, { Name = "Mult", Size = UDim2.fromOffset(math.min(220, w - 120), CTL), Position = UDim2.fromOffset(x0 + 112, 12 + h + 10), Text = S.luckText,
 			Placeholder = "1 - 1000", Max = 20, MaxLen = 8, OnChange = function(t)
 				S.luckText = t
 				if view and view.startBtn then view.startBtn() end
 			end })
-		holder.Size = UDim2.new(1, 0, 0, 12 + h + 10 + 38 + 14)
+		holder.Size = UDim2.new(1, 0, 0, 12 + h + 10 + CTL + 14)
 	end
 	-- duration
 	section(scroll, "Duration", PAL.gold, nil, nextO())
@@ -1185,13 +1167,13 @@ local function buildLuck(body: Frame, cw: number)
 			end, COL.gold })
 		end
 		local h = chipRows(b, x0, 12, w, items, 38, 84, Z + 6, 17)
-		label(b, "MINUTES", x0, 12 + h + 14, 110, 30, { Max = 18, Stroke = 2.5, Color = hex("ffe9a8") })
-		input(b, { Name = "Minutes", Size = UDim2.fromOffset(math.min(220, w - 120), 38), Position = UDim2.fromOffset(x0 + 112, 12 + h + 10), Text = S.luckMinText,
+		label(b, "Minutes", x0, 12 + h + 10 + CTL / 2 - 15, 110, 30, { Max = 18, Stroke = 2.5, Color = Theme.GoldText })
+		input(b, { Name = "Minutes", Size = UDim2.fromOffset(math.min(220, w - 120), CTL), Position = UDim2.fromOffset(x0 + 112, 12 + h + 10), Text = S.luckMinText,
 			Placeholder = "1 - 1440", Max = 20, MaxLen = 6, OnChange = function(t)
 				S.luckMinText = t
 				if view and view.startBtn then view.startBtn() end
 			end })
-		holder.Size = UDim2.new(1, 0, 0, 12 + h + 10 + 38 + 14)
+		holder.Size = UDim2.new(1, 0, 0, 12 + h + 10 + CTL + 14)
 	end
 	-- where + start/stop
 	section(scroll, "Where", PAL.passes, nil, nextO())
@@ -1199,11 +1181,12 @@ local function buildLuck(body: Frame, cw: number)
 		local b, holder = card(scroll, 196, nextO())
 		local x0 = 14
 		local w = iw - 28
-		scopeToggle(b, x0, 14, w, function() return S.luckScope end, function(v) S.luckScope = v end)
-		label(b, if S.luckScope == "all" then "Every running server gets it now; servers that start later pick it up until it ends."
-			else "Only the players in this server get it.", x0, 66, w, 18, { Max = 14, Stroke = 2, Color = hex("c9e6ff"), XAlign = "Center" })
+		local y = 14 + scopeToggle(b, x0, 14, w, function() return S.luckScope end, function(v) S.luckScope = v end) + 9
+		label(b, if S.luckScope == "all" then "All running servers, and new ones until it ends." else "Only the players in this server.", x0, y, w, 18,
+			{ Max = 15, Stroke = 2, Color = SUB, XAlign = "Center" })
+		y += 26
 		local bw = math.floor((w - 10) * 0.64)
-		local start = button(b, { Name = "Start", Text = "START", Size = UDim2.fromOffset(bw, 56), Position = UDim2.fromOffset(x0, 96), Colors = COL.green, TextSize = 26,
+		local start = button(b, { Name = "Start", Text = "START", Size = UDim2.fromOffset(bw, 56), Position = UDim2.fromOffset(x0, y), Colors = COL.green, TextSize = 26,
 			OnClick = function()
 				local m, mins = luckValues()
 				if not m or m < 1 or m > 1000 then
@@ -1228,12 +1211,11 @@ local function buildLuck(body: Frame, cw: number)
 		local function startText()
 			local m, mins = luckValues()
 			local t = if m and mins then "START x" .. fmt(m) .. " · " .. fmt(mins) .. " MIN" else "START"
-			start.Label.Text = t
-			start.Label.TextSize = fitSize(t, 24, 10, bw - 20)
+			start:SetText(t)
 		end
 		startText()
 		view.startBtn = startText
-		button(b, { Name = "Stop", Text = "STOP LUCK", Size = UDim2.fromOffset(w - bw - 10, 56), Position = UDim2.fromOffset(x0 + bw + 10, 96), Colors = COL.red, TextSize = 22,
+		button(b, { Name = "Stop", Text = "STOP LUCK", Size = UDim2.fromOffset(w - bw - 10, 56), Position = UDim2.fromOffset(x0 + bw + 10, y), Colors = COL.red, TextSize = 22,
 			OnClick = function()
 				local args = { mult = 1, minutes = 0, scope = S.luckScope }
 				if S.luckScope == "all" then
@@ -1244,9 +1226,9 @@ local function buildLuck(body: Frame, cw: number)
 					run("Luck", args)
 				end
 			end })
-		label(b, "Stacks with dice, Lucky Snipes and x2 Luck. The newest command replaces the old luck.", x0, 160, w, 18,
-			{ Max = 13, Stroke = 2, Color = hex("b9b2d6"), XAlign = "Center" })
-		holder.Size = UDim2.new(1, 0, 0, 190)
+		label(b, "Stacks with dice, Lucky Snipes and x2 Luck. Replaces the old luck.", x0, y + 64, w, 18,
+			{ Max = 14, Stroke = 2, Color = SUB, XAlign = "Center" })
+		holder.Size = UDim2.new(1, 0, 0, y + 94)
 	end
 end
 
@@ -1266,10 +1248,10 @@ local function buildBroadcast(body: Frame, cw: number)
 	do
 		local b, holder = card(scroll, 92, nextO())
 		local w = iw - 28
-		scopeToggle(b, 14, 14, w, function() return S.msgScope end, function(v) S.msgScope = v end)
-		label(b, if S.msgScope == "all" then "Every server shows it (needs a published game)." else "Only this server shows it.", 14, 66, w, 18,
-			{ Max = 14, Stroke = 2, Color = hex("c9e6ff"), XAlign = "Center" })
-		holder.Size = UDim2.new(1, 0, 0, 94)
+		local y = 14 + scopeToggle(b, 14, 14, w, function() return S.msgScope end, function(v) S.msgScope = v end) + 9
+		label(b, if S.msgScope == "all" then "Every server shows it (needs a published game)." else "Only this server shows it.", 14, y, w, 18,
+			{ Max = 15, Stroke = 2, Color = SUB, XAlign = "Center" })
+		holder.Size = UDim2.new(1, 0, 0, y + 28)
 	end
 	section(scroll, "Message", PAL.codes, "crown", nextO())
 	local preview: Frame
@@ -1278,12 +1260,12 @@ local function buildBroadcast(body: Frame, cw: number)
 		local b, holder = card(scroll, 220, nextO())
 		local x0 = 14
 		local w = iw - 28
-		local counter = label(b, "", x0, 120, w, 18, { Max = 15, Stroke = 2, Color = hex("c9c2e6"), XAlign = "Right" })
+		local counter = label(b, "", x0, 122, w, 18, { Max = 15, Stroke = 2, Color = SUB, XAlign = "Right" })
 		local function count(t: string)
 			counter.Text = (utf8.len(t) or #t) .. " / " .. MSG_MAX
 		end
-		input(b, { Name = "Message", Multi = true, Size = UDim2.fromOffset(w, 104), Position = UDim2.fromOffset(x0, 12), Text = S.msgText,
-			Placeholder = "Type your announcement... (shown as a big banner + a chat line for everyone)", TextSize = 20, MaxLen = MSG_MAX,
+		input(b, { Name = "Message", Multi = true, Size = UDim2.fromOffset(w, 102), Position = UDim2.fromOffset(x0, 12), Text = S.msgText,
+			Placeholder = "Type your announcement... (big banner + chat line for everyone)", TextSize = 20, MaxLen = MSG_MAX,
 			OnChange = function(t)
 				S.msgText = t
 				count(t)
@@ -1296,8 +1278,8 @@ local function buildBroadcast(body: Frame, cw: number)
 				end
 			end })
 		count(S.msgText)
-		label(b, "Roblox's text filter checks every message (required). Max " .. MSG_MAX .. " characters.", x0, 140, w, 18,
-			{ Max = 14, Stroke = 2, Color = hex("b9b2d6"), XAlign = "Left" })
+		label(b, "Roblox's text filter checks every message.", x0, 122, w - 100, 18,
+			{ Max = 14, Stroke = 2, Color = SUB, XAlign = "Left" })
 		local send = function()
 			local t = string.match(S.msgText, "^%s*(.-)%s*$") or ""
 			if t == "" then
@@ -1318,8 +1300,8 @@ local function buildBroadcast(body: Frame, cw: number)
 				go()
 			end
 		end
-		button(b, { Name = "Send", Text = "SEND MESSAGE", Size = UDim2.fromOffset(w, 52), Position = UDim2.fromOffset(x0, 164), Colors = COL.orange, TextSize = 24, OnClick = send })
-		holder.Size = UDim2.new(1, 0, 0, 230)
+		button(b, { Name = "Send", Text = "SEND MESSAGE", Size = UDim2.fromOffset(w, 54), Position = UDim2.fromOffset(x0, 148), Colors = COL.orange, TextSize = 24, OnClick = send })
+		holder.Size = UDim2.new(1, 0, 0, 216)
 	end
 	section(scroll, "Preview", PAL.gold, nil, nextO())
 	previewHolder = New("Frame", { Name = "Preview", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 100), LayoutOrder = nextO(), ZIndex = Z, Parent = scroll })
@@ -1376,23 +1358,22 @@ local function buildServer(body: Frame, cw: number)
 		for i, t in ipairs(tiles) do
 			local r = (i - 1) // cols
 			local c = (i - 1) % cols
-			local tile = Kit.Box(statsHolder, UDim2.fromOffset(tw, th), UDim2.fromOffset(c * (tw + gap), r * (th + gap)), Z + 2,
-				{ Radius = 12, Stroke = 3, Top = Theme.Darker(t[3][1], 0.55), Bottom = Theme.Darker(t[3][2], 0.4) })
-			Theme.Text({ Text = t[1], Size = UDim2.new(1, -16, 0, 16), Position = UDim2.fromOffset(10, 6), XAlign = "Left", Max = 14, Stroke = 2, Color = t[3][1],
+			local tile = Gloss.Well({ Parent = statsHolder, Size = UDim2.fromOffset(tw, th), Position = UDim2.fromOffset(c * (tw + gap), r * (th + gap)), Radius = 14, ZIndex = Z + 2 }).Holder
+			Theme.Text({ Text = t[1], Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(12, 5), XAlign = "Left", Max = 14 + TS, Stroke = 2, Color = t[3][1],
 				ZIndex = Z + 3, Parent = tile })
-			Theme.Text({ Text = t[2], Size = UDim2.new(1, -16, 0, 28), Position = UDim2.fromOffset(10, 24), XAlign = "Left", Max = 22, Stroke = 3, ZIndex = Z + 3, Parent = tile })
+			Theme.Text({ Text = t[2], Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(12, 25), XAlign = "Left", Max = 22 + TS, Stroke = 3, ZIndex = Z + 3, Parent = tile })
 		end
 		local rows = math.ceil(#tiles / cols)
 		local hgt = rows * th + (rows - 1) * gap
 		local jid = tostring(I.jobId or "")
-		local idl = Theme.Text({ Text = "SERVER ID: " .. (if #jid > 18 then string.sub(jid, 1, 18) .. "..." else jid), Size = UDim2.new(1, 0, 0, 18),
-			Position = UDim2.fromOffset(0, hgt + 6), Max = 14, Stroke = 2, Color = hex("b9b2d6"), ZIndex = Z + 2, Parent = statsHolder })
+		local idl = Theme.Text({ Text = "SERVER ID: " .. (if #jid > 18 then string.sub(jid, 1, 18) .. "..." else jid), Size = UDim2.new(1, 0, 0, 21),
+			Position = UDim2.fromOffset(0, hgt + 5), Max = 14 + TS, Stroke = 2, Color = SUB, ZIndex = Z + 2, Parent = statsHolder })
 		local _ = idl
 		statsHolder.Size = UDim2.new(1, 0, 0, hgt + 28)
 	end
 	statsHolder = New("Frame", { Name = "Stats", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 140), LayoutOrder = nextO(), ZIndex = Z, Parent = scroll })
 	buildStats()
-	button(scroll, { Name = "Refresh", Text = "REFRESH", Size = UDim2.fromOffset(180, 40), Colors = COL.blue, TextSize = 19, Order = nextO(), OnClick = function()
+	button(scroll, { Name = "Refresh", Text = "REFRESH", Size = UDim2.fromOffset(200, CTL), Colors = COL.blue, TextSize = 19, Order = nextO(), OnClick = function()
 		fetchInfo(true)
 	end })
 	-- v16: small on-screen readout (this screen only)
@@ -1405,7 +1386,7 @@ local function buildServer(body: Frame, cw: number)
 		local okP, res = pcall(require, perfMod)
 		perf = if okP then res else nil
 		local pb
-		pb = button(scroll, { Name = "Perf", Text = perfText(), Size = UDim2.fromOffset(320, 40), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
+		pb = button(scroll, { Name = "Perf", Text = perfText(), Size = UDim2.fromOffset(340, CTL), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
 			if perf then
 				perf.Set(not perf.IsOn() and M.IsAdmin())
 				for _, d in ipairs(pb.Holder:GetDescendants()) do
@@ -1419,7 +1400,7 @@ local function buildServer(body: Frame, cw: number)
 
 	-- v18: sliders for light, sky and colours (this screen only, see Client/LookTune)
 	if script.Parent.Parent:FindFirstChild("LookTune") then
-		button(scroll, { Name = "LightTuner", Text = "LIGHT TUNER", Size = UDim2.fromOffset(320, 40), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
+		button(scroll, { Name = "LightTuner", Text = "LIGHT TUNER", Size = UDim2.fromOffset(340, CTL), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
 			local ok, tune = pcall(require, script.Parent.Parent.LookTune)
 			if ok then
 				(tune :: any).Set(not (tune :: any).IsOn() and M.IsAdmin())
@@ -1446,16 +1427,12 @@ local function buildServer(body: Frame, cw: number)
 				confirm("START " .. nm .. "?", "Starts the " .. nm .. " weather event now for this server (replaces a running one).", "START", evCols[id] or COL.gold, function()
 					run("Event", { id = id })
 				end)
-			end, evCols[id] or COL.gold })
+			end, evCols[id] or COL.gold, true })
 		end
 		table.insert(items, { "END EVENT", true, function()
 			run("Event", { id = "stop" })
-		end, COL.red })
-		local h = chipRows(weatherHolder, 0, 4, iw, items, 44, 150, Z + 2, 18)
-		-- chips draw a selection ring; not wanted here
-		for _, d in ipairs(weatherHolder:GetDescendants()) do
-			if d.Name == "SelRing" then d:Destroy() end
-		end
+		end, COL.red, true })
+		local h = chipRows(weatherHolder, 0, 2, iw, items, 44, 190, Z + 2, 18)
 		weatherHolder.Size = UDim2.new(1, 0, 0, h + 10)
 	end
 	buildWeather()
@@ -1466,10 +1443,10 @@ local function buildServer(body: Frame, cw: number)
 		for _, ch in ipairs(logHolder:GetChildren()) do
 			if ch:IsA("GuiObject") then ch:Destroy() end
 		end
-		local box = Kit.Box(logHolder, UDim2.new(1, 0, 1, 0), nil, Z + 1, { Radius = 12, Stroke = 3, Top = hex("1c1a28"), Bottom = hex("15141d") })
+		local box = Gloss.Well({ Parent = logHolder, Size = UDim2.fromScale(1, 1), H = 60, Radius = 14, ZIndex = Z + 1 }).Holder
 		local lines = S.log
 		local n = math.min(#lines, 30)
-		local lh = 20
+		local lh = 20 + TS
 		if n == 0 then
 			Theme.Text({ Text = "No admin actions yet.", Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 10), Max = 16, Stroke = 2, Color = Kit.Dark,
 				ZIndex = Z + 2, Parent = box })
@@ -1479,10 +1456,10 @@ local function buildServer(body: Frame, cw: number)
 		for i = 1, n do
 			local line = lines[#lines - i + 1]
 			local t = Theme.Text({ Text = line, Size = UDim2.new(1, -20, 0, lh), Position = UDim2.fromOffset(10, 8 + (i - 1) * lh), XAlign = "Left", Max = 14, Stroke = 1.5,
-				Color = if i == 1 then hex("ffe9a8") else hex("d6d0f0"), ZIndex = Z + 2, Parent = box })
+				Color = if i == 1 then Theme.GoldText else WHITE, ZIndex = Z + 2, Parent = box })
 			t.TextTruncate = Enum.TextTruncate.AtEnd
 			t.TextScaled = false
-			t.TextSize = 14
+			t.TextSize = 14 + TS
 		end
 		logHolder.Size = UDim2.new(1, 0, 0, 16 + n * lh)
 	end
@@ -1531,7 +1508,7 @@ end
 
 local function buildTags(body: Frame, cw: number)
 	-- top bar: username / UserId + FIND
-	local bar = New("Frame", { Name = "Bar", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), ZIndex = Z, Parent = body })
+	local bar = New("Frame", { Name = "Bar", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, CTL), ZIndex = Z, Parent = body })
 	local fw = 120
 	local function find()
 		local q = string.match(S.tagQuery, "^%s*(.-)%s*$") or ""
@@ -1542,12 +1519,12 @@ local function buildTags(body: Frame, cw: number)
 		end
 		tagLookup({ query = q })
 	end
-	input(bar, { Name = "TagSearch", Size = UDim2.fromOffset(cw - fw - 8, 38), Position = UDim2.fromOffset(0, 1), Text = S.tagQuery,
+	input(bar, { Name = "TagSearch", Size = UDim2.fromOffset(cw - fw - 8, CTL), Position = UDim2.fromOffset(0, 0), Text = S.tagQuery,
 		Placeholder = "Username or UserId (works for offline players too)", Max = 18, MaxLen = 40,
 		OnChange = function(t) S.tagQuery = t end, OnEnter = function() find() end })
-	button(bar, { Name = "Find", Text = "FIND", Size = UDim2.fromOffset(fw, 36), Position = UDim2.fromOffset(cw - fw, 1), Colors = COL.pink, TextSize = 19, OnClick = find })
+	button(bar, { Name = "Find", Text = "FIND", Size = UDim2.fromOffset(fw, CTL), Position = UDim2.fromOffset(cw - fw, 0), Colors = COL.pink, TextSize = 19, OnClick = find })
 
-	local scroll = makeScroll(body, 48)
+	local scroll = makeScroll(body, CTL + 6)
 	view.scroll = scroll
 	local iw = cw - SB - 2 * PAD
 	local order = 0
@@ -1579,25 +1556,21 @@ local function buildTags(body: Frame, cw: number)
 			local rr = (i - 1) // cols
 			local cc = (i - 1) % cols
 			local sel = selId == r.userId
-			local tile = Kit.Box(online, UDim2.fromOffset(tw, th), UDim2.fromOffset(cc * (tw + gap), rr * (th + gap)), Z + 2,
-				{ Radius = 12, Stroke = 3, Top = if sel then hex("ff8fd0") else hex("3e3a58"), Bottom = if sel then hex("a8266f") else hex("24212f") })
-			Art.Gloss(tile, Z + 3, UDim.new(0, 12), 0.45, 0.85)
+			local uid = r.userId
+			local tile = tileBtn(online, "Player", UDim2.fromOffset(tw, th), UDim2.fromOffset(cc * (tw + gap), rr * (th + gap)), if sel then "pink" else "indigo", sel, Z + 2, function()
+				tagLookup({ userId = uid })
+			end).Content
 			avatar(tile, r.userId, tostring(r.display), 40, 8, 9, Z + 4)
 			local nx = 56
 			Theme.Text({ Text = clip(tostring(r.display), 18, tw - nx - 10), Size = UDim2.fromOffset(tw - nx - 8, 22), Position = UDim2.fromOffset(nx, 6), XAlign = "Left",
 				Max = 18, Stroke = 2.5, ZIndex = Z + 4, Parent = tile })
 			local shownId = tostring(r.tagShown or "")
 			if TagArt.Def(shownId) then
-				TagArt.Pill({ Tag = shownId, Height = 20, Position = UDim2.fromOffset(nx, 31), ZIndex = Z + 4, Parent = tile })
+				TagArt.Pill({ Tag = shownId, Height = 23, Position = UDim2.fromOffset(nx, 29), ZIndex = Z + 4, Parent = tile })
 			else
-				Theme.Text({ Text = "no tag", Size = UDim2.fromOffset(tw - nx - 8, 18), Position = UDim2.fromOffset(nx, 32), XAlign = "Left", Max = 14, Stroke = 1.5,
-					Color = hex("b9b2d6"), ZIndex = Z + 4, Parent = tile })
+				Theme.Text({ Text = "no tag", Size = UDim2.fromOffset(tw - nx - 8, 21), Position = UDim2.fromOffset(nx, 30), XAlign = "Left", Max = 14 + TS, Stroke = 1.5,
+					Color = SUB, ZIndex = Z + 4, Parent = tile })
 			end
-			local hit = New("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 6, Parent = tile })
-			local uid = r.userId
-			hit.Activated:Connect(function()
-				tagLookup({ userId = uid })
-			end)
 		end
 		local nr = math.ceil(#rows / cols)
 		online.Size = UDim2.new(1, 0, 0, nr * th + (nr - 1) * gap + 4)
@@ -1626,11 +1599,11 @@ local function buildTags(body: Frame, cw: number)
 		local w = iw - x0 - 14
 		local nm = label(b, clip(display, 24, w - 110), x0, 10, w - 110, 28, { Max = 24, Stroke = 3 })
 		local _n = nm
-		local st = Widgets.Tag({ Text = if V.online then "ONLINE" else "OFFLINE", Color = if V.online then hex("3fc44a") else hex("6a6f80"), Height = 22, Width = 96,
+		local st = Widgets.Tag({ Text = if V.online then "ONLINE" else "OFFLINE", Color = if V.online then hex("3fc44a") else hex("8a97c0"), Height = 26, Width = 96,
 			Position = UDim2.new(1, -110, 0, 13), ZIndex = Z + 6 })
 		st.Parent = b
 		local sub = (if V.name then "@" .. tostring(V.name) .. "  ·  " else "") .. "ID " .. tostring(V.userId)
-		label(b, clip(sub, 15, w), x0, 40, w, 18, { Max = 15, Stroke = 2, Color = hex("c9c2e6") })
+		label(b, clip(sub, 15 + TS, w), x0, 40, w, 18, { Max = 15, Stroke = 2, Color = SUB })
 		-- how it looks: pill + name, and the chat line
 		local shownId = tostring(V.shown or "")
 		local px = x0
@@ -1647,7 +1620,7 @@ local function buildTags(body: Frame, cw: number)
 		end
 		label(b, if V.stored == false then "Saved tags couldn't be read - try again in a moment." elseif V.studio then "Studio test: changes are NOT saved."
 			elseif not V.online then "Offline: automatic tags (ADMIN, OG, VIP) show when they join." else "",
-			x0, 96, w, 16, { Max = 13, Stroke = 2, Color = if V.stored == false then hex("ff9a9a") else hex("ffe9a8") })
+			x0, 96, w, 16, { Max = 14, Stroke = 2, Color = if V.stored == false then hex("ffc0c0") else Theme.GoldText })
 	end
 
 	-- tag tiles
@@ -1667,29 +1640,28 @@ local function buildTags(body: Frame, cw: number)
 			local isAuto, isCfg, isMan = has(V.auto, id), has(V.config, id), has(V.manual, id)
 			local owned = isAuto or isCfg or isMan
 			local locked = def.ownerOnly == true and not isOwner
-			local tile = Kit.Box(b, UDim2.fromOffset(tw, th), UDim2.fromOffset(x0 + cc * (tw + gap), 12 + rr * (th + gap)), Z + 6,
-				{ Radius = 12, Stroke = 3, Top = if isMan then hex("3f8f4a") elseif owned then hex("4a4f7a") else hex("33364a"),
-					Bottom = if isMan then hex("1d4a26") elseif owned then hex("262a46") else hex("1e2030") })
+			local tile = Gloss.Tile({ Parent = b, Name = "Tag", Size = UDim2.fromOffset(tw, th), Position = UDim2.fromOffset(x0 + cc * (tw + gap), 12 + rr * (th + gap)), Radius = 14, ZIndex = Z + 6,
+				Color = if isMan then hex("2fae4c") elseif owned then "blue" else QUIET, Locked = locked and not owned }).Holder
 			TagArt.Pill({ Tag = id, Height = 26, Position = UDim2.new(0.5, 0, 0, 10), AnchorPoint = Vector2.new(0.5, 0), ZIndex = Z + 8, Dim = not owned, Parent = tile })
 			local status, scol
 			if isMan then
-				status, scol = if locked then "ON · OWNER ONLY" else "ON · TAP TO REMOVE", hex("8dff7a")
+				status, scol = if locked then "ON · OWNER ONLY" else "ON · TAP: REMOVE", WHITE
 			elseif isAuto then
-				status, scol = "AUTOMATIC", hex("9fd8ff")
+				status, scol = "AUTOMATIC", WHITE
 			elseif isCfg then
-				status, scol = "IN CONFIG", hex("9fd8ff")
+				status, scol = "IN CONFIG", WHITE
 			elseif locked then
-				status, scol = "OWNER ONLY", hex("ff9a9a")
+				status, scol = "OWNER ONLY", hex("ffc0c0")
 			else
-				status, scol = "OFF · TAP TO GIVE", hex("c9c2e6")
+				status, scol = "OFF · TAP: GIVE", SUB
 			end
 			if isMan and (isAuto or isCfg) then status = "ON (+" .. (if isAuto then "AUTO" else "CONFIG") .. ")" end
-			Theme.Text({ Name = "Status", Text = status, Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0.5, 0, 1, -8), AnchorPoint = Vector2.new(0.5, 1),
-				Max = 13 + TS, Stroke = 2, Color = scol, ZIndex = Z + 8, Parent = tile })
+			Theme.Text({ Name = "Status", Text = status, Size = UDim2.new(1, -10, 0, 21), Position = UDim2.new(0.5, 0, 1, -9), AnchorPoint = Vector2.new(0.5, 1),
+				Max = 14 + TS, Stroke = 2, Color = scol, ZIndex = Z + 8, Parent = tile })
 			if isMan then
 				local ring = New("Frame", { Name = "SelRing", BackgroundTransparency = 1, Size = UDim2.new(1, 6, 1, 6), Position = UDim2.fromOffset(-3, -3), ZIndex = Z + 6, Parent = tile })
-				New("UICorner", { CornerRadius = UDim.new(0, 14), Parent = ring })
-				Theme.Stroke(ring, 2.5, hex("8dff7a"), true)
+				New("UICorner", { CornerRadius = UDim.new(0, 17), Parent = ring })
+				Theme.Stroke(ring, 2.5, WHITE, true)
 			end
 			local hit = New("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 10, Parent = tile })
 			hit.Activated:Connect(function()
@@ -1717,8 +1689,8 @@ local function buildTags(body: Frame, cw: number)
 		end
 		local nr = math.ceil(#defs / cols)
 		local hgt = 12 + nr * th + (nr - 1) * gap
-		label(b, "Tags stay until you remove them (saved, every server). OWNER / ADMIN / DEV: owner only.", x0, hgt + 8, w, 16,
-			{ Max = 13, Stroke = 2, Color = hex("b9b2d6"), XAlign = "Center" })
+		label(b, "Saved in every server until removed. OWNER / ADMIN / DEV: owner only.", x0, hgt + 8, w, 16,
+			{ Max = 14, Stroke = 2, Color = SUB, XAlign = "Center" })
 		holder.Size = UDim2.new(1, 0, 0, hgt + 32)
 	end
 
@@ -1739,7 +1711,7 @@ local function buildTags(body: Frame, cw: number)
 		end
 		table.insert(items, { "HIDE", choice == "NONE", function() tagRun("TagShow", { userId = V.userId, tag = "NONE" }) end, COL.dark })
 		local h = chipRows(b, x0, 12, w, items, 36, 96, Z + 6, 16)
-		label(b, "Players can also pick this themselves (How to Play window).", x0, 12 + h + 8, w, 16, { Max = 13, Stroke = 2, Color = hex("b9b2d6"), XAlign = "Center" })
+		label(b, "Players can also pick this themselves (How to Play window).", x0, 12 + h + 8, w, 16, { Max = 14, Stroke = 2, Color = SUB, XAlign = "Center" })
 		holder.Size = UDim2.new(1, 0, 0, 12 + h + 34)
 	end
 end
@@ -1756,48 +1728,17 @@ local BUILDERS = {
 	tags = buildTags,
 }
 
-local function polishHeader(win: any)
-	local header = win and win.Header
-	if not header or header:FindFirstChild("AdminPolish") then return end
-	local z = header.ZIndex
-	New("Folder", { Name = "AdminPolish", Parent = header })
-	local gl = Art.Gloss(header, z + 1, UDim.new(0, 16), 0.5, 0.62)
-	gl.Name = "HeaderGloss"
-	local g = header:FindFirstChildOfClass("UIGradient")
-	if g then
-		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, hex("9a6bff")),
-			ColorSequenceKeypoint.new(0.55, hex("5a2fd0")),
-			ColorSequenceKeypoint.new(1, hex("2e1688")),
-		})
-	end
-	local filler = header:FindFirstChild("Filler")
-	if filler and filler:IsA("Frame") then filler.BackgroundColor3 = hex("2e1688") end
-	local anim = Art.Animator(header)
-	Art.Shine(header, UDim.new(0, 16), z + 1, anim, { Alpha = 0.6, Period = 5, Sweep = 1.2, Phase = 2.4, Rot = 15 })
-	local title = win.Title
-	if title then
-		title.Position = UDim2.fromOffset(66, 6)
-		local st = title:FindFirstChildOfClass("UIStroke")
-		if st then st.Thickness = 4 end
-		New("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("fff6c9"), hex("ffd24a")), Parent = title })
-	end
-	local cv = crown(header, 46, UDim2.fromOffset(36, Kit.HEADER_H / 2 - 3), Vector2.new(0.5, 0.5), z + 4)
-	cv.Rotation = -10
-	local tx = 66 + math.min(textW(if title then title.Text else "Admin Panel", 34), 300) + 10
-	Art.Sparkle(header, 12, UDim2.new(0, tx, 0, 14), z + 3, hex("fff3a0"), 10)
-	Art.Sparkle(header, 8, UDim2.new(0, tx + 20, 0, 38), z + 3, WHITE, 0)
-end
-
-local function buildTabs(content: Frame, cw: number)
-	local bar = New("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), ZIndex = Z, Parent = content })
-	local gap = 6
+local buildTabs: (Frame, number) -> ()
+function buildTabs(content: Frame, cw: number)
+	local H = CTL + 4
+	local bar = New("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, H), ZIndex = Z, Parent = content })
+	local gap = 5
 	local tw = math.floor((cw - gap * (#TABS - 1)) / #TABS)
 	for i, t in ipairs(TABS) do
-		local on = S.tab == t.id
-		local b = button(bar, { Name = "Tab_" .. t.id, Text = t.text, Size = UDim2.fromOffset(tw, if on then 42 else 38), Position = UDim2.fromOffset((i - 1) * (tw + gap), if on then 0 else 3),
-			Colors = if on then t.cols else { Theme.Darker(t.cols[1], 0.45), Theme.Darker(t.cols[2], 0.35) }, TextSize = if on then 20 else 17, Radius = 10,
-			Sound = "tab", OnClick = function()
+		-- the open tab is filled with its group's colour, the others are quiet with the colour in their text
+		local pal = Gloss.Palette(paint(t.cols))
+		local b = Gloss.Tab({ Parent = bar, Name = "Tab_" .. t.id, Text = if t.id == "broadcast" and cw < 640 then "MESSAGE" else t.text, Size = UDim2.fromOffset(tw, H), Position = UDim2.fromOffset((i - 1) * (tw + gap), 0), Max = 18 + TS,
+			Selected = S.tab == t.id, Color = pal, Idle = QUIET, ZIndex = Z + 1, Sound = "tab", OnClick = function()
 				if S.tab == t.id then return end
 				S.tab = t.id
 				local c = view and view.c
@@ -1810,12 +1751,9 @@ local function buildTabs(content: Frame, cw: number)
 				renderTab()
 				fetchInfo(false)
 			end })
-		if on then
-			local ring = New("Frame", { Name = "SelRing", BackgroundTransparency = 1, Size = UDim2.new(1, 6, 1, 6), Position = UDim2.fromOffset(-3, -3), ZIndex = Z + 5,
-				Parent = b.Holder })
-			New("UICorner", { CornerRadius = UDim.new(0, 13), Parent = ring })
-			Theme.Stroke(ring, 2.5, WHITE, true)
-		end
+		b.Label.Size = UDim2.new(1, -10, 1, -6)
+		if S.tab ~= t.id then b.Label.TextColor3 = pal.hi:Lerp(WHITE, 0.25) end
+		b.Btn.Position, b.Btn.Size = UDim2.fromOffset(0, -HIT), UDim2.new(1, 0, 1, HIT * 2)
 	end
 end
 
@@ -1860,23 +1798,18 @@ end
 function M.Admin(content: Frame, _snap: any, c: any, api: any)
 	local cw = c.cw
 	view = { c = c, api = api, content = content, cw = cw, live = {} }
-	TS = 0
+	TS, CTL, HIT = 0, 40, 0
 	pcall(function()
 		local vp = workspace.CurrentCamera.ViewportSize
-		if math.min(vp.X, vp.Y) < 500 then TS = 2 end
+		if math.min(vp.X, vp.Y) < 500 then TS, CTL, HIT = 3, 54, 5 end
 	end)
-	polishHeader(c.win)
-	-- backdrop
-	local back = New("Frame", { Name = "Backdrop", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = Z - 1, Parent = content })
-	New("UICorner", { CornerRadius = UDim.new(0, 12), Parent = back })
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("2c2940"), hex("1c1b27")), Parent = back })
 	if not M.IsAdmin() then
 		Theme.Text({ Text = "Admins only.", Size = UDim2.new(1, -40, 0, 40), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 			Max = 30, Stroke = 3, ZIndex = Z + 2, Parent = content })
 		return nil
 	end
 	buildTabs(content, cw)
-	local body = New("Frame", { Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 52), Size = UDim2.new(1, 0, 1, -52), ZIndex = Z, Parent = content })
+	local body = New("Frame", { Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, CTL + 12), Size = UDim2.new(1, 0, 1, -CTL - 12), ZIndex = Z, Parent = content })
 	view.body = body
 	view.lastTab = nil
 	renderTab()
@@ -1928,15 +1861,10 @@ local function makeAdminButton()
 	local hud = ctxRef.root:FindFirstChild("Hud")
 	local right = hud and hud:FindFirstChild("Right")
 	local parent = right or hud or ctxRef.root
-	local b = Widgets.Button({ Parent = parent, Name = "Admin", Color = "purple", Text = "", Size = UDim2.fromOffset(60, 60), Radius = 12, ZIndex = 2,
+	local b = Widgets.SquareButton({ Parent = parent, Name = "Admin", Caption = "Admin", Icon = "gear", Color = Gloss.Colors.Header.admin,
 		Position = if right then UDim2.fromOffset(0, 70) else UDim2.new(1, -70, 0.5, 70), OnClick = togglePanel })
-	b.Label.Visible = false
-	Kit.Recolor(b, hex("a46bff"), hex("4a1fb0"))
-	crown(b.Btn, 42, UDim2.new(0.5, 0, 0, 22), Vector2.new(0.5, 0.5), 6)
-	Theme.Text({ Name = "Caption", Text = "ADMIN", Size = UDim2.new(1, 4, 0, 18), Position = UDim2.new(0.5, 0, 1, -3), AnchorPoint = Vector2.new(0.5, 1),
-		Max = 15, Stroke = 2.5, ZIndex = 9, Parent = b.Btn })
-	local kb = Theme.Text({ Name = "Key", Text = "F2", Size = UDim2.fromOffset(26, 16), Position = UDim2.new(1, 4, 0, -6), AnchorPoint = Vector2.new(1, 0),
-		Max = 13, Stroke = 2, Color = hex("ffe066"), ZIndex = 9, Parent = b.Btn })
+	local kb = Theme.Text({ Name = "Key", Text = "F2", Size = UDim2.fromOffset(26, 16), Position = UDim2.new(1, 6, 0, -7), AnchorPoint = Vector2.new(1, 0),
+		Max = 14, Stroke = 2.5, StrokeColor = Gloss.Ink("gold"), Color = Theme.GoldText, ZIndex = 9, Parent = b.Content })
 	kb.Visible = UserInputService.KeyboardEnabled
 	adminBtn = b
 	Theme.Pop(b.Holder, 0.35, 0.4)
@@ -1948,31 +1876,18 @@ local function buildLuckBanner(root: Instance)
 	local f = New("Frame", { Name = "ServerLuck", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 146),
 		Size = UDim2.fromOffset(236, 62), ZIndex = 3, Visible = false, Parent = root })
 	local sc = Theme.ScaleOf(f)
-	local shadow = New("Frame", { Name = "Shadow", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.5, BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 4), Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0, 14), Parent = shadow })
-	local body = New("Frame", { Name = "Body", BackgroundColor3 = WHITE, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = f })
-	New("UICorner", { CornerRadius = UDim.new(0, 14), Parent = body })
-	Theme.Stroke(body, 3.5, INK, true)
-	New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, hex("7df25f")),
-		ColorSequenceKeypoint.new(0.5, hex("3fc44a")),
-		ColorSequenceKeypoint.new(0.52, hex("2fae3f")),
-		ColorSequenceKeypoint.new(1, hex("167a34")),
-	}), Parent = body })
-	Art.Gloss(body, 4, UDim.new(0, 14), 0.45, 0.6)
-	local anim = Art.Animator(f)
-	Art.Shine(body, UDim.new(0, 14), 4, anim, { Alpha = 0.55, Period = 3.4, Sweep = 0.9 })
+	local body = Gloss.Bubble({ Name = "Body", Parent = f, Size = UDim2.fromScale(1, 1), H = 62, Color = "green", Radius = 20, Glint = false, ZIndex = 3 })
+	local ink = body.Pal.ink
 	local cv = Art.Canvas(f, 56, UDim2.new(0, 32, 0.5, 0), Vector2.new(0.5, 0.5), 6, "Clover")
 	Art.Clover(cv, 50, 50, 92, 6, 56, -12)
-	local head = Theme.Text({ Name = "Head", Text = "SERVER LUCK", Size = UDim2.new(1, -72, 0, 18), Position = UDim2.fromOffset(62, 6), XAlign = "Left",
-		Max = 16, Stroke = 2.5, Color = Theme.LuckyText, ZIndex = 8, Parent = f })
-	local val = Theme.Text({ Name = "Value", Text = "x1", Size = UDim2.new(1, -72, 0, 32), Position = UDim2.fromOffset(62, 24), XAlign = "Left",
-		Max = 30, Stroke = 3.5, ZIndex = 8, Parent = f })
+	local head = Theme.Text({ Name = "Head", Text = "SERVER LUCK", Size = UDim2.new(1, -80, 0, 21), Position = UDim2.fromOffset(68, 5), XAlign = "Left",
+		Max = 17, Stroke = 2.5, StrokeColor = ink, Color = Theme.LuckyText, ZIndex = 8, Parent = f })
+	local val = Theme.Text({ Name = "Value", Text = "x1", Size = UDim2.new(1, -80, 0, 31), Position = UDim2.fromOffset(68, 24), XAlign = "Left",
+		Max = 29, Stroke = 3.5, StrokeColor = ink, ZIndex = 8, Parent = f })
 	pcall(function()
 		(f :: any).Interactable = false
 	end)
-	luckGui = { frame = f, scale = sc, head = head, val = val, anim = anim }
+	luckGui = { frame = f, scale = sc, head = head, val = val, body = body }
 	return luckGui
 end
 
@@ -2022,7 +1937,7 @@ end
 
 local function luckLoop()
 	local lastOn = false
-	local t0 = os.clock()
+	local nextSweep = 0
 	while true do
 		task.wait(0.25)
 		local g = luckGui
@@ -2034,7 +1949,11 @@ local function luckLoop()
 					g.head.Text = if glob then "GLOBAL SERVER LUCK" else "SERVER LUCK"
 					g.val.Text = "x" .. fmt(m) .. "  " .. Theme.Clock(e - Kit.Now())
 					placeLuckBanner()
-					g.scale.Scale = 1 + 0.03 * math.sin((os.clock() - t0) * 4)
+					-- one light sweep now and then
+					if os.clock() > nextSweep then
+						nextSweep = os.clock() + 5
+						Gloss.Sweep(g.body.Face, g.body.Radius, 4)
+					end
 				end
 				if on ~= lastOn then
 					lastOn = on

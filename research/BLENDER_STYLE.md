@@ -236,6 +236,12 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - Check width and depth against height with `foot / size` in stud_sizes.json before detailing: the ox on four legs was 1.4 times too deep, so it rears up.
 - A slab thinner than .86 x pitch gets studs on ONE side only (the two faces block each other): make it thicker or raise the pitch.
 - A jaw in the body colour in front of a coiled body cannot be read: give it its own colour.
+- Thin folded plates with bent (non-flat) faces that cross themselves get inside-out faces: dark in the bake, holes in the game, and QUICK pictures do NOT show it.
+  Build each plate as a closed shell with a flat back. `python3 tools/blender/check_backfaces.py` looks at finished GLBs from 24 sides; above 0.1 % is a fault.
+- Leg sections must stand square to the leg: level stretches with flat sections turn inside out.
+- `k.safe=1` right after zsetup: `decal` and `patch` pick a centre that sees every corner and slide points that miss the body back onto it (eyes that wrap round the
+  side of a head tore before). `mouthstrip` is `decal` for a bent grin. Use both in new scripts.
+- QUICK=1 only works in scripts that load helpers_z7 or later. In all older ones (zones 1 to 6, 8, 9) it is ignored and FAST=1 OVERWRITES the finished model with a low-quality one.
 - `k.glow` on yellow (`#ffd23f`, `#fff2a0`) turns it lime in the baked picture (red clips, green rises): glow the eyes only, or orange.
 
 ## Zone 15 (Neon City), as a set: `research/renders/blender/zone15.png`
@@ -252,6 +258,7 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - Keep neon to one or two thin lines a model; the eyes must stay the brightest thing.
 - Glitched eyes: shifted slices with a second colour and broken pupils read as noise. Rows joined, one whole pupil, a very small slip.
 - Grabs and claws aimed at the camera read as propellers: aim them up, down or sideways.
+- A tube (`neon`) that doubles back on itself (arrow head and shaft in one path) turns inside out: use separate strokes, then run check_backfaces.py.
 - `vox` with studs on every side blows the budget: limit with `only=`, and `stud_seg=6`.
 
 ## Zone 18 (Cosmic Void), as a set: `research/renders/blender/zone18.png`
@@ -268,6 +275,7 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - `FLOOR=1 QUICK=1` shows the model on the game's violet floor. Near-black bodies need a lit hem, a lit rim round every dark hole and a face one step lighter.
 - A black mouth on a near-black face disappears: lighter face, bright lip.
 - `k.eye` / `cyc` cost about 500 triangles with nu=14: pass nu=10, and lay small extra eyes with `patch` (60 triangles).
+- A crumbled outer edge must never cut deeper than the inner edge of its band: the ring turns inside out and shows holes. Run `check_backfaces.py`.
 - `geode` funnels: the body behind must not reach into the cavity, and studs grow inside it: add a `nostuds` point.
 - Star or slit mouths: put fangs down from upper edges and up from lower edges. Fangs that all point to the middle read as a mess.
 - A long body makes the picture small (camera follows the longest side): curl the tail and stand the showpiece up.
@@ -280,14 +288,32 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
   arms, two rune gates riding on the body, five standing stones behind the head (Arcane Wyrmlord). Boss: walking temple of stacked blocks.
 - Mouths used: zigzag fracture with the broken edge as teeth; lowest arch stones as a jaw; beak of three closing talons round a lit crystal; rake of five fangs fanned out
   over a dropped jaw; crescent that bites its own eye; two book covers with lines of writing and a ribbon tongue; caliper tusks that close in front of the chin.
-  Brows: none (carved frame lines), two chipped blocks, gold wedges longer than the head, narrow slate slabs, broken stone lid with teeth, brass lids that run into
+  Brows: none (carved frame lines), two chipped blocks, gold wedges longer than the head, slate V across the snout, broken stone lid with teeth, brass lids that run into
   horns, gold blocks round an upright third eye.
 - One rune colour per species, always different from the stone: violet, orange, blue, amber, cyan, gold, ice blue. The boss keeps teal on sandstone.
 - `helpers_z17.py`: `rune` (six invented glyphs, `GLYPH`, inlaid on any surface along a ray), `stone` (chipped, tapered block, 12 to 30 triangles), `arch` (ring stones),
   `lit` (eye on a front), `lens` (eye out of domes, about 115 triangles), `hook3` (claw, tusk, hooked bill), `page`, `chain`.
 - `k.eye` costs 340 to 400 triangles; three of them were a fifth of the Wyrmlord. Use `lens`.
 - Slab brows: the OUTER end must go up. For the right side (x > 0) that is a negative `ry`; positive gives a sad roof shape.
-- A wide brow slab over eyes on the side of a flat snake head turns into a hat: under .8 wide.
+- Brow slabs lying along a flat snake head read as a hat or as sad lids: lay them ACROSS, in front of the upper eye, as a V.
+- A tongue, chain or tail tip below z=0 lifts the whole model in `finish()` and the feet hover: check the lowest points of the parts.
 - A stone crescent as a closed circle hides the shape: let both ends stand free of the ball.
 - An open hand facing the camera waves hello, also when it is made of stone: turn the palm down and hook the claws forward.
 - A regular fan of pointed slabs behind a head reads as a feather headdress: few, unequal, broken-topped stones.
+
+## Zone 16 (Cloud Kingdom), as a set: `research/renders/blender/zone16.png`
+- Seven uses of storm, gilt and marble: shelf cloud that crawls, a wide wedge (Fluffling) / gale hound whose body is a striped windsock on iron hoops (Zephyr Pup) /
+  upright battering ram, thunderhead fleece, anvil brow, one horn regrown as lightning (Thunder Ram) / owl mantling on a broken column, head wrenched round, sprung
+  trap ring behind it (Halo Owl) / hollow armour on a twister (Nimbus Knight) / griffin with a shoebill's clog of a beak (Storm Griffin) / serpent with a sundial for
+  a face that walks on four of its six blade wings (Sunbeam Seraph; no angel, no human figure). Boss: gold armour full of cloud.
+- Mouths used: ear-to-ear scoop with lightning bolts among the fangs; lips blown back off bare gums, tongue streaming sideways; notched goat bellow with a bolt for a
+  tongue; W-shaped rip along the lower rim of the face disc; a biting crack across a SHIELD (the helmet has none); toothed clog beak with a gilded nail; broken
+  marble rim as upper teeth over a bronze jaw with fire in it. Brows: cloud ledge, swept slabs that meet at a third eye, anvil, feather V, drooping visor, split V, dial bars.
+- `helpers_z16.py`: `cloud` (faceted lumps in three tones, studs follow), `bolt` (3D lightning), `ribbon` (cloth streaming in the wind, 8 triangles a step), `column`
+  (broken fluted marble), `quills` (flight feathers), `flat` (face layers on a flat front).
+- Clouds stay hard with flat-shaded `hb.rock` lumps (nu 7 to 10), white on top only, slate below, and a dark body under them. No smooth balls.
+- `geye` with a wide outline tears on a small round skull: use `k.eye` with width 2.2 x height, `rim=1.2`, tilt 25, and let the brow slab cover its top edge.
+- A gold V on a helmet's forehead looks like known robot characters: dark drooping brow and side horns instead.
+- A flame tongue hanging out of a mouth reads as a carrot: keep it inside the jaw, three colours. A brow that stands more than .3 off the face hides the far eye from the side.
+- Lightning as a normal tube with points that step back crosses itself (0.2 to 0.3 % inside-out faces): `bolt` keeps every section square to its axis and always moves
+  forward. `ribbon` flips too when its `side` runs nearly along the path: use `lath` blades there (the knight's crest went from 0.9 % to 0.01 %).

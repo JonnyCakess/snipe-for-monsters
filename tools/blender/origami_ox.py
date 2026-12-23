@@ -7,14 +7,12 @@ B,S_,RD,RK,INK,GL,GO,W='#fff4dc','#d9c39a','#d6303a','#7d1420','#171016','#ff5a1
 SEC=[(-2.6,[(0,7.4),(1.5,6.9),(2.1,5.2),(1.3,3.4),(0,3.0)]),(-1.2,[(0,9.0),(2.0,8.2),(3.0,5.9),(2.1,3.2),(0,2.6)]),(1.0,[(0,8.6),(1.9,7.8),(2.7,5.6),(1.9,3.3),(0,2.7)]),(3.2,[(0,7.0),(1.5,6.6),(2.2,5.0),(1.5,3.6),(0,3.2)]),(4.7,[(0,6.3),(1.0,5.9),(1.4,4.9),(.9,4.0),(0,3.8)])]
 loft(k,SEC,[B,S_,RD],pick=lambda r,i,q:2 if (i==0 and r in(0,2) and q) or (i==1 and r==1 and q==0) else 1 if i>=2 and (r+q)%2 else 0)
 # pleated crest down the spine: fan of folds, red valleys
-def pleat(a,b,h0,h1,n,lean,w=.55):
-    a,b=Vector(a),Vector(b); V=[];F=[];mi=[]
-    for i in range(2*n+1):
-        t=i/(2*n); c=a.lerp(b,t); x=(w if i%2 else -w); h=h0+(h1-h0)*t; hh=h*(1 if i%2 else .72); V+=[c+Vector((x,0,-.3)),c+Vector((x*.55,lean*h,hh)),c+Vector((x,.2,-.3)),c+Vector((x*.55,lean*h+.2,hh))]
-    for i in range(2*n): q=4*i; F+=[(q,q+4,q+5,q+1),(q+2,q+3,q+7,q+6),(q+1,q+5,q+7,q+3),(q,q+2,q+6,q+4)]; mi+=[i%2]*4
-    F+=[(0,1,3,2),(8*n,8*n+2,8*n+3,8*n+1)]; mi+=[0,0]
-    o=k.mesh(V,F,RD,studs=False,smooth=False); o.data.materials.append(k.mat(B)); o.data.polygons.foreach_set('material_index',mi)
-pleat((0,-2.3,7.5),(0,3.0,7.0),2.6,1.2,6,.35)
+def pleat(a,b,h0,h1,n,lean,w=.6):                                         # row of folded fins, each a closed wedge
+    a,b=Vector(a),Vector(b); L=(b-a).length/n
+    for i in range(n):
+        c=a.lerp(b,(i+.5)/n); h=h0+(h1-h0)*i/(n-1); s=1 if i%2 else -1
+        k.mesh([c+Vector((-w,-L*.5,-.35)),c+Vector((w,-L*.5,-.35)),c+Vector((0,L*.62,-.35)),c+Vector((s*w*.45,lean*h,h))],[(0,1,2),(0,1,3),(1,2,3),(2,0,3)],RD if i%2 else B,studs=False,smooth=False)
+pleat((0,-1.9,8.7),(0,3.4,7.1),2.5,1.4,7,.35)
 # head, low: folded wedge
 k.group(0,T(0,1.6,5.6)@T(rx=-42)@T(0,-3.2,-5.4))
 k.group(0,T(0,.4,.6))

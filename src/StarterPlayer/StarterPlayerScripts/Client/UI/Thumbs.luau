@@ -2,7 +2,7 @@
 -- v16: a thumbnail is an empty frame until it is about to scroll into view; then the pictures are filled in a few per
 -- frame, and emptied again when they are scrolled far away. After that nothing in them changes, so the engine can keep
 -- the drawn picture (only opts.spin moves). Small pictures use the low-triangle version of a 3D mesh if it has one,
--- and a silhouette loads no texture. Opts: Now = true fills it at once (spin does too).
+-- and a silhouette loads no texture. opts.silhouette = true (black) or a Color3 (v19: flat shape in that colour). Opts: Now = true fills it at once (spin does too).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
@@ -103,6 +103,16 @@ local function fill(rec: any)
 	end
 	local world = Instance.new("WorldModel")
 	local clone = tpl:Clone()
+	if typeof(rec.silhouette) == "Color3" then
+		-- plain white shape under full ambient light: ImageColor3 alone gives the colour
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Color, d.Material, d.Reflectance = Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, 0
+			elseif d:IsA("Decal") then -- (Texture too)
+				d:Destroy()
+			end
+		end
+	end
 	if rec.silhouette then
 		for _, d in ipairs(clone:GetDescendants()) do -- all black anyway: don't download the texture
 			if d:IsA("SurfaceAppearance") then
@@ -230,7 +240,11 @@ function Thumbs.Make(opts: { [string]: any }): ViewportFrame
 	vpf.Position = opts.Position or UDim2.new()
 	vpf.AnchorPoint = opts.AnchorPoint or Vector2.zero
 	vpf.ZIndex = opts.ZIndex or 1
-	if opts.silhouette then
+	if typeof(opts.silhouette) == "Color3" then
+		vpf.ImageColor3 = opts.silhouette
+		vpf.Ambient = Color3.new(1, 1, 1)
+		vpf.LightColor = Color3.new(0, 0, 0)
+	elseif opts.silhouette then
 		vpf.ImageColor3 = Color3.new(0, 0, 0)
 		vpf.Ambient = Color3.new(0, 0, 0)
 		vpf.LightColor = Color3.new(0, 0, 0)

@@ -34,7 +34,7 @@ k.crystal(q+t*1.6,q+t*2.7,.32,EY,seg=4)
 n=len(k.parts)
 hb.lathe(k,[(0,-1.9),(1.1,-1.8),(1.85,-1.05),(1.95,-.2),(1.5,1.0),(1.3,2.1),(.75,2.8),(0,2.95)],G,seg=16,sy=.62,rot=(90,0,0),at=(0,0,.5)); H=Surf(k.parts[-1])
 
-for s in (1,-1): stone(k,(.72,2.5,.5),DK,(s*1.12,-1.5,1.7),(14,-s*26,s*26),seed=6+s,cuts=2,cut=.4,studs=False)
+for s in (1,-1): stone(k,(2.1,1.5,.5),DK,(s*1.2,-1.75,1.64),(6,-s*24,s*30),seed=6+s,cuts=2,cut=.4,studs=False)
 for s in (1,-1): k.eye((s*1.12,-1.75,1.02),(1.6,1.15),EY,INK,yaw=s*32,pit=14,tilt=-s*20,mirror=False,slit=.15,rim=1.3,nu=12)
 stone(k,(.7,2.3,.5),DK,(0,-.5,1.66),(12,0,0),seed=4,cuts=2,studs=False)
 for s in (1,-1): hook3(k,(s*.95,.1,1.15),(s*2.7,2.0,2.7),(s*.5,-.3,-.45),.36,AU,n=4,seg=5,cols=[AU,AU,INK,INK]); k.cone((s*.42,-2.75,.75),(s*.5,-3.15,1.25),.18,DK,seg=4)
