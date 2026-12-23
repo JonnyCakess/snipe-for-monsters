@@ -29,4 +29,14 @@ for k, bad in ipairs({ mon(0, -300, { hidden = true }), mon(0, -300, { parked = 
 end
 entries = { mon(0, 80) } check(WildRenderer.NearRay(eye, v(0, 0, -1), HitEasy.grow, 0.04) == nil, "nothing behind the shooter")
 local e = mon(0, -300) entries = { e } check(shot(e, 60, 0, 30, 26) == nil and shot(e, 0, 40, 30, 26) == nil, "a real miss stays a miss")
+-- v24.1: the next (locked) zone right behind the last open one
+do
+	local open, lock = mon(0, -300, { b = 17 }), mon(5, -330, { b = 18 }) entries = { open, lock }
+	local eye2, per = v(0, 14, 0), 0.05
+	local dir = (v(4.6, 4, -330) - eye2).Unit
+	check(WildRenderer.NearRay(eye2, dir, HitEasy.grow, per) == lock, "without the limit the locked one takes it")
+	check(WildRenderer.NearRay(eye2, dir, HitEasy.grow, per, 17) == open, "the one he can catch takes it")
+	check(WildRenderer.NearRay(eye2, dir, HitEasy.grow, per, 18) == lock, "once the zone is open both count")
+	entries = { lock } check(WildRenderer.NearRay(eye2, dir, HitEasy.grow, per, 17) == nil, "locked alone: nothing with the limit")
+end
 print(("hit test: %d passed, %d failed"):format(pass, fail)) if fail > 0 then error("failed") end

@@ -705,6 +705,23 @@ local function addLabel(e, model: Model, s: number)
 	end
 	bb.Parent = model
 	e.label = bb
+	e.tag = { text = rt, rname = rname, color = rt.TextColor3, locked = false }
+end
+
+-- v24.1: a monster of a zone that is not open yet says what it needs instead of its rarity
+local function labelLock(e, locked: boolean)
+	local t = e.tag
+	if not t or t.locked == locked then
+		return
+	end
+	t.locked = locked
+	t.text.Text = if locked then "NEED " .. Config.Format(Config.Biomes[e.b].range) .. " RANGE" else t.rname
+	t.text.TextColor3 = if locked then RANGE_RED else t.color
+	local g = t.text:FindFirstChildOfClass("UIGradient")
+	if g then
+		g.Enabled = not locked
+	end
+	e.label.Size = UDim2.fromOffset(if locked then 230 else 100, LABEL_H)
 end
 
 ----------------------------------------------------------------------------
@@ -839,6 +856,9 @@ local function updateLabels(dt: number)
 		if pick and pick.label then
 			pick.label.Enabled = true
 		end
+	end
+	if pick and pick.label then
+		labelLock(pick, (pick.b or 1) > math.max(1, unlockedBiomes()))
 	end
 end
 
@@ -1306,10 +1326,11 @@ end
 -- v13 hooks for Ambience: every live wild (tunnel eyes) and a small startled hop when a shot lands nearby
 -- v20.6 bigger hit boxes: the visible monster the ray (origin, unit dir) passes closest to, if it passes inside the enlarged
 -- body. pxStuds = studs that the extra screen pixels cover per stud of distance. -> entry, point on its body
-function WildRenderer.NearRay(origin: Vector3, dir: Vector3, grow: number, pxStuds: number): (any, Vector3?)
+-- maxB (v24.1): only monsters of the zones 1..maxB
+function WildRenderer.NearRay(origin: Vector3, dir: Vector3, grow: number, pxStuds: number, maxB: number?): (any, Vector3?)
 	local best, bestScore, bestPoint = nil, 1, nil
 	for _, e in pairs(entries) do
-		if not e.removed and not e.hidden and not e.parked and e.model and e.model.Parent and not inTunnel(e.pos) then
+		if not e.removed and not e.hidden and not e.parked and e.model and e.model.Parent and not inTunnel(e.pos) and not (maxB and (e.b or 1) > maxB) then
 			local hh = (e.h or 7) / 2
 			local mid = e.pos + Vector3.new(0, hh, 0)
 			local along = (mid - origin):Dot(dir)

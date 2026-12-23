@@ -746,15 +746,24 @@ local function castCenter(cam: Camera)
 	local res: any = workspace:Raycast(ray.Origin, ray.Direction * RAY_LEN, rayParams)
 	-- v20.6: no exact hit, but close enough to a monster counts too (the red rim uses the same test, so what lights up is hit)
 	local easy = Config.HitEasy
-	if easy and WildRenderer.NearRay and not (res and res.Instance and wildIdFrom(res.Instance)) then
+	-- v24.1: a monster of a zone he cannot reach yet never takes the shot while one he can catch is under the crosshair too
+	-- (the next zone's monsters walk right behind the last open zone)
+	local maxB = maxBiome()
+	local exact = if res and res.Instance then wildIdFrom(res.Instance) else nil
+	local we = if exact ~= nil then WildRenderer.Get(exact) else nil
+	local locked = we ~= nil and (we.b or 1) > maxB
+	if easy and WildRenderer.NearRay and (exact == nil or locked) then
 		local px = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then easy.touchPx else easy.px
 		local perStud = 2 * math.tan(math.rad(cam.FieldOfView) / 2) * px / math.max(vp.Y, 1)
 		local bo = boss()
-		if bo then
+		if bo and exact == nil then
 			local model, at = bo.Hit(ray.Origin, ray.Direction.Unit, perStud * 0.5)
 			if model then return { Instance = model, Position = at, boss = true }, ray end
 		end
-		local e, point = WildRenderer.NearRay(ray.Origin, ray.Direction.Unit, easy.grow, perStud)
+		local e, point = WildRenderer.NearRay(ray.Origin, ray.Direction.Unit, easy.grow, perStud, maxB)
+		if not e and not locked then
+			e, point = WildRenderer.NearRay(ray.Origin, ray.Direction.Unit, easy.grow, perStud) -- (only a locked one: "too far")
+		end
 		if e and point then
 			res = { Instance = e.model, Position = point }
 		end

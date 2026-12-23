@@ -4,7 +4,7 @@ Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Anim
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
-Latest file sent to the user: **v24** (rewards window: login streak + group gift, badges, like card, 4 more codes, GIFT button hidden; v23 = weekly boss, friends, quit tracking). Pushed. Nothing is half-built and no builder is running.
+Latest file sent to the user: **v24.1** (aim fix) on top of v24 (rewards window: login streak + group gift, badges, like card, 4 more codes, GIFT button hidden; v23 = weekly boss, friends, quit tracking). Pushed. Nothing is half-built and no builder is running.
 Setup of a fresh workspace:
 1. Attach the repo JonnyCakess/snipe-for-monsters with push access, clone it, and work in a copy at `/home/claude/sfm` (tests and renderers have that path written in).
 2. Luau tools go in `/tmp/luau/` (luau, luau-compile, luau-analyze): release zip `luau-ubuntu.zip` from github.com/luau-lang/luau/releases. Compile check with ABSOLUTE paths:
@@ -81,6 +81,8 @@ User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonste
 - v20.6 (Dec 23, user asked): easier hits. Config.HitEasy (grow, px, touchPx), ModeController castCenter + WildRenderer.NearRay, tests/hit. The rim lights up by the same test.
 - v21 (Dec 23, user asked): walkable tutorial that shows instead of telling. Client/Tutorial.luau (steps), Client/TutorialTrail.luau (LEGO arrows), UI/TutorialArt.luau (hand, keys, stick), tests/tutorial, research/renderer/tutorial. Data field tutSkip, action SkipTutorial. Help window no longer opens by itself; REPLAY TUTORIAL is in Help and Admin > SERVER. Not yet seen in real Roblox.
 - v22 (Dec 23, user asked): the game's owner is on none of the 3 leaderboards and has no Cash / Range in Roblox's player list (the name itself stays in that list). Config.HideOwnerOnBoards, Config.HiddenOnBoards (more UserIds); tests in tests/balance. A place file tested in Studio hides everyone.
+- v24.1 (Dec 23, user: "it wont let me shoot the last zone monsters"): the forgiving aim of v20.6 could give the shot to a monster of the next, locked zone standing behind the one aimed at
+  (about 1 in 8 near shots -> TOO FAR). Now monsters of open zones win (NearRay maxB, castCenter); locked ones show "NEED 7.5T RANGE". Not confirmed by the user yet; the server itself takes shots in all 18 zones.
 - v24 (Dec 23, user asked): Server/RewardService, UI/PanelRewards, UI/LikeCard, REWARDS button in Hud. Login streak Config.Streak (7 days, day 7 = 1 Rainbow Egg, a missed day = day 1 again, turns
   with the daily quests), group gift Config.GroupGift (3 Lucky Snipes + 15 min of cash, membership checked on the server), 5 badges Config.Badges (id 0 = skipped, retried, given to old players on join),
   one "like and favorite" card per player for good (Config.LikeCard, gives nothing), codes SNIPER BOSSFIGHT SPOOKY WELCOME (Config.Codes: cash / lucky / boost / ends). GIFT button hidden (Config.GiftEnabled).
