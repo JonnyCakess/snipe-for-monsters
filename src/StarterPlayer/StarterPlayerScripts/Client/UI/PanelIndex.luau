@@ -48,6 +48,9 @@ function M.IndexSig(snap: any, _c: any): string
 	for s = 1, #Config.Species do
 		table.insert(parts, if Kit.Caught(snap, s) then "1" else "0")
 	end
+	for b = 1, #Config.Biomes do -- (v23 trophies)
+		table.insert(parts, if type(snap.trophies) == "table" and snap.trophies[b] == true then "t" else "-")
+	end
 	return table.concat(parts, "")
 end
 
@@ -282,8 +285,44 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 		if selB == b then zt:SetSelected(true) end
 	end
 
+	------------------------------------------------------------------ v23: the 18 weekly bosses (first row)
+	local bossCols = if cols == per then 9 else 6
+	local bossTile = math.floor((areaW - gap * (bossCols - 1)) / bossCols)
+	local bossRows = math.ceil(nb / bossCols)
+	local bossGrid = bossRows * (bossTile + gap) - gap
+	local bossH = bossGrid + 8 + barH
+	local function buildBosses(row: Frame)
+		local won = if type(snap.trophies) == "table" then snap.trophies else {}
+		local n = Config.TrophyCount(won)
+		local this = Config.BossOfWeek(Config.BossWeek(Kit.Now()))
+		local zt = Gloss.Tile({ Parent = row, Name = "Bosses", Size = UDim2.fromOffset(bw, bossH), H = bossH, Color = Gloss.Palette("red"), Radius = 18, ZIndex = Z })
+		local ink = Gloss.Ink("red")
+		local lh = math.max(15, fs) * 2.5
+		Theme.Text({ Text = "Weekly Bosses", Size = UDim2.new(1, -8, 0, lh), Position = UDim2.new(0.5, 0, 0, 7), AnchorPoint = Vector2.new(0.5, 0), Max = math.max(16, fs * 1.1), Stroke = 2.2,
+			StrokeColor = ink, ZIndex = Z + 4, Parent = zt.Holder }).TextWrapped = true
+		local d = math.min(bw * 0.95, bossH - lh - 34)
+		Thumbs.Make({ Parent = zt.Holder, s = Config.BossSpecies(this), m = 1, Size = UDim2.fromOffset(d, d), Position = UDim2.new(0.5, 0, 0, lh + 6 + d / 2), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 1 })
+		Gloss.Pill({ Parent = zt.Holder, Name = "Bonus", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -9), Size = UDim2.fromOffset(bw - 14, math.max(22, fs * 1.6)), Max = math.max(13, fs),
+			Text = "+" .. math.floor(n * Config.Boss.trophy * 100 + 0.5) .. "% cash", Color = "green", ZIndex = Z + 4 })
+		for b = 1, nb do
+			local has = won[b] == true
+			local cp = if b == this and not has then Gloss.CellPalette(C.Rarity.Legendary or Color3.fromRGB(255, 194, 26), "missing") else Gloss.CellPalette(zoneColor(b), if has then "caught" else "missing")
+			local t = Gloss.Tile({ Parent = row, Name = "Boss" .. b, Color = cp, Size = UDim2.fromOffset(bossTile, bossTile), Radius = math.floor(bossTile * 0.2), ZIndex = Z,
+				Position = UDim2.fromOffset(bw + 9 + ((b - 1) % bossCols) * (bossTile + gap), ((b - 1) // bossCols) * (bossTile + gap)) })
+			Thumbs.Make({ Parent = t.Holder, s = Config.BossSpecies(b), m = 1, silhouette = if has then nil else cp.ink, Size = UDim2.fromOffset(bossTile, bossTile),
+				Position = UDim2.fromScale(0.5, 0.47), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 1 })
+			if b == this then
+				Gloss.Pill({ Parent = t.Holder, Name = "Now", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.fromOffset(bossTile - 4, math.max(17, fs * 1.35)), Max = math.max(12, fs),
+					Text = if has then "DONE" else "NOW", Color = if has then "green" else "red", ZIndex = Z + 4 })
+			end
+		end
+		Gloss.Bar({ Parent = row, Position = UDim2.fromOffset(bw + 9, bossH - barH), Size = UDim2.fromOffset(bossCols * (bossTile + gap) - gap, barH), ZIndex = Z,
+			Value = n / nb, Text = n .. "/" .. nb .. " trophies", Max = math.max(14, fs), Color = "gold" })
+	end
+
 	local scroll = Kit.Scroll(content, UDim2.new(), UDim2.fromOffset(listW, listH), Z, rowGap)
 	local list = Kit.LazyList(scroll, listH, rowGap)
+	list:Add(bossH, buildBosses, "Bosses")
 	for b = 1, nb do
 		list:Add(rowH, function(row) buildZone(b, row) end, "Biome" .. b)
 	end
@@ -297,7 +336,7 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 	headerTotal(c, totalCaught, total)
 
 	-- keep the scroll position across rebuilds; first open scrolls to the selected zone
-	local start = if c.firstBuild or state.scrollY == nil then list:Y(math.ceil((state.sel :: number) / per)) else state.scrollY :: number
+	local start = if c.firstBuild or state.scrollY == nil then (if (state.sel :: number) <= per then 0 else list:Y(math.ceil((state.sel :: number) / per) + 1)) else state.scrollY :: number
 	list:Start(start)
 	renderRight()
 	task.defer(function()

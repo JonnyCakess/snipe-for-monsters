@@ -53,8 +53,8 @@ local DEFAULT_PRODUCTS = {
 	{ key = "Scaled1", section = "Egg", robux = 64, id = 0, amount = 1, egg = "Scaled" },
 	{ key = "Scaled3", section = "Egg", robux = 160, id = 0, amount = 3, egg = "Scaled" },
 	{ key = "Scaled10", section = "Egg", robux = 520, id = 0, amount = 10, egg = "Scaled" },
-	{ key = "Rainbow1", section = "Egg", robux = 80, id = 0, amount = 1, egg = "Rainbow", limited = true },
-	{ key = "Rainbow3", section = "Egg", robux = 200, id = 0, amount = 3, egg = "Rainbow", limited = true },
+	{ key = "Rainbow1", section = "Egg", robux = 80, id = 0, amount = 1, egg = "Rainbow" },
+	{ key = "Rainbow3", section = "Egg", robux = 200, id = 0, amount = 3, egg = "Rainbow" },
 }
 local DEFAULT_PASSES = {
 	{ key = "x2Cash", name = "x2 Cash", desc = "Double cash from every monster", robux = 149, id = 0 },
@@ -582,7 +582,6 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 			ZIndex = zc, Scroll = scroll, Hover = body }, function()
 			return Art.Egg(body, 124, UDim2.fromOffset(104, (top + bottom) / 2), Vector2.new(0.5, 0.5), zc, "Rainbow")
 		end)
-		Art.Chip(body, "LIMITED", UDim2.fromOffset(if small then 96 else 88, 28), UDim2.fromOffset(-5, -7), zc + 10, { Max = T(16), Hue = "red", Stroke = 2.5 })
 		oddsChip(body, UDim2.new(1, if small then -80 else -70, 0, 12), zc + 10, function()
 			api.Open("Odds", "Rainbow")
 		end)

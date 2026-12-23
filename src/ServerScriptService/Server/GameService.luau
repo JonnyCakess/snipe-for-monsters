@@ -23,7 +23,25 @@ local GameService = {}
 --   Loaded(player)          after the player's profile is loaded and the join finished
 --   PassOwned(player, key)  the player really OWNS a game pass (Roblox check on join or a purchase; not admin toggles)
 GameService.Hooks = {} :: { [string]: any }
+-- v23: more than one listener per hook (GameService.On); FriendService, FunnelService and BossService use it. More names:
+--   Leaving(player, data) / Tutorial(player, step) / Zone(player, b) / Gun(player, i) / SkipTutorial(player) / Invite(player)
+--   Friend(player, n) / BossWin(player, boss, first)
+local listeners: { [string]: { any } } = {}
+function GameService.On(name: string, fn: (...any) -> ())
+	listeners[name] = listeners[name] or {}
+	table.insert(listeners[name], fn)
+end
+-- v23: extra cash multipliers fn(data) -> number, and extra snapshot fields fn(st, out)
+GameService.CashBonus = {} :: { any }
+GameService.SnapExtra = {} :: { any }
+
 local function fireHook(name: string, ...)
+	for _, l in ipairs(listeners[name] or {}) do
+		task.spawn(function(...)
+			local ok, err = pcall(l, ...)
+			if not ok then warn("[SFM] listener " .. name .. " failed: " .. tostring(err)) end
+		end, ...)
+	end
 	local fn = GameService.Hooks[name]
 	if type(fn) == "function" then
 		task.spawn(function(...)
@@ -287,7 +305,11 @@ local function train2xOn(d): boolean
 end
 
 local function cashMul(d): number
-	return (if boostOn(d) then 2 else 1) * indexMul(d) * eventMul("cash") * (if hasPass(d, "x2Cash") then 2 else 1)
+	local m = (if boostOn(d) then 2 else 1) * indexMul(d) * eventMul("cash") * (if hasPass(d, "x2Cash") then 2 else 1)
+	for _, fn in ipairs(GameService.CashBonus) do -- v23: friends here, boss trophies
+		m *= fn(d)
+	end
+	return m
 end
 
 local function rangeMul(d): number
@@ -614,6 +636,7 @@ local function tutorialCheck(st)
 	end
 	if changed then
 		st.dirty = true
+		fireHook("Tutorial", st.player, d.tutorial)
 		if d.tutorial >= TUT_DONE then
 			notify(st.player, "HAPPY SNIPING!", GOLD)
 		end
@@ -733,7 +756,7 @@ local function snapshot(st)
 	for _, gp in ipairs(GAMEPASSES) do
 		passes[gp.key] = hasPass(d, gp.key)
 	end
-	return {
+	local out = {
 		cash = d.cash,
 		income = baseIncome(d) * cm,
 		range = d.range,
@@ -782,6 +805,10 @@ local function snapshot(st)
 		bestCatch = d.bestCatch,
 		guns = table.create(math.max(d.bestGun or d.gun, d.gun), true), -- guns[i] == true -> owned (1..bestGun)
 	}
+	for _, fn in ipairs(GameService.SnapExtra) do -- v23
+		fn(st, out)
+	end
+	return out
 end
 
 local function updateLeaderstats(st)
@@ -1230,6 +1257,7 @@ local function onLeave(player: Player)
 	end
 	table.clear(st.conns)
 	st.data.lastOnline = os.time()
+	fireHook("Leaving", player, st.data)
 	plotCall("Release", player)
 	lbDueAt = math.min(lbDueAt, os.time() + 3)
 	DataService.Release(player) -- yields while saving
@@ -1485,6 +1513,7 @@ function applyRange(st, newRange: number)
 		st.unlocked = after
 		plotCall("SetRange", st.plot, d.range)
 		if after > before then
+			for b = before + 1, after do fireHook("Zone", st.player, b) end
 			notify(st.player, "NEW BIOME UNLOCKED: " .. string.upper(Config.Biomes[after].name) .. "!", GOLD)
 		end
 	end
@@ -1537,6 +1566,7 @@ function Actions.BuyGun(st, i)
 	d.bestGun = i
 	d.gun = i
 	giveBlaster(st.player, i)
+	fireHook("Gun", st.player, i)
 	return true, "Equipped " .. g.name .. "!"
 end
 
@@ -1977,8 +2007,18 @@ end
 
 -- v21: SKIP on the moving tutorial, for good
 function Actions.SkipTutorial(st)
+	if not st.data.tutSkip then fireHook("SkipTutorial", st.player) end
 	st.data.tutSkip = true
 	st.dirty = true
+	return true, nil
+end
+
+-- v23: the player pressed INVITE FRIENDS (Roblox's own window opens on the client; only counted here)
+function Actions.Invite(st)
+	if not st.invited then
+		st.invited = true
+		fireHook("Invite", st.player)
+	end
 	return true, nil
 end
 
@@ -2471,6 +2511,16 @@ end
 function GameService.RefreshLeaderboardsSoon()
 	lbDueAt = math.min(lbDueAt, os.time() + 2)
 end
+
+-- v23: what the small services around this one may use
+GameService.Api = {
+	State = function(player: Player): any return P[player] end, -- { data, player, plot ... } once loaded
+	AddCash = addCash,
+	Dirty = markDirty,
+	Notify = notify,
+	Income = function(d): number return baseIncome(d) * cashMul(d) end,
+	Hook = fireHook,
+}
 
 ----------------------------------------------------------------------------
 -- v10 Admin hooks (used ONLY by AdminService, which checks the caller is an admin and validates every argument

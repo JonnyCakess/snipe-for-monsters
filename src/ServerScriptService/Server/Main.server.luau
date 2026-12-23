@@ -33,6 +33,16 @@ end
 -- Starts data, remotes, income loop and handles players who joined while the world was building.
 GameService.Init()
 
+-- v23: weekly boss, friend bonus, "where do players quit" (each on its own: one that fails does not stop the others)
+for _, name in ipairs({ "FriendService", "FunnelService", "BossService" }) do
+	local okS, errS = pcall(function()
+		require(Server:WaitForChild(name)).Init()
+	end)
+	if not okS then
+		warn("[SFM] " .. name .. ".Init failed: " .. tostring(errS))
+	end
+end
+
 -- v10: admin menu backend (admin check, AdminRF commands, server luck, cross-server messages)
 local okAdmin, errAdmin = pcall(function()
 	require(Server:WaitForChild("AdminService")).Init()

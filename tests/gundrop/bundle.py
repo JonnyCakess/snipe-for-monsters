@@ -7,6 +7,7 @@ R = os.path.abspath(os.path.join(D, '..', '..'))
 S, C = R + '/src/ReplicatedStorage/Shared/', R + '/src/StarterPlayer/StarterPlayerScripts/Client/'
 files = {n: S + n + '.luau' for n in ('Config', 'ModelKit', 'GearMeshes')}
 files.update({n: C + n + '.luau' for n in ('GunDrop', 'FxTier')})
+files['BossShow'] = C + 'BossShow.luau'
 files['ModeController'] = os.environ.get('GD_MC', C + 'ModeController.luau')
 rd = lambda p: open(p, encoding='utf-8').read()
 def lstr(s):

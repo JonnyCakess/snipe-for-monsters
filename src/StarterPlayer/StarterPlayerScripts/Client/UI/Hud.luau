@@ -392,6 +392,32 @@ local function buildBottomRight(hud)
 	E.t2Line = Gloss.Pill({ Name = "Train2xLine", Parent = hud, Color = "purple", Text = "", Size = UDim2.fromOffset(150, WEATHER_H), Max = WEATHER_TEXT, AnchorPoint = Vector2.new(1, 1),
 		ZIndex = 2, Visible = false })
 	noInput(E.t2Line.Holder)
+	-- v23: the weekly boss: when it comes, or its health while it is here
+	E.bossPill = Gloss.Pill({ Name = "BossPill", Parent = hud, Text = "", Size = UDim2.fromOffset(200, WEATHER_H), Max = WEATHER_TEXT, AnchorPoint = Vector2.new(1, 0),
+		ZIndex = 2, Visible = false })
+	noInput(E.bossPill.Holder)
+end
+
+-- v23: "INVITE +10%" left of the lucky card: Roblox's own invite window; shows the running bonus while friends are here
+local INVITE_H = 38
+local function buildInvite(hud)
+	E.invite = Gloss.BubbleButton({ Name = "Invite", Parent = hud, Color = "green", Text = "", Max = 20, Radius = 14, Size = UDim2.fromOffset(150, INVITE_H), AnchorPoint = Vector2.new(1, 0),
+		Glint = false, ZIndex = 3, OnClick = function()
+			ctx.Action("Invite")
+			task.spawn(function()
+				local ok = pcall(function()
+					local Social = game:GetService("SocialService")
+					local me = game:GetService("Players").LocalPlayer
+					if not Social:CanSendGameInviteAsync(me) then error("not allowed") end
+					Social:PromptGameInvite(me)
+				end)
+				if not ok then ctx.Toast("Invites are not open right now. Friends can join you from the Roblox app!", Theme.FailRed) end
+			end)
+		end })
+end
+
+local function inviteShown(): boolean
+	return mode == "base" and not cine and not topHidden() and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true)
 end
 
 ----------------------------------------------------------------------------
@@ -766,6 +792,7 @@ function Hud.Init(c)
 	buildSides(hud)
 	buildBottomLeft(hud)
 	buildBottomRight(hud)
+	buildInvite(hud)
 	buildTrain2x(hud)
 	buildControls(hud)
 	Hotbar.Init(c, hud)
@@ -803,6 +830,7 @@ function Hud.SetTopHidden(on: boolean, key: string?)
 	if E.objective then
 		E.objective.Visible = objectiveShown()
 	end
+	if E.invite then E.invite.Holder.Visible = inviteShown() end
 end
 
 -- W,H = root size in design units, s = ui scale, vp = viewport pixels
@@ -856,6 +884,10 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	E.gear.Btn.Position, E.gear.Btn.Size = UDim2.fromOffset(0, -gearHit / 2), UDim2.new(1, gearHit, 1, gearHit)
 	E.weather.Holder.Position = UDim2.new(1, -8, 0, H - 6)
 	E.t2Line.Holder.Position = UDim2.new(1, -8, 0, H - 6 - WEATHER_H - 7)
+	-- (portrait phones have no room beside the lucky card: under it)
+	E.invite.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128) else UDim2.new(1, -cardW - 14, 0, 10)
+	E.bossPill.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10) else UDim2.new(1, -cardW - 14, 0, 10 + INVITE_H + 9)
+	E.invite.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	Hotbar.Layout(W, H, H - 6)
 	ctx.hotbar = Hotbar.Height()
 
@@ -945,6 +977,8 @@ local function applyVisibility()
 	E.right.Visible = not snipe
 	E.bl.Visible = not snipe
 	E.weather.Holder.Visible = not snipe and (E.weather.FitText or "") ~= ""
+	E.bossPill.Holder.Visible = not snipe and (E.bossPill.FitText or "") ~= ""
+	E.invite.Holder.Visible = inviteShown()
 	if not base then E.t2Line.Holder.Visible = false end
 	if not train or cine then
 		if t2Shown or E.t2.Visible then Hud._t2PopOut(true) end
@@ -1291,6 +1325,34 @@ function Hud.Step(dt: number, modal: boolean?)
 		E.weather:SetColor(wc)
 	end
 	E.weather.Holder.Visible = mode ~= "snipe" and wt ~= ""
+
+	-- v23 weekly boss (attributes written by BossService)
+	local bt, bc = "", "indigo"
+	local ends, full = string.match(tostring(ReplicatedStorage:GetAttribute("SFM_Boss") or ""), "^%d+:%d+:(%d+):(%d+)$")
+	local at = tonumber(ReplicatedStorage:GetAttribute("SFM_BossAt")) or 0
+	if ends then
+		local pct = math.ceil((tonumber(ReplicatedStorage:GetAttribute("SFM_BossHp")) or 0) / math.max(1, tonumber(full) :: number) * 100)
+		bt, bc = "BOSS FIGHT! " .. pct .. "%", "red"
+	elseif at > now then
+		bt = (if snap.bossDone then "BOSS IN " else "NEW BOSS IN ") .. Theme.Clock(at - now)
+	end
+	fitPill(E.bossPill, bt, WEATHER_H + 2, WEATHER_TEXT + 1)
+	if bc ~= E.bossColor then
+		E.bossColor = bc
+		E.bossPill:SetColor(bc)
+	end
+	E.bossPill.Holder.Visible = mode ~= "snipe" and bt ~= ""
+
+	-- v23 friends
+	local fb = Config.FriendBonus
+	local fn = math.min(tonumber(snap.friends) or 0, fb.max)
+	local ft = if fn > 0 then "FRIENDS +" .. math.floor(fn * fb.per * 100 + 0.5) .. "%" else "INVITE +" .. math.floor(fb.per * 100 + 0.5) .. "%"
+	if ft ~= E.inviteText then
+		E.inviteText = ft
+		E.invite:SetText(ft)
+		if fn > 0 and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.invite.Holder, 1.2) end
+	end
+	E.invite.Holder.Visible = inviteShown()
 end
 
 return Hud

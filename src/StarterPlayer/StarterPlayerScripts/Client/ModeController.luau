@@ -161,6 +161,8 @@ local equipTimer = 0
 local lastRenderWarn = -100
 
 local lastShot = -100
+local lastBossShot = -100
+local CRIT = Color3.fromRGB(255, 205, 60)
 local shootPending = false
 local pendingSince = 0
 local lastTrain = -100
@@ -725,6 +727,18 @@ local function wildIdFrom(inst: Instance?)
 	return nil
 end
 
+-- v23: the weekly boss (Client/BossShow), nil while there is no fight
+local bossMod: any = nil
+local function boss(): any
+	if bossMod == nil then
+		local ok, m = pcall(function()
+			return require(Client:WaitForChild("BossShow", 5))
+		end)
+		bossMod = if ok and type(m) == "table" then m else false
+	end
+	return if bossMod and bossMod.Active() then bossMod else nil
+end
+
 local function castCenter(cam: Camera)
 	local vp = cam.ViewportSize
 	local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
@@ -735,6 +749,11 @@ local function castCenter(cam: Camera)
 	if easy and WildRenderer.NearRay and not (res and res.Instance and wildIdFrom(res.Instance)) then
 		local px = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then easy.touchPx else easy.px
 		local perStud = 2 * math.tan(math.rad(cam.FieldOfView) / 2) * px / math.max(vp.Y, 1)
+		local bo = boss()
+		if bo then
+			local model, at = bo.Hit(ray.Origin, ray.Direction.Unit, perStud * 0.5)
+			if model then return { Instance = model, Position = at, boss = true }, ray end
+		end
 		local e, point = WildRenderer.NearRay(ray.Origin, ray.Direction.Unit, easy.grow, perStud)
 		if e and point then
 			res = { Instance = e.model, Position = point }
@@ -748,9 +767,11 @@ local function updateAim(cam: Camera)
 	local info = nil
 	local aimed: Instance? = nil
 	if res then
-		local id = wildIdFrom(res.Instance)
+		local id = if res.boss then nil else wildIdFrom(res.Instance)
 		local w = id ~= nil and WildRenderer.Get(id) or nil
-		if w then
+		if res.boss then
+			aimed = res.Instance
+		elseif w then
 			aimed = w.model
 			local sp = Config.Species[w.s]
 			local bi = Config.Biomes[w.b]
@@ -929,9 +950,12 @@ local function snipeShoot()
 	if not cam then
 		return
 	end
+	local res, ray = castCenter(cam)
+	if res and res.boss and now - lastBossShot < Config.Boss.gap then
+		return -- (reloading)
+	end
 	lastShot = now
 
-	local res, ray = castCenter(cam)
 	local hitPos = res and res.Position or (ray.Origin + ray.Direction * 900)
 	local from = muzzlePos(cam)
 	local color = gunColor()
@@ -940,6 +964,22 @@ local function snipeShoot()
 	grade("Flash", "shot")
 	kick = math.rad(2.2) * (camFov / 70)
 
+	if res and res.boss then
+		-- v23: no bullet cam and no dice, the player stays in the scope and shoots on
+		lastBossShot = now
+		vfx("Muzzle", from, ray.Direction, gunIndex())
+		Effects.Bullet(from, hitPos, color, dur)
+		local bo = boss()
+		if bo then
+			bo.Shot(hitPos, dur, function(pos: Vector3, dmg: number, crit: boolean)
+				vfx("Impact", pos, { height = if crit then 12 else 6, gun = gunIndex(), dir = ray.Direction })
+				Effects.Sound("hit", if crit then 1.25 else 1)
+				uiCall("HitMarker")
+				uiCall("Float", pos, if crit then "CRITICAL! -" .. dmg else "-" .. dmg, if crit then CRIT else RED)
+			end)
+		end
+		return
+	end
 	local id = res and wildIdFrom(res.Instance) or nil
 	if id == nil then
 		task.spawn(function()
@@ -1513,7 +1553,15 @@ local function enterSnipe(): boolean
 	bindRender()
 	notifyMode("snipe")
 	Effects.Sound("scope_in")
-	setTravel(autoTravel(), true) -- v17: glides out from the lane head by itself; wheel / W S / slider take over any time
+	local bo = boss()
+	local snap = Store.Get()
+	if snap and snap.tutorial == 1 then bo = nil end -- (his very first shot belongs to a monster in the lane)
+	if bo then
+		-- v23: a boss fight is on: stay at the head of the lane and look up at it (the wheel still flies out to the zones)
+		local p, y = bo.Look(Vector3.new(0, camY, camZ))
+		tPitch, tYaw = math.clamp(p, PITCH_MIN, PITCH_MAX), y
+	end
+	setTravel(if bo then 0 else autoTravel(), true) -- v17: glides out from the lane head by itself; wheel / W S / slider take over any time
 	refreshScope()
 	uiCall("SetAim", nil)
 	return true

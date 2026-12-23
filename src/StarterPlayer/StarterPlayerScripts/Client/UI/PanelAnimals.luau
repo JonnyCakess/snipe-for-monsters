@@ -302,7 +302,21 @@ function M.Sell(content: Frame, snap: any, c: any, api: any)
 		Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, -2), ZIndex = Z + 1,
 		OnClick = function()
 			if #list > 0 then
-				api.Action("SellAll")
+				-- v23: one wrong tap must not sell a super rare monster: ask, and show the rarest one that would go
+				local best = list[1]
+				for _, p in ipairs(list) do
+					if Config.Odds(p) > Config.Odds(best) then best = p end
+				end
+				Kit.Ask(c.win.Main, {
+					Title = "SELL " .. (if #list == 1 then "IT?" else "ALL " .. #list .. "?"),
+					Text = Config.FullName(best) .. (if #list > 1 then " too! " else "! ") .. "You get " .. Kit.Money(total),
+					Yes = "SELL",
+					Make = function(card, w, z)
+						Thumbs.Make({ Parent = card, s = best.s, m = best.m, Now = true, Size = UDim2.fromOffset(100, 100), Position = UDim2.fromOffset(w / 2, 104),
+							AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = z })
+					end,
+					OnYes = function() api.Action("SellAll") end,
+				})
 			else
 				api.Toast("Nothing to sell!", Theme.FailRed)
 			end

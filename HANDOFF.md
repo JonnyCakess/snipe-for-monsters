@@ -4,7 +4,7 @@ Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Anim
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
-Latest file sent to the user: **v22** (owner hidden from the leaderboards; v21 = walkable tutorial + easier hits). v22 is committed on the user's PC; check that it is pushed. Nothing is half-built and no builder is running.
+Latest file sent to the user: **v23** (weekly boss, friend bonus + invite, quit tracking, SELL ALL question; v22 = owner hidden from the leaderboards). Pushed. Nothing is half-built and no builder is running.
 Setup of a fresh workspace:
 1. Attach the repo JonnyCakess/snipe-for-monsters with push access, clone it, and work in a copy at `/home/claude/sfm` (tests and renderers have that path written in).
 2. Luau tools go in `/tmp/luau/` (luau, luau-compile, luau-analyze): release zip `luau-ubuntu.zip` from github.com/luau-lang/luau/releases. Compile check with ABSOLUTE paths:
@@ -22,11 +22,12 @@ Waiting on the user (never seen in real Roblox by either of us):
 - Does the gun fall from the sky on the line; how holding a monster looks; egg growth; "EGG +250%" tag; egg monsters keeping up; daily chest; are the easier hits right, or easier/harder.
 - After publishing to the experience the Robux products were made in: server output should say `[SHOP CHECK] done: 22 right, 0 to look at`.
 - Performance numbers (client memory was about 4 GB in Studio), and max players 6 before going public.
+- v23: the boss fight (Admin > SERVER > Weather Event > START BOSS FIGHT starts one), its size and difficulty, the INVITE window (only works in the published game), funnel numbers in the Creator Hub.
 Open notes: Banshee Baroness could be bigger and scarier (Lich Wyrm outshines her); Ashen Archon rivals Volcanus; rainbow egg says LIMITED without an end date;
 Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; icon and thumbnails (research/art) wait for the user to upload them.
 
 Dec 23, 12:48 ET: the user sent a TikTok and asked for research on what top devs advise, as a checklist: https://claude.ai/artifact/4w4rFNpUQLRC6wbY1EyXtW
-Gaps it found in our code (offered, NOT approved or built yet): friend bonus + invite button, analytics funnel, SELL ALL question, Rainbow Egg "LIMITED" label without an end date, content after zone 18.
+All five gaps it found in our code are built in v23 (user: "Implement all these please").
 
 Rules that never change:
 - NO REBIRTHS, never offer them. No automatic pen swapping. Never change Robux prices or product ids unless asked.
@@ -78,6 +79,12 @@ User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonste
 - v20.6 (Dec 23, user asked): easier hits. Config.HitEasy (grow, px, touchPx), ModeController castCenter + WildRenderer.NearRay, tests/hit. The rim lights up by the same test.
 - v21 (Dec 23, user asked): walkable tutorial that shows instead of telling. Client/Tutorial.luau (steps), Client/TutorialTrail.luau (LEGO arrows), UI/TutorialArt.luau (hand, keys, stick), tests/tutorial, research/renderer/tutorial. Data field tutSkip, action SkipTutorial. Help window no longer opens by itself; REPLAY TUTORIAL is in Help and Admin > SERVER. Not yet seen in real Roblox.
 - v22 (Dec 23, user asked): the game's owner is on none of the 3 leaderboards and has no Cash / Range in Roblox's player list (the name itself stays in that list). Config.HideOwnerOnBoards, Config.HiddenOnBoards (more UserIds); tests in tests/balance. A place file tested in Studio hides everyone.
+- v23 (Dec 23, user asked): (1) Weekly boss: Server/BossService, Client/BossShow, Config.Boss. A 40-stud zone boss on a flying rock at the start of the lane every 30 min
+  (at :15 and :45), 4 min, one health bar for the server (2500 per player), another boss each week (18). Win = 3 min of income; first win of a week = 30 min of income + 1 Lucky Snipe
+  + a trophy (+2 % cash for good, shown in the Index, first row). (2) Friends: Server/FriendService, +10 % cash per friend in the server, at most +50 %; INVITE button left of the lucky card.
+  (3) Server/FunnelService: Roblox analytics (onboarding funnel Config.Funnel, zones and guns as progression, custom events incl. "Left Game" with the step). Not sent from Studio.
+  (4) SELL ALL asks first and shows the rarest monster that would go (Kit.Ask). (5) The LIMITED label on the Rainbow Egg is gone.
+  GameService got On / CashBonus / SnapExtra / Api for these services. Tests: tests/social. Pictures: research/renderer/boss_view.py, gui/scene_v23.luau.
 - Icon and thumbnails (made by the ChatGPT helper): research/art. Version 3 of Dec 23 has no scope ring and no aimed guns, because Roblox's rules forbid firearm crosshairs and guns pointed at a character. thumb3 is version 4 (Roblox hands). The user wanted a better icon: the user picked C (monster and shocked player) on Dec 23: research/art/ICON_FINAL.png. Not uploaded yet. The launch checklist on Jetpost is read.
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.

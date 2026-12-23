@@ -15,6 +15,7 @@ Net.Defs = {
 	Action = "RemoteFunction",  -- C->S  (name: string, arg: any) -> { ok: boolean, msg: string? }
 	AdminRF = "RemoteFunction", -- C->S  (cmd: string, args: table?) -> { ok, msg, data }  admin menu; AdminService re-checks the caller
 	AdminEvent = "RemoteEvent", -- S->C  admins only: ("log", line: string)  admin activity feed
+	BossHit = "RemoteFunction", -- C->S  () -> { ok, dmg, crit, hp }  v23: one shot that hit the weekly boss (BossService)
 	TagRF = "RemoteFunction",   -- C->S  ("show", tagId: string) -> { ok, msg }  v11: pick which owned tag is shown ("" = auto, "NONE" = hide)
 }
 

@@ -167,6 +167,10 @@ function DataService.Default()
 		eggsPlaced = {},
 		bestOdds = 0,
 		bestCatch = "",
+		trophies = table.create(#Config.Biomes, false), -- v23: weekly bosses beaten ([1..18] = true)
+		bossWeek = -1, -- v23: week (Config.BossWeek) of the last boss reward
+		bossWins = 0,
+		fun = 0, -- v23: last step sent to the onboarding funnel (FunnelService)
 		firstJoin = os.time(), -- v11 (used by the automatic OG tag, Config.OGCutoff)
 	}
 end
@@ -359,6 +363,12 @@ function DataService.Sanitize(raw: any)
 	end
 	d.guide = Guide.Sanitize(raw.guide, d.bestGun >= 5)
 	d.tutSkip = raw.tutSkip == true
+	for b = 1, #Config.Biomes do -- v23
+		d.trophies[b] = arrayGet(raw.trophies, b) == true
+	end
+	d.bossWeek = int(raw.bossWeek, -1, -1e5, 1e6)
+	d.bossWins = int(raw.bossWins, 0, 0, 1e9)
+	d.fun = int(raw.fun, #Config.Funnel, 0, #Config.Funnel) -- (saves from before v23: not a new player, nothing is sent)
 	local eggs = { Scaled = 0, Rainbow = 0 }
 	if type(raw.eggs) == "table" then
 		for k in pairs(Config.Eggs or {}) do

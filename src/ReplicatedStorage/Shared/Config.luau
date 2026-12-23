@@ -692,6 +692,40 @@ function Config.IdxKey(s: number): string return "s" .. s end
 -- Money: server amount = max(min, income/s * seconds). Range: max(min, next-biome gap * k).
 -- The progress-scaled amount for each key is sent in the snapshot as productAmounts[key].
 ----------------------------------------------------------------------------
+-- v23 FRIEND BONUS: +per cash for each Roblox friend in the same server, at most max of them
+Config.FriendBonus = { per = 0.1, max = 5 }
+
+-- v23: the steps of a new player, as they show on the Funnel page of the Creator Hub (Server/FunnelService.luau)
+Config.Funnel = { "Joined", "First monster", "First dummy", "Range 25", "First gun", "Zone 3", "Zone 5" }
+
+-- v23 WEEKLY BOSS (Server/BossService.luau, Client/BossShow.luau). Fights start every `every` s, `offset` s after the full hour
+-- (weather events are on the hour and half hour, so they never start together).
+Config.Boss = {
+	every = 1800, offset = 900, seconds = 240,
+	hp = 2500,          -- for each player in the server when it starts: about 25 hits each
+	damage = 100, perGun = 4, -- one hit = damage + perGun x (gun - 1), +-10 %
+	crit = 0.15, critMul = 2,
+	gap = 1.1,          -- seconds between two shots at the boss (client) ...
+	minGap = 0.95,      -- ... and the least the server accepts
+	minHits = 3,        -- hits needed for the reward
+	cashSeconds = 180, cashMin = 300,   -- every win: this many seconds of income
+	weekSeconds = 1800, weekMin = 1000, -- the first win of a week, + 1 Lucky Snipe + the trophy
+	trophy = 0.02,      -- +2 % cash for each of the 18 trophies
+	pos = Vector3.new(0, 21, -100), -- where its feet stand (top of the flying rock); the rock is 7 thick, monsters in the lane are up to 13 tall
+	height = 40, width = 24, sway = 11, -- studs: how tall, half as wide at most, how far the rock drifts to each side
+}
+-- weeks start on Monday 00:00 UTC (Sunday evening in America); week 0 = Dec 21, 2026
+function Config.BossWeek(t: number): number return (t - 345600) // 604800 - 2972 end
+function Config.BossOfWeek(week: number): number return week % #Config.Biomes + 1 end
+function Config.BossSpecies(b: number): number return b * Config.SpeciesPerBiome end
+function Config.TrophyCount(t: any): number
+	local n = 0
+	for b = 1, #Config.Biomes do
+		if type(t) == "table" and t[b] == true then n += 1 end
+	end
+	return n
+end
+
 Config.GiftEnabled = false -- GIFT! button shows "Coming soon"
 Config.DiceUpMax = 8       -- max extra dice bought per Config.Dice type
 Config.Products = {
@@ -716,8 +750,8 @@ Config.Products = {
 	{ key = "Scaled1",  section = "Egg", name = "Monster Egg x1",  robux = 64,  id = 3746132267, amount = 1,  egg = "Scaled" },
 	{ key = "Scaled3",  section = "Egg", name = "Monster Egg x3",  robux = 160, id = 3746132273, amount = 3,  egg = "Scaled" },
 	{ key = "Scaled10", section = "Egg", name = "Monster Egg x10", robux = 520, id = 3746132280, amount = 10, egg = "Scaled" },
-	{ key = "Rainbow1", section = "Egg", name = "Rainbow Egg x1", robux = 80,  id = 3746132288, amount = 1,  egg = "Rainbow", limited = true },
-	{ key = "Rainbow3", section = "Egg", name = "Rainbow Egg x3", robux = 200, id = 3746132296, amount = 3,  egg = "Rainbow", limited = true },
+	{ key = "Rainbow1", section = "Egg", name = "Rainbow Egg x1", robux = 80,  id = 3746132288, amount = 1,  egg = "Rainbow" },
+	{ key = "Rainbow3", section = "Egg", name = "Rainbow Egg x3", robux = 200, id = 3746132296, amount = 3,  egg = "Rainbow" },
 }
 Config.ProductByKey = {}
 for _, p in ipairs(Config.Products) do Config.ProductByKey[p.key] = p end
@@ -736,7 +770,7 @@ Config.Eggs = {
 	Scaled = { name = "Monster Egg", slots = { 3, 4, 5, 6, 7, 8 }, chances = { 40, 27, 18, 10, 4, 1 }, luck = 10, minSize = 2,
 		beat = { 10, 25, 50, 100, 250, 500 }, -- % better than the player's best monster, per slot (v9)
 		color = hex("5bd85b") },
-	Rainbow = { name = "Rainbow Egg", mutation = 5, size = 5, limited = true, desc = "Hatches a random Rainbow MASSIVE monster!",
+	Rainbow = { name = "Rainbow Egg", mutation = 5, size = 5, desc = "Hatches a random Rainbow MASSIVE monster!",
 		color = hex("ff5fd0") },
 }
 

@@ -894,6 +894,39 @@ local TITLE_ICONS = {
 	{ "gun", "rifle" }, { "index", "book" }, { "animals", "pawblue" }, { "monster", "pawblue" },
 	{ "sell", "coin" }, { "quest", "scroll" }, { "lucky", "clover" }, { "how to", "help" },
 }
+-- v23: a question over the whole window. o = { Title, Text, Yes, No?, OnYes, Make? = function(card, w, z) (a picture on top) }
+function Kit.Ask(main: Frame, o: any)
+	local old = main:FindFirstChild("Ask")
+	if old then old:Destroy() end
+	local z = 60
+	local dim = New("TextButton", { Name = "Ask", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.fromHex("0a0e38"), BackgroundTransparency = 0.3,
+		BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = z, Parent = main })
+	New("UICorner", { CornerRadius = UDim.new(0, 22), Parent = dim })
+	local pic = if o.Make then 104 else 0
+	local w, h = 310, 176 + pic
+	local card = Gloss.Card({ Parent = dim, Name = "Card", Size = UDim2.fromOffset(w, h), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = z + 1,
+		Bezel = 5, Radius = 22 }).Holder
+	Theme.Text({ Name = "Title", Text = o.Title, Size = UDim2.new(1, -28, 0, 38), Position = UDim2.new(0.5, 0, 0, 12), AnchorPoint = Vector2.new(0.5, 0), Max = 32, Stroke = 3.5,
+		ZIndex = z + 6, Parent = card })
+	if o.Make then o.Make(card, w, z + 6) end
+	Theme.Text({ Name = "Text", Text = o.Text, Size = UDim2.new(1, -28, 0, 42), Position = UDim2.new(0.5, 0, 0, 54 + pic), AnchorPoint = Vector2.new(0.5, 0), Max = 21, Stroke = 2.5,
+		Color = Theme.GoldText, ZIndex = z + 6, Parent = card })
+	local function close()
+		if dim.Parent then dim:Destroy() end
+	end
+	local bw = (w - 42) / 2
+	local no = Gloss.BubbleButton({ Parent = card, Name = "No", Color = "blue", Text = o.No or "KEEP", Max = 26, Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 14, 1, -14), ZIndex = z + 6, OnClick = close })
+	local yes = Gloss.BubbleButton({ Parent = card, Name = "Yes", Color = "red", Text = o.Yes, Max = 26, Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -14, 1, -14), ZIndex = z + 6, OnClick = function()
+			close()
+			o.OnYes()
+		end })
+	Gloss.Touch(no.Btn, nil, 54)
+	Gloss.Touch(yes.Btn, nil, 54)
+	Theme.Pop(card, 0.22, 0.75)
+end
+
 function Kit.TitleIcon(title: string?): string?
 	local t = string.lower(tostring(title or ""))
 	for _, e in ipairs(TITLE_ICONS) do

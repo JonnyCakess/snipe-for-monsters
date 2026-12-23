@@ -1426,12 +1426,12 @@ local function buildServer(body: Frame, cw: number)
 		local ev = type(info().events) == "table" and info().events or {}
 		local list = if type(ev.list) == "table" and #ev.list > 0 then ev.list else ((Config.Events and Config.Events.list) or {})
 		local items = {}
-		local evCols = { GoldenSun = COL.gold, Blizzard = COL.blue }
+		local evCols = { GoldenSun = COL.gold, Blizzard = COL.blue, WeeklyBoss = COL.red }
 		for _, e in ipairs(list) do
 			local id = tostring(e.id)
 			local nm = string.upper(tostring(e.name or id))
 			table.insert(items, { "START " .. nm, true, function()
-				confirm("START " .. nm .. "?", "Starts the " .. nm .. " weather event now for this server (replaces a running one).", "START", evCols[id] or COL.gold, function()
+				confirm("START " .. nm .. "?", if id == "WeeklyBoss" then "This week's boss comes to this server now. It is a real fight with real rewards." else "Starts the " .. nm .. " weather event now for this server (replaces a running one).", "START", evCols[id] or COL.gold, function()
 					run("Event", { id = id })
 				end)
 			end, evCols[id] or COL.gold, true })

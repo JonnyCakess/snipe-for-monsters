@@ -338,6 +338,8 @@ function Commands.Info(admin: Player, _args)
 		r.tags = if type(tags) == "string" then tags else ""
 		r.tagShown = if type(shown) == "string" then shown else ""
 	end
+	local events = GameService.Admin.EventInfo()
+	table.insert(events.list, { id = "WeeklyBoss", name = "BOSS FIGHT", seconds = Config.Boss.seconds }) -- v23
 	local m, e, g = GameService.Admin.GetServerLuck()
 	local logCopy = table.clone(recentLog)
 	return true, nil, {
@@ -348,7 +350,7 @@ function Commands.Info(admin: Player, _args)
 		placeVersion = game.PlaceVersion,
 		maxPlayers = Players.MaxPlayers,
 		luck = { mult = m, endsAt = e, global = g },
-		events = GameService.Admin.EventInfo(),
+		events = events,
 		crossServer = crossServer,
 		studio = IS_STUDIO,
 		log = logCopy,
@@ -526,6 +528,13 @@ function Commands.Event(admin: Player, args)
 		return ok, if ok then "Weather event ended." else "No weather event is running."
 	end
 	if type(id) ~= "string" or #id > 40 then return false, "Pick an event." end
+	if id == "WeeklyBoss" then -- v23
+		local okB, started = pcall(function()
+			return require(script.Parent:WaitForChild("BossService", 5) :: any).Start()
+		end)
+		if okB and started then log(admin, "BOSS FIGHT started") end
+		return okB and started == true, if okB and started then "The boss is here!" else "A boss fight is already running."
+	end
 	local ok, msg = GameService.Admin.StartEvent(id)
 	if ok then log(admin, "WEATHER EVENT " .. tostring(msg)) end
 	return ok, if ok then tostring(msg) .. "!" else "Unknown event."
