@@ -3,6 +3,37 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
+Latest file sent to the user: **v21** (walkable tutorial + easier hits). Pushed. Nothing is half-built and no builder is running.
+Setup of a fresh workspace:
+1. Attach the repo JonnyCakess/snipe-for-monsters with push access, clone it, and work in a copy at `/home/claude/sfm` (tests and renderers have that path written in).
+2. Luau tools go in `/tmp/luau/` (luau, luau-compile, luau-analyze): release zip `luau-ubuntu.zip` from github.com/luau-lang/luau/releases. Compile check with ABSOLUTE paths:
+   `/tmp/luau/luau-compile --null $PWD/<file>`.
+3. Build a file for the user: `python3 pack.py`, then
+   `gunzip -k models/saved/SnipeForMonsters_v21.rbxlx.gz` and
+   `python3 tools/merge_models.py SnipeForMonsters.rbxlx models/saved/SnipeForMonsters_v21.rbxlx SnipeForMonsters_vNN.rbxlx`
+   Must print `kept {'G': 84, 'D': 92, 'P': 432, 'M': 720} left out []`. That puts all 144 monsters, guns, dummies and scenery in, so the user imports nothing.
+4. Run every `tests/*/run.sh`, `python3 tests/props/run.py`, `research/renderer/bullet` (bundle.py test_bulletcam.luau, then run /tmp/bctest/bundle.luau). All passed at v21.
+5. Push: commit as Claude <noreply@anthropic.com>, `git -c push.negotiate=true push origin main`. Then send the .rbxlx in the chat with a short plain-words message.
+Preview pictures of the UI: research/renderer/gui/gui_render.py (SFM_GUI_FONT = path of FredokaOne-Regular.ttf, SFM_THUMBS=1), hud_shots.py; long renders one at a time.
+
+Waiting on the user (never seen in real Roblox by either of us):
+- v21 tutorial: arrows flat and pointing right, hand on the buttons. The user can replay it with Admin > SERVER > REPLAY TUTORIAL (only the asked action is practice, the rest is real).
+- Does the gun fall from the sky on the line; how holding a monster looks; egg growth; "EGG +250%" tag; egg monsters keeping up; daily chest; are the easier hits right, or easier/harder.
+- After publishing to the experience the Robux products were made in: server output should say `[SHOP CHECK] done: 22 right, 0 to look at`.
+- Performance numbers (client memory was about 4 GB in Studio), and max players 6 before going public.
+Open notes: Banshee Baroness could be bigger and scarier (Lich Wyrm outshines her); Ashen Archon rivals Volcanus; rainbow egg says LIMITED without an end date;
+Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; ChatGPT's launch checklist on Jetpost is unread.
+
+Rules that never change:
+- NO REBIRTHS, never offer them. No automatic pen swapping. Never change Robux prices or product ids unless asked.
+- Never handle the user's passwords, codes or keys. Studio's "I trust this code" prompt and full-screen control are the user's to approve, every time.
+- Ask before spending money or publishing. Otherwise keep going without waiting. The user likes parallel builders ("swarm it"); there is a 5-hour usage limit that stops them.
+- Talk in short, plain words. Say what has not been seen in real Roblox.
+Lessons: avatars use AnimationConstraint joints, so find joints by the parts they connect; use Weld with an explicit C0, not WeldConstraint, on copies outside the workspace;
+when a builder is mid-way in src, ship fixes from a snapshot of the last clean version.
+User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonsters_v19.rbxlx; v18 is in C:\Users\ajvic\Documents\SnipeForMonsters.
+
 ## How the user likes to work
 - Builds, plays and sends screenshots. Demanding about quality ("no mistakes"), wants parallel builders ("swarm it"), plain words, no jargon.
 - Said on Dec 22, 2026: do not wait for approval between monster zones, just keep going; continue automatically when usage comes back.
