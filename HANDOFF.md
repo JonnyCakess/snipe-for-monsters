@@ -25,6 +25,9 @@ Waiting on the user (never seen in real Roblox by either of us):
 Open notes: Banshee Baroness could be bigger and scarier (Lich Wyrm outshines her); Ashen Archon rivals Volcanus; rainbow egg says LIMITED without an end date;
 Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; icon and thumbnails (research/art) wait for the user to upload them.
 
+Dec 23, 12:48 ET: the user sent a TikTok and asked for research on what top devs advise, as a checklist: https://claude.ai/artifact/4w4rFNpUQLRC6wbY1EyXtW
+Gaps it found in our code (offered, NOT approved or built yet): friend bonus + invite button, analytics funnel, SELL ALL question, Rainbow Egg "LIMITED" label without an end date, content after zone 18.
+
 Rules that never change:
 - NO REBIRTHS, never offer them. No automatic pen swapping. Never change Robux prices or product ids unless asked.
 - Never handle the user's passwords, codes or keys. Studio's "I trust this code" prompt and full-screen control are the user's to approve, every time.
