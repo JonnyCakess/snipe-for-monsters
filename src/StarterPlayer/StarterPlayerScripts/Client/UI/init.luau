@@ -53,7 +53,14 @@ local floats: { any } = {}
 local lastUnlocked: number? = nil
 local lastCash: number? = nil
 local lastCashAt = 0
-local helpShown = false
+local seenSent = false
+UI.Stage = nil :: any -- v21, read only: { name, result, t } = the last catch stage ("start" | "egg" | "settle" | "growN" | "hatch" | "reveal" | "done")
+UI.Guided = false -- v21: the tutorial is showing something: no "NEW GUN" popups on top of it (they come afterwards)
+local gate: ((string, any?) -> boolean)? = nil
+-- v21: practice for the tutorial's REPLAY: fn(action, arg) -> true = played, not sent to the server
+function UI.SetGate(fn: ((string, any?) -> boolean)?)
+	gate = fn
+end
 local camConn: RBXScriptConnection? = nil
 
 ----------------------------------------------------------------------------
@@ -101,6 +108,11 @@ local ACTION_SOUND: { [string]: string } = {
 }
 
 function UI.Action(name: string, arg: any?, cb: ((any) -> ())?)
+	if gate and gate(name, arg) then
+		if ACTION_SOUND[name] then Theme.Sound(ACTION_SOUND[name]) end
+		if cb then task.spawn(cb, { ok = true }) end
+		return
+	end
 	task.spawn(function()
 		local ok, res = pcall(function()
 			return Net.Get("Action"):InvokeServer(name, arg)
@@ -249,14 +261,16 @@ local function onSnap(snap)
 			if snap.guns[i] == true then ownedHi = math.max(ownedHi, i) break end
 		end
 	end
-	scan(C.Guns, ownedHi, shownGun, "gun")
-	scan(C.Dummies, tonumber(snap.dum) or 1, shownDum, "dummy")
+	if not UI.Guided then
+		scan(C.Guns, ownedHi, shownGun, "gun")
+		scan(C.Dummies, tonumber(snap.dum) or 1, shownDum, "dummy")
+	end
 
-	if snap.seen == false and not helpShown then
-		helpShown = true
-		UI.OpenPanel("Help")
-	elseif snap.seen then
-		helpShown = true
+	-- v21: nothing to read at the first spawn any more (Client/Tutorial shows it), the Help window is behind the gear.
+	-- The server still wants to know that the player has been here (cash earned while away starts with it).
+	if snap.seen == false and not seenSent then
+		seenSent = true
+		UI.Action("Seen")
 	end
 	Panels.Refresh(false)
 end
@@ -398,7 +412,10 @@ function UI.Init()
 	ctx.ShowUnlock = function(kind, index) UI.ShowUnlock(kind, index) end
 	ctx.Announce = function(text, color, kind) UI.Announce(text, color, kind) end
 	ctx.IsBusy = function() return UI.IsBusy() end
-	ctx.Stage = function(stage, result) fire("RollStage", stage, result) end
+	ctx.Stage = function(stage, result)
+		UI.Stage = { name = stage, result = result, t = os.clock() }
+		fire("RollStage", stage, result)
+	end
 	ctx.HasStage = function() return binds["RollStage"] ~= nil end
 	ctx.SetTopHidden = function(on, key) Hud.SetTopHidden(on, key) end
 	ctx.HudTop = function() return Hud.TopBottom() end

@@ -702,6 +702,17 @@ end
 ----------------------------------------------------------------------------
 -- raycasting / aim
 ----------------------------------------------------------------------------
+-- v21 practice (Client/Tutorial, REPLAY): while the shown step asks for this action it is played but never sent to the
+-- server, so nothing of the player's changes. practice(name) -> true = taken care of. name: "Shoot" | "Train" | "Chest"
+local practice: ((string, any?) -> boolean)? = nil
+local function practised(name: string, arg: any?): boolean
+	if not practice then
+		return false
+	end
+	local ok, r = pcall(practice, name, arg)
+	return ok and r == true
+end
+
 local function wildIdFrom(inst: Instance?)
 	local folder = WildRenderer.GetFolder()
 	while inst and inst ~= folder and inst ~= workspace do
@@ -953,6 +964,17 @@ local function snipeShoot()
 			end)
 		end
 	end
+	if practised("Shoot", id) then
+		vfx("Muzzle", from, ray.Direction, gunIndex())
+		Effects.Bullet(from, hitPos, color, dur)
+		local sp = w and Config.Species[w.s]
+		task.delay(dur, function()
+			vfx("Impact", hitPos, { color = sp and sp.color, color2 = sp and sp.color2, gun = gunIndex(), dir = ray.Direction, ground = groundAtShot and groundAtShot.Y or nil })
+			Effects.Sound("hit")
+			uiCall("HitMarker")
+		end)
+		return
+	end
 	shootPending = true
 	pendingSince = now
 	local myShot = pendingSince
@@ -1071,11 +1093,13 @@ local function trainFire(manual: boolean)
 		return
 	end
 
-	TrainHitRE:FireServer()
 	local snap = Store.Get()
 	local d = Config.Dummies[snap and snap.dum or 1] or Config.Dummies[1]
 	local gain = d.gain * ((snap and snap.rangeMul) or 1)
-	Store.AddRange(gain)
+	if not practised("Train") then
+		TrainHitRE:FireServer()
+		Store.AddRange(gain)
+	end
 
 	local cam = workspace.CurrentCamera
 	if cam then
@@ -2031,6 +2055,13 @@ local function onPrompt(prompt: ProximityPrompt, plr: Player)
 		serverAction(action)
 	elseif action == "Chest" then
 		local pos = promptPosition(prompt)
+		if practised("Chest") then
+			Effects.Sound("claim")
+			if pos then
+				Effects.Burst(pos + Vector3.new(0, 2, 0), Color3.fromRGB(255, 210, 60), 1.5)
+			end
+			return
+		end
 		task.spawn(function()
 			local ok, r = pcall(function()
 				return ActionRF:InvokeServer("Chest")
@@ -2187,8 +2218,26 @@ local function ensureTutArrow()
 	tutArrow = bb
 end
 
+local guideArrow = true
+-- v21: Client/Tutorial draws the way itself while it is awake; without it (module missing, goals) these arrows are used
+function ModeController.SetGuideArrow(on: boolean)
+	guideArrow = on ~= false
+end
+
+function ModeController.SetPractice(fn: ((string, any?) -> boolean)?)
+	practice = fn
+end
+
+-- the wild model in the crosshair right now (what the target rim shows), nil = none
+function ModeController.Aimed(): Instance?
+	return if mode == "snipe" and not cinematic then aimModel else nil
+end
+
 local function updateTutorial()
 	local target, shoot = objectiveTarget()
+	if not guideArrow then
+		target, shoot = nil, false
+	end
 	pcall(WildRenderer.SetTutorialArrows, shoot and mode == "snipe" and not cinematic)
 
 	local show = target ~= nil and mode == "base" and not cinematic and not uiBusy()

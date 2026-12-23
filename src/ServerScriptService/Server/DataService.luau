@@ -162,6 +162,7 @@ function DataService.Default()
 		receipts = {},
 		tutorial = 1,
 		guide = Guide.Sanitize(nil), -- v16: the steps after the tutorial (see Guide.luau)
+		tutSkip = false, -- v21: SKIP was pressed: no moving tutorial any more (the steps and the line stay)
 		eggs = { Scaled = 0, Rainbow = 0 },
 		eggsPlaced = {},
 		bestOdds = 0,
@@ -357,6 +358,7 @@ function DataService.Sanitize(raw: any)
 		d.tutorial = int(raw.tutorial, 1, 1, tutorialDone())
 	end
 	d.guide = Guide.Sanitize(raw.guide, d.bestGun >= 5)
+	d.tutSkip = raw.tutSkip == true
 	local eggs = { Scaled = 0, Rainbow = 0 }
 	if type(raw.eggs) == "table" then
 		for k in pairs(Config.Eggs or {}) do

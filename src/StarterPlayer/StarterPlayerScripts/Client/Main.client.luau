@@ -52,6 +52,7 @@ init("PadSigns", load("PadSigns")) -- gamepad: X buys at the dummy / pen signs (
 init("PenEggs", load("PenEggs")) -- v14: bought eggs standing in the pens
 init("HunterMark", load("HunterMark")) -- v9e: red "!" over the Monster Hunter while a quest reward is waiting
 init("HoldPet", load("HoldPet")) -- v20: monsters held in the hands (everybody sees them)
+init("Tutorial", load("Tutorial")) -- v21: the moving tutorial (trail, hands, check marks) over the server's steps
 init("TagDisplay", load("TagDisplay")) -- v11: player tags above heads + before names in chat
 init("PenLod", load("PenLod")) -- v16: far pen monsters are cheap
 init("DetailLod", load("DetailLod")) -- v18: small world detail by distance (tag SFMDetail)

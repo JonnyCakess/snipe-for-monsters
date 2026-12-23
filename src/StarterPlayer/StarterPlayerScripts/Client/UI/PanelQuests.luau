@@ -344,12 +344,13 @@ end
 ----------------------------------------------------------------------------
 -- Help
 ----------------------------------------------------------------------------
+-- v21: pictures, two words each; the moving tutorial (Client/Tutorial) shows the rest
 local STEPS = {
-	{ "crosshair", "red", "1. Snipe", "Walk onto the yellow strip at the head of the lane, aim down the lane and shoot a monster!" },
-	{ "die", "gold", "2. Roll Luck", "Every catch rolls your dice. More Luck = bigger sizes and rare mutations!" },
-	{ "money", "green", "3. Earn", "Monsters in your pen make cash every second, even while you're away." },
-	{ "dummy", "blue", "4. Train", "Stand in the white circle and shoot the dummy to gain Range and unlock new areas." },
-	{ "scroll", "orange", "5. Quests", "Talk to the Monster Hunter for daily quests and free rewards." },
+	{ "crosshair", "red", "SNIPE" },
+	{ "die", "gold", "ROLL LUCK" },
+	{ "coin", "green", "EARN CASH" },
+	{ "dummy", "blue", "TRAIN" },
+	{ "scroll", "orange", "QUESTS" },
 }
 
 function M.HelpSig(): string
@@ -487,27 +488,36 @@ local function volumeSlider(parent: Instance, label: string, kind: string, pos: 
 end
 
 function M.Help(content: Frame, _snap: any, c: any, api: any)
-	local avail = c.ch - 80 - (SLIDER_H + 8)
-	local nSteps = #STEPS
-	local rowH = math.clamp(math.floor(avail / nSteps) - 6, 46, 84)
+	-- one strip of pictures (two rows where it is narrow), then REPLAY TUTORIAL
+	local RH = 58
+	local avail = c.ch - 80 - (SLIDER_H + 8) - (RH + 12)
+	local cols = if c.cw < 480 then 3 else #STEPS
+	local rows = math.ceil(#STEPS / cols)
+	local gap = 8
+	local tw = math.floor((c.cw - 20 - gap * (cols - 1)) / cols)
+	local th = math.clamp(math.floor((avail - gap * (rows - 1)) / rows), 84, math.max(100, math.floor(tw * 1.2)))
+	local top = math.max(4, math.floor((avail - th * rows - gap * (rows - 1)) / 2))
 	for i, st in ipairs(STEPS) do
 		local pal = Gloss.Palette(st[2])
-		local row = Gloss.Card({ Name = "Step", Parent = content, Position = UDim2.fromOffset(2, 4 + (i - 1) * (rowH + 6)), Size = UDim2.new(1, -4, 0, rowH), ZIndex = Z }).Holder
-		local d = rowH - 10
-		local tile = Gloss.Tile({ Name = "Picture", Parent = row, Size = UDim2.fromOffset(d + 6, d), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Color = st[2], Radius = 14, ZIndex = Z + 1 })
+		local r, k = (i - 1) // cols, (i - 1) % cols
+		local inRow = if r == rows - 1 then #STEPS - r * cols else cols
+		local x0 = (c.cw - inRow * tw - (inRow - 1) * gap) / 2
+		local tile = Gloss.Tile({ Name = "Step", Parent = content, Size = UDim2.fromOffset(tw, th), Position = UDim2.fromOffset(x0 + k * (tw + gap), top + r * (th + gap)), Color = st[2], Radius = 18, ZIndex = Z })
+		local d = math.min(tw * 0.8, th - 50)
 		if st[1] == "die" then
-			Art.Die(tile.Content, 2, d * 0.74, UDim2.fromScale(0.5, 0.47), MID, Z + 3, -8, 5)
+			Art.Die(tile.Content, 2, d * 0.84, UDim2.new(0.5, 0, 0, 10 + d / 2), MID, Z + 3, -8, 5)
 		else
-			Widgets.Icon(st[1], tile.Content, UDim2.fromOffset(d * 0.84, d * 0.76), UDim2.fromScale(0.5, 0.47), MID, Z + 3)
+			Widgets.Icon(st[1], tile.Content, UDim2.fromOffset(d, d * 0.91), UDim2.new(0.5, 0, 0, 10 + d / 2), MID, Z + 3)
 		end
-		local tx = d + 24
-		Theme.Text({ Text = st[3], Size = UDim2.new(1, -tx - 10, 0, 22), Position = UDim2.new(0, tx, 0, 1), XAlign = "Left",
-			Max = 21, Stroke = 2.5, StrokeColor = pal.ink, Color = pal.hi, ZIndex = Z + 1, Parent = row })
-		-- two lines, so it stays readable on a phone
-		local t = Theme.Text({ Text = st[4], Size = UDim2.new(1, -tx - 8, 1, -20), Position = UDim2.new(0, tx, 0, 21), XAlign = "Left", YAlign = "Top",
-			Max = 17, Stroke = 1.5, StrokeColor = INK, ZIndex = Z + 1, Parent = row })
-		t.TextScaled, t.TextSize, t.TextWrapped, t.LineHeight = false, if rowH >= 72 then 18 else 16, true, 0.92
+		Theme.Text({ Name = "Words", Text = st[3], Size = UDim2.new(1, -10, 0, 28), Position = UDim2.new(0.5, 0, 1, -8), AnchorPoint = Vector2.new(0.5, 1), Max = 23, Stroke = 2.8, StrokeColor = pal.ink,
+			ZIndex = Z + 4, Parent = tile.Content })
 	end
+	local rw = math.min(c.cw - 20, 380)
+	bubble({ Parent = content, Name = "Replay", Color = "gold", Text = "REPLAY TUTORIAL", Max = 27, Size = UDim2.fromOffset(rw, RH), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -74 - SLIDER_H - 10), ZIndex = Z + 1, OnClick = function()
+			api.Close()
+			if api.Fire then api.Fire("Replay") end
+		end }, rw)
 	-- SOUND ON/OFF toggle (left) + MY TAG (middle, only with tags) + PLAY! (right)
 	local hasTags = #TagArt.OwnedOf(TagArt.Me()) > 0
 	local sbw = if hasTags then math.clamp(math.floor(c.cw * 0.3), 110, 180) else math.clamp(math.floor(c.cw * 0.34), 120, 200)

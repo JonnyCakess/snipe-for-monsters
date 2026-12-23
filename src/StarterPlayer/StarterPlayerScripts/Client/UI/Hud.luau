@@ -474,9 +474,16 @@ function Hud.CashGain(amount: number, from: Vector2?)
 		task.delay(0.92, function() fl.Visible = false end)
 	end
 	-- coins: 4-7 by size of the gain (log scale), staggered, arcing to the money icon
+	Hud.FlyCoins(from, math.clamp(math.floor(math.log10(math.max(10, amount))) - 1, 4, 7), amount)
+end
+
+-- n coins fly from a design-unit point (default: screen centre) to the money icon, which jumps when the last one lands.
+-- Only a picture: no number changes (v21: also used by Client/Tutorial)
+function Hud.FlyCoins(from: Vector2?, n: number, amount: number)
+	if not E.hud or not E.bl.Visible then return end
+	local target = cashIconPos()
 	local W, H = (ctx and ctx.W) or 1000, (ctx and ctx.H) or 560
 	local src = from or Vector2.new(W * 0.5, H * 0.5)
-	local n = math.clamp(math.floor(math.log10(math.max(10, amount))) - 1, 4, 7)
 	for i = 1, n do
 		local c = getCoin()
 		local a = (i / n) * math.pi * 2
@@ -780,6 +787,11 @@ end
 local function objectiveShown(): boolean
 	return mode == "base" and not cine and not topHidden() and E.objective.Text ~= "" and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true)
 end
+
+-- v21 (Client/Tutorial). Line = { text, target?, range? }: replaces the server's line during a REPLAY (range = the practice
+-- number on the training bar). OwnSound = the tutorial plays the "step done" sound with its check mark, not the line.
+Hud.Line = nil :: any
+Hud.OwnSound = false
 
 -- hide the top-centre stack/objective (while the YOU CAUGHT banner or an unlock popup covers it).
 -- key: who hides it (default "caught"); shown again when every key released.
@@ -1099,7 +1111,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	if E.eggBadge then
 		local n = Kit.EggsToPlace(snap)
 		-- "!" while the guide asks to open this window (EQUIP BEST)
-		local call = n == 0 and snap ~= nil and type(snap.objective) == "table" and snap.objective.target == "pets"
+		local call = n == 0 and snap ~= nil and type(Hud.Line or snap.objective) == "table" and (Hud.Line or snap.objective).target == "pets"
 		E.eggBadge.Visible = n > 0 or call
 		if n > 0 or call then
 			local txt = if call then "!" elseif n > 99 then "99+" else tostring(n)
@@ -1159,7 +1171,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	local now = Store.ServerNow()
 
 	-- tutorial objective (base mode)
-	local obj = snap.objective
+	local obj = Hud.Line or snap.objective
 	local objText = if type(obj) == "table" and type(obj.text) == "string" then string.upper(obj.text) else ""
 	if objText ~= "" and obj.target == "pets" and string.sub(UserInputService:GetLastInputType().Name, 1, 7) == "Gamepad" then
 		objText ..= " (Y)" -- (PadSigns opens the window)
@@ -1167,7 +1179,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	if E.objective.Text ~= objText then
 		local n = if objText ~= "" then tonumber(obj.n) else nil
 		if n then
-			if objN and n > objN and objSeen then
+			if objN and n > objN and objSeen and not Hud.OwnSound then
 				Theme.Sound("tutorial") -- previous step completed (not: ignored)
 			end
 			objN = n
@@ -1180,7 +1192,8 @@ function Hud.Step(dt: number, modal: boolean?)
 	fitObjectivePill()
 
 	-- range lines
-	local range = snap.range or 0
+	local practiceRange = if Hud.Line then tonumber(Hud.Line.range) else nil
+	local range = practiceRange or snap.range or 0
 	local t2End = tonumber(snap.train2xEnd) or 0
 	local t2Active = t2End > now
 	local rmul = tonumber(snap.rangeMul) or (if t2Active then 2 else 1)
@@ -1192,7 +1205,7 @@ function Hud.Step(dt: number, modal: boolean?)
 		Theme.Bounce(E.blRangeRow, 1.12)
 	end
 	lastRange = range
-	local unlocked = math.max(snap.unlocked or 0, biomeCount(range))
+	local unlocked = if practiceRange then biomeCount(range) else math.max(snap.unlocked or 0, biomeCount(range))
 	if unlocked >= #Config.Biomes then
 		E.nextText.Text = "<font color=\"" .. RED_HEX .. "\">MAX RANGE!</font>"
 		setRangeBar(1)

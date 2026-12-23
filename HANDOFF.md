@@ -42,7 +42,7 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - v20.5 (Dec 23, user asked): Monster Egg monsters keep up: always at least pet.b % above the best monster that is not from such an egg (GameService keepUp),
   only upwards. Eggs from before v20.4 get the percent that fits (nameOldEggs).
 - v20.6 (Dec 23, user asked): easier hits. Config.HitEasy (grow, px, touchPx), ModeController castCenter + WildRenderer.NearRay, tests/hit. The rim lights up by the same test.
-- In work (v21): walkable tutorial that shows instead of telling (Client/Tutorial.luau); the How to Play window no longer opens by itself.
+- v21 (Dec 23, user asked): walkable tutorial that shows instead of telling. Client/Tutorial.luau (steps), Client/TutorialTrail.luau (LEGO arrows), UI/TutorialArt.luau (hand, keys, stick), tests/tutorial, research/renderer/tutorial. Data field tutSkip, action SkipTutorial. Help window no longer opens by itself; REPLAY TUTORIAL is in Help and Admin > SERVER. Not yet seen in real Roblox.
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   All 18 zones are done.

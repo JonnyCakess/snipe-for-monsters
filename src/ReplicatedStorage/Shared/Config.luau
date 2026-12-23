@@ -750,11 +750,21 @@ Config.Tutorial = {
 	range = 25,      -- step 3 goal
 	dummyCost = 1,   -- step 2: the first dummy purchase (Wood) costs $1 via BuyDummySign
 	steps = {
-		{ text = "SHOOT A MONSTER!",      target = "snipe" },
-		{ text = "BUY A TRAINING DUMMY!", target = "dummySign" },
-		{ text = "TRAIN TO 25 RANGE!",    target = "train" },
-		{ text = "BUY A NEW GUN!",        target = "gunShop" },
+		{ text = "SHOOT A MONSTER!", target = "snipe" },
+		{ text = "BUY A DUMMY!",     target = "dummySign" },
+		{ text = "TRAIN TO 25!",     target = "train" },
+		{ text = "BUY A GUN!",       target = "gunShop" },
 	},
+}
+
+-- v21: the few words of the moving tutorial (Client/Tutorial.luau, at most 3 words each). Everything it says is in this
+-- table, in Config.Tutorial.steps and in Config.Guide.steps: translate it here.
+Config.TutorialWords = {
+	luck = "MORE LUCK = BIGGER!",
+	earn = "MONSTERS MAKE MONEY!",
+	skip = "SKIP",
+	sure = "SURE?",
+	next = "NEXT",
 }
 
 -- The same line after the tutorial (Server/Guide.luau). target = arrow (plot part "Obj<Target>"); "pets" has no arrow in the
@@ -764,9 +774,9 @@ Config.Guide = {
 	ignoreGoal = 300,  -- a goal nobody works on goes quiet until the next new gun or zone
 	arrow = 25,        -- seconds the arrow points the way for a goal (the line stays)
 	steps = {
-		chest = { text = "OPEN THE FREE CHEST!", target = "chest" },
-		equip = { text = "PEN FULL! OPEN PETS, PRESS EQUIP BEST!", target = "pets" },
-		hunter = { text = "TALK TO THE MONSTER HUNTER!", target = "hunter" },
+		chest = { text = "OPEN THE CHEST!", target = "chest" },
+		equip = { text = "EQUIP BEST!", target = "pets" },
+		hunter = { text = "MEET THE HUNTER!", target = "hunter" },
 	},
 	gunBuy = "BUY THE %s!",
 	gunSave = "NEXT GUN: %s (%s)",

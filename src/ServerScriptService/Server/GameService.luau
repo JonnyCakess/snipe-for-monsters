@@ -615,7 +615,7 @@ local function tutorialCheck(st)
 	if changed then
 		st.dirty = true
 		if d.tutorial >= TUT_DONE then
-			notify(st.player, "TUTORIAL COMPLETE! HAPPY SNIPING!", GOLD)
+			notify(st.player, "HAPPY SNIPING!", GOLD)
 		end
 	end
 end
@@ -775,6 +775,7 @@ local function snapshot(st)
 		productAmounts = productAmounts(d),
 		objective = objectiveOf(d),
 		tutorial = d.tutorial,
+		tutSkip = d.tutSkip == true, -- v21: no moving tutorial for this player (Client/Tutorial)
 		eggs = { Scaled = d.eggs.Scaled or 0, Rainbow = d.eggs.Rainbow or 0 }, -- owned, placed ones included
 		eggSlots = eggSlots(d), -- [1..3] = kind | false
 		bestOdds = d.bestOdds,
@@ -1949,6 +1950,13 @@ end
 -- v20: hold a monster in the hands to show it (petId), or put it away (false). Only for show, see HoldService
 function Actions.HoldPet(st, petId)
 	return Hold.Set(st, petId)
+end
+
+-- v21: SKIP on the moving tutorial, for good
+function Actions.SkipTutorial(st)
+	st.data.tutSkip = true
+	st.dirty = true
+	return true, nil
 end
 
 function Actions.Seen(st)

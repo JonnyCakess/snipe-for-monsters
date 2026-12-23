@@ -1781,6 +1781,35 @@ function WildRenderer.SetMode(m: string)
 	pcall(updateRangeMarker)
 end
 
+-- v21 (read only, Client/Tutorial): the wild to aim at = the one that needs the smallest turn of the scope among those the
+-- player can catch and see (not in a tunnel, not hidden). `keep` = the last answer: it stays while it is still good.
+function WildRenderer.TutorialTarget(keep: any): any
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return nil
+	end
+	local cf, maxB = cam.CFrame, unlockedBiomes()
+	local function good(e): boolean
+		return not e.removed and not e.hidden and e.model ~= nil and e.model.Parent ~= nil and e.b <= maxB and math.abs(e.pos.X) < LANE_HALF - 3
+			and e.pos.Z < cf.Position.Z - 8
+	end
+	if keep and good(keep) then
+		return keep
+	end
+	local best, bestD = nil, math.huge
+	for _, e in pairs(entries) do
+		if good(e) then
+			local rel = e.pos + Vector3.new(0, (e.h or 7) * 0.5, 0) - cf.Position
+			-- the turn, and a little for the distance; one that is about to walk into its tunnel counts for less
+			local d = math.acos(math.clamp(rel.Unit:Dot(cf.LookVector), -1, 1)) + rel.Magnitude / 400 + math.abs(e.pos.X) / LANE_HALF * 0.15
+			if d < bestD then
+				best, bestD = e, d
+			end
+		end
+	end
+	return best
+end
+
 -- Tutorial: small yellow down-arrows over the nearest few reachable wilds while sniping.
 function WildRenderer.SetTutorialArrows(on: boolean)
 	tutorialOn = on == true

@@ -1398,6 +1398,13 @@ local function buildServer(body: Frame, cw: number)
 		end })
 	end
 
+	-- v21: the moving tutorial again, for this player only; nothing is bought, earned or saved (Client/Tutorial)
+	button(scroll, { Name = "ReplayTutorial", Text = "REPLAY TUTORIAL", Size = UDim2.fromOffset(340, CTL), Colors = COL.green, TextSize = 19, Order = nextO(), OnClick = function()
+		local api = view and view.api
+		if api then api.Close() end
+		if ctxRef then ctxRef.Fire("Replay") end
+	end })
+
 	-- v18: sliders for light, sky and colours (this screen only, see Client/LookTune)
 	if script.Parent.Parent:FindFirstChild("LookTune") then
 		button(scroll, { Name = "LightTuner", Text = "LIGHT TUNER", Size = UDim2.fromOffset(340, CTL), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()

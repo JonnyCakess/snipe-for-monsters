@@ -141,6 +141,11 @@ function api.Refresh(force: boolean?)
 	Panels.Refresh(force)
 end
 
+-- a UI.Bind of the client ("Replay" = Client/Tutorial)
+function api.Fire(name: string, ...)
+	if ctx and type(ctx.Fire) == "function" then ctx.Fire(name, ...) end
+end
+
 function api.Close()
 	Panels.Close()
 end
