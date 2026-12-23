@@ -494,7 +494,7 @@ end
 -- v2: glyph icons built from frames (no images). Drawn in a 44x40 reference box using scale coords,
 -- so they fit any size. Widgets.Icon(name, parent, size?, position?, anchor?, z?) -> Frame
 -- names: "basket", "book", "paw", "scroll", "hand", "chest", "bag", "coin", "help", "gift", "dummy",
---        "scope", "lock", "egg", "star", "clover", "crosshair", "gear", "ring", "pawblue", "basketred", "bookblue"
+--        "scope", "lock", "egg", "star", "clover", "crosshair", "gear", "ring", "pawblue", "backpack", "basketred", "bookblue"
 ----------------------------------------------------------------------------
 local function gbox(a: Frame, color: Color3, x: number, y: number, w: number, h: number, radius: any?, z: number, stroke: boolean?)
 	local f = New("Frame", {
@@ -682,6 +682,26 @@ Glyphs.pawblue = function(a, z)
 	gbox(a, c, 13, 2, 9, 12, ROUND, z)
 	gbox(a, c, 23, 2, 9, 12, ROUND, z)
 	gbox(a, c, 32, 10, 9, 11, ROUND, z)
+end
+-- v20: leather backpack; somebody looks out under the flap
+Glyphs.backpack = function(a, z)
+	local strap = gbox(a, Color3.new(1, 1, 1), 16, 0, 12, 12, ROUND, z)
+	strap.BackgroundTransparency = 1
+	local st = strap:FindFirstChildOfClass("UIStroke")
+	if st then st.Thickness = 3.5; st.Color = Color3.fromHex("6b3410") end
+	gbox(a, Color3.fromHex("8a4a1e"), 2, 18, 8, 17, 0.4, z)
+	gbox(a, Color3.fromHex("8a4a1e"), 34, 18, 8, 17, 0.4, z)
+	local body = gbox(a, Color3.new(1, 1, 1), 6, 5, 32, 34, 0.26, z + 1)
+	Theme.Gradient(body, Color3.fromHex("c9753a"), Color3.fromHex("8f4a1e"), 90)
+	gbox(a, Color3.fromHex("2a1230"), 9, 14, 26, 10, 0.4, z + 2, false)
+	for _, x in ipairs({ 14, 24 }) do
+		gbox(a, Color3.new(1, 1, 1), x, 14.5, 7, 8, ROUND, z + 3, false)
+		gbox(a, Color3.fromHex("1a0a20"), x + 2.5, 17, 3.2, 4, ROUND, z + 4, false)
+	end
+	local flap = gbox(a, Color3.new(1, 1, 1), 6, 4, 32, 11, 0.42, z + 5)
+	Theme.Gradient(flap, Color3.fromHex("f0a05a"), Color3.fromHex("c9753a"), 90)
+	gbox(a, Color3.fromHex("d98a48"), 11, 26, 22, 11, 0.25, z + 2)
+	gbox(a, Color3.fromHex("ffd23a"), 19, 24, 6, 6, 0.3, z + 3)
 end
 Glyphs.basketred = function(a, z)
 	local h = gbox(a, Color3.new(1, 1, 1), 11, 1, 22, 22, ROUND, z)

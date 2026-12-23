@@ -95,7 +95,7 @@ Gloss.Colors = {
 		SubText = hex("dbe4ff"),
 	},
 	Header = { -- one hue per window, and the HUD button that opens it wears the same one
-		index = "blue", shop = "purple", guns = "green", pets = "cyan", quests = "orange", odds = "purple", lucky = "gold", admin = "purple",
+		index = "blue", shop = "purple", guns = "green", pets = "cyan", backpack = "orange", quests = "orange", odds = "purple", lucky = "gold", admin = "purple",
 	} :: { [string]: string },
 	Button = { -- colour = meaning, never decoration
 		Buy = "green", -- buy, claim, yes (the one main action)

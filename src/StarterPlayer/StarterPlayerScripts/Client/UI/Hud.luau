@@ -334,6 +334,17 @@ local function buildSides(hud)
 	-- (60 units because the crown ADMIN button hangs under it at y 70; the column is scaled up to match the left one)
 	local ani = squareButton(right, "Animals", "Pets", "pawblue", 60, function() ctx.OpenPanel("Animals") end, Gloss.Colors.Header.pets)
 	ani.Position = UDim2.fromOffset(0, 0)
+	-- v20: Backpack = pick a monster to hold in the hands. Under Pets, or left of it where there is no room (E.placeRight)
+	local pack = squareButton(right, "Backpack", "Backpack", "backpack", 60, function() ctx.OpenPanel("Backpack") end, Gloss.Colors.Header.backpack)
+	local cap = pack:FindFirstChild("Caption", true)
+	if cap then (cap :: any).Size = UDim2.new(1, -5, 0.4, 0) end -- (a long word: keep it on the button)
+	E.placeRight = function()
+		local under = E.rightColumn == true
+		pack.Position = if under then UDim2.fromOffset(0, 70) else UDim2.fromOffset(-75, 0)
+		local admin = right:FindFirstChild("Admin") -- (made later by PanelAdmin, admins only)
+		if admin and admin:IsA("GuiObject") then admin.Position = UDim2.fromOffset(0, if under then 140 else 70) end
+	end
+	right.ChildAdded:Connect(E.placeRight)
 	-- v14: red count badge while bought eggs wait to be placed in the pen
 	local bd = Gloss.Bubble({ Name = "EggBadge", Parent = ani, Color = "red", Size = UDim2.fromOffset(27, 27), Radius = ROUND, AnchorPoint = CENTER,
 		Position = UDim2.fromOffset(4, 4), Glint = false, Shadow = false, Visible = false, ZIndex = 14 })
@@ -823,6 +834,8 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	local rTop = mid - 80 * ls
 	if not portrait then rTop = math.max(rTop, math.min(220, midBot - 130 * rsc)) end
 	E.right.Position = UDim2.new(1, -10, 0, rTop + 30 * rsc)
+	E.rightColumn = not UserInputService.TouchEnabled and rTop + 200 * rsc <= midBot + 20 -- (touch: Roblox's jump button is below)
+	E.placeRight()
 
 	-- bottom rows
 	E.bl.Position = UDim2.new(0, 10, 0, H - 4)

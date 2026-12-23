@@ -65,6 +65,7 @@ if A.X > 1000 or mode == "event" then -- the ADMIN button of PanelAdmin
 	task.spawn = function() end -- (its luck banner loop never ends in the mock)
 	print("#SIG admin", pcall(function() require(UI:FindFirstChild("PanelAdmin")).Init(ctx) end))
 	task.spawn = spawn0
+	Hud.Layout(W, H, s, A, portrait) -- (ChildAdded does not fire here)
 end
 
 -- Roblox top bar + phone controls

@@ -24,6 +24,7 @@ STUB(Server, "PlotService", setmetatable({
 	SpawnCFrame = function() return nil end,
 }, { __index = function() return function() end end }))
 MODULE(Server, "Guide", "ServerScriptService/Server/Guide.luau")
+MODULE(Server, "HoldService", "ServerScriptService/Server/HoldService.luau")
 MODULE(Server, "DataService", "ServerScriptService/Server/DataService.luau")
 local gsMod = MODULE(Server, "GameService", "ServerScriptService/Server/GameService.luau")
 MODULE(Server, "TagService", "ServerScriptService/Server/TagService.luau")

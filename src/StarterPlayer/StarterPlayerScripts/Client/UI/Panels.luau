@@ -9,6 +9,7 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local PanelShop = require(script.Parent:WaitForChild("PanelShop"))
 local PanelAnimals = require(script.Parent:WaitForChild("PanelAnimals"))
+local PanelBackpack = require(script.Parent:WaitForChild("PanelBackpack"))
 local PanelIndex = require(script.Parent:WaitForChild("PanelIndex"))
 local PanelQuests = require(script.Parent:WaitForChild("PanelQuests"))
 local PanelRobux = require(script.Parent:WaitForChild("PanelRobux"))
@@ -29,6 +30,8 @@ local REG: { [string]: any } = {
 	Shop = { title = "Shop", header = "purple", size = "shop", build = PanelRobux.Shop, sig = PanelRobux.ShopSig, gift = true },
 	Guns = { title = "Gun Shop", header = "green", size = "guns", build = PanelShop.Guns, sig = PanelShop.GunsSig },
 	Animals = { title = "My Monsters", header = "cyan", size = "side", build = PanelAnimals.Animals, sig = PanelAnimals.AnimalsSig, side = true },
+	-- v20: all monsters, pick one to hold in the hands
+	Backpack = { title = "Backpack", header = "orange", icon = "backpack", size = "big", build = PanelBackpack.Backpack, sig = PanelBackpack.BackpackSig },
 	Sell = { title = "Sell", header = "red", size = "mid", build = PanelAnimals.Sell, sig = PanelAnimals.SellSig },
 	Pet = { title = "Your Monster", header = "cyan", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
 	Index = { title = "Monster Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
@@ -44,7 +47,8 @@ local REG: { [string]: any } = {
 local ALIAS: { [string]: string } = {
 	shop = "Shop", store = "Shop", robux = "Shop", robuxshop = "Shop", gamepasses = "Shop", codes = "Shop", code = "Shop",
 	guns = "Guns", gun = "Guns", gunshop = "Guns", blasters = "Guns", blaster = "Guns",
-	animals = "Animals", bag = "Animals", backpack = "Animals", myanimals = "Animals", pets = "Animals", monsters = "Animals", mymonsters = "Animals",
+	animals = "Animals", bag = "Animals", myanimals = "Animals", pets = "Animals", monsters = "Animals", mymonsters = "Animals",
+	backpack = "Backpack", hold = "Backpack",
 	sell = "Sell",
 	pet = "Pet",
 	index = "Index",

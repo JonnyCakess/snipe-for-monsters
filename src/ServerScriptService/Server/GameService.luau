@@ -15,6 +15,7 @@ local Server = script.Parent
 local PlotService = require(Server:WaitForChild("PlotService"))
 local DataService = require(Server:WaitForChild("DataService"))
 local Guide = require(Server:WaitForChild("Guide"))
+local Hold = require(Server:WaitForChild("HoldService"))
 
 local GameService = {}
 
@@ -763,6 +764,7 @@ end
 
 local function markDirty(st)
 	st.dirty = true
+	Hold.Check(st) -- (a held monster that was sold or placed is put away)
 end
 
 local function renderPen(st)
@@ -1103,6 +1105,7 @@ local function onJoin(player: Player)
 	table.insert(st.conns, player.CharacterAdded:Connect(function()
 		task.delay(0.3, ensureBlaster, st)
 	end))
+	Hold.Watch(st)
 
 	-- plot visuals (eggs first: pets start clear of them)
 	renderEggs(st)
@@ -1342,6 +1345,7 @@ local function onShoot(player: Player, wildId: any)
 	end
 	st.lastShot = nowC
 	st.lastCatch = nowC
+	Hold.Drop(st)
 
 	-- capture: first valid request wins (no yields above this point); tell everyone, replacement later
 	herd[wildId] = nil
@@ -1418,6 +1422,7 @@ local function onTrainHit(player: Player)
 		return
 	end
 	st.lastTrain = nowC
+	Hold.Drop(st)
 	local d = st.data
 	applyRange(st, d.range + Config.Dummies[d.dum].gain * rangeMul(d))
 	questProgress(st, "train", 1, nil)
@@ -1874,6 +1879,11 @@ end
 function Actions.QuestsSeen(st)
 	Guide.Did(st.data, "hunter")
 	return true, nil
+end
+
+-- v20: hold a monster in the hands to show it (petId), or put it away (false). Only for show, see HoldService
+function Actions.HoldPet(st, petId)
+	return Hold.Set(st, petId)
 end
 
 function Actions.Seen(st)

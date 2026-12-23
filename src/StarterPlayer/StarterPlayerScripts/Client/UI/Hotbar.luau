@@ -154,8 +154,10 @@ local function buildTool(sl, gun: number)
 	local g = Config.Guns[gun]
 	local _, rar = Theme.Rarity(tonumber(g and g.rarity) or 1)
 	paint(sl, if g and g.rarity and rar then Gloss.Colors.Rarity[rar.name] or "blue" else "blue")
-	local ok, view = pcall(GunView.Make, sl.content, gun, (g and g.color) or Color3.fromHex("5aa9ff"), SLOT * 1.08, SLOT * 0.92, UDim2.fromScale(0.5, 0.54), 4)
-	if not ok or not view then
+	local ok, view = pcall(GunView.Make, sl.content, gun, (g and g.color) or Color3.fromHex("5aa9ff"), 98, 84, UDim2.fromScale(0.5, 0.54), 4)
+	if ok and view then
+		view.Size = UDim2.fromScale(0.98, 0.84) -- follows the slot on every screen
+	else
 		Widgets.Icon("rifle", sl.content, UDim2.fromScale(0.88, 0.8), UDim2.fromScale(0.5, 0.54), Vector2.new(0.5, 0.5), 4)
 	end
 end

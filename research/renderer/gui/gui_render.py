@@ -671,8 +671,8 @@ def viewport_layer(n, w, h):
     """a ViewportFrame's parts seen by its own Camera, through the world renderer's rasterizer. The light is an estimate
     of Roblox's viewport light (Ambient + LightColor along LightDirection, no shadows). -> (rgb, alpha)"""
     global _world
-    if n.id in _vpcache:
-        return _vpcache[n.id]
+    if (n.id, w, h) in _vpcache:
+        return _vpcache[(n.id, w, h)]
     if _world is None:
         sys.path.insert(0, os.path.join(D, '..'))
         import render as _r
@@ -710,8 +710,8 @@ def viewport_layer(n, w, h):
     a = np.clip(1 - (out[1] - out[0]).mean(axis=2), 0, 1)
     rgb = np.clip(out[0] / np.maximum(a, 1e-3)[..., None], 0, 1)
     ic = np.array(c3(n, 'ImageColor3', (1, 1, 1)), np.float32)
-    _vpcache[n.id] = (rgb * ic, a * (1 - (g(n, 'ImageTransparency', 0) or 0)))
-    return _vpcache[n.id]
+    _vpcache[(n.id, w, h)] = (rgb * ic, a * (1 - (g(n, 'ImageTransparency', 0) or 0)))
+    return _vpcache[(n.id, w, h)]
 
 def draw_thumb(layer, n, box, W, H, comp):
     """placeholder monster (the real thumb is a ViewportFrame 3D render): body blob + belly + eyes in species colours"""

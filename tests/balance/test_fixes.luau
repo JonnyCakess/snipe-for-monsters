@@ -21,6 +21,7 @@ STUB(Server, "PlotService", setmetatable({
 	RenderPen = function() RENDERS += 1 end,
 }, { __index = function() return function() end end }))
 MODULE(Server, "Guide", "ServerScriptService/Server/Guide.luau")
+MODULE(Server, "HoldService", "ServerScriptService/Server/HoldService.luau")
 MODULE(Server, "DataService", "ServerScriptService/Server/DataService.luau")
 local gsMod = MODULE(Server, "GameService", "ServerScriptService/Server/GameService.luau")
 local pass, fail = 0, 0

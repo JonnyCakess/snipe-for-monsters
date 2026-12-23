@@ -9,7 +9,7 @@ python3 - "$D" <<'PY'
 import sys
 D = sys.argv[1]; S = D + '/../../src/'
 out = ['SOURCES = {}']
-for f in ['ReplicatedStorage/Shared/%s.luau' % n for n in ('Config', 'Net', 'Odds')] + ['ServerScriptService/Server/%sService.luau' % n for n in ('Game', 'Data')] + ['ServerScriptService/Server/Guide.luau'] + ['StarterPlayer/StarterPlayerScripts/Client/PadSigns.luau']:
+for f in ['ReplicatedStorage/Shared/%s.luau' % n for n in ('Config', 'Net', 'Odds')] + ['ServerScriptService/Server/%sService.luau' % n for n in ('Game', 'Data')] + ['ServerScriptService/Server/Guide.luau', 'ServerScriptService/Server/HoldService.luau'] + ['StarterPlayer/StarterPlayerScripts/Client/PadSigns.luau']:
     out.append('SOURCES["%s"] = [=====[\n%s]=====]' % (f, open(S + f).read()))
 out += [open(D + '/../eggs/mock_server.luau').read(), open(D + '/test_fixes.luau').read()]
 open('/tmp/sfm_fixes.luau', 'w').write('\n'.join(out))

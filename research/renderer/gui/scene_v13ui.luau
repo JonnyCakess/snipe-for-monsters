@@ -89,6 +89,25 @@ if SCENE.snap == "AnimalsLong" then -- longest names, every line used
 		if #sc.name >= 15 and #snap.pen < 10 then table.insert(snap.pen, pet(i, 5, 5)) end
 	end
 end
+-- v20: "Backpack" (many monsters) | "BackpackHeld" (one is in the hands) | "BackpackEmpty"
+if string.sub(SCENE.snap, 1, 8) == "Backpack" then
+	local me = game:GetService("Players").LocalPlayer
+	rawget(me, "_props").GetAttributeChangedSignal = function() return NEW_SIGNAL() end
+	snap.pen, snap.bag = {}, {}
+	if SCENE.snap ~= "BackpackEmpty" then
+		local id = 100
+		local function own(to, s0, z, m) id += 1 table.insert(to, { id = id, s = s0, z = z, m = m }) end
+		for _, q in ipairs({ { 47, 4, 5 }, { 30, 2, 3 }, { 21, 1, 1 }, { 38, 6, 2 } }) do own(snap.pen, q[1], q[2], q[3]) end
+		for _, q in ipairs({ { 2, 1, 1 }, { 6, 2, 1 }, { 10, 1, 2 }, { 14, 3, 1 }, { 16, 7, 1 }, { 19, 1, 4 }, { 23, 1, 1 }, { 26, 2, 6 }, { 29, 1, 1 }, { 33, 1, 1 }, { 35, 5, 3 }, { 41, 1, 5 }, { 44, 8, 6 },
+			{ 46, 1, 1 }, { 12, 1, 1 }, { 5, 1, 1 }, { 3, 2, 2 }, { 8, 1, 1 } }) do own(snap.bag, q[1], q[2], q[3]) end
+	end
+	if SCENE.snap == "BackpackHeld" then me:SetAttribute("SFM_Hold", "101:47:4:5") end
+	if SCENE.vw < 900 then
+		local UIS = game:GetService("UserInputService")
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = true, false, false
+	end
+	SCENE.snap = "Backpack"
+end
 SNAP = snap
 
 local ctx: any = { root = root, full = fullGui, s = s, W = W, H = H, portrait = portrait, topInset = 58 / s, topFreeL = 170 / s, topFreeR = 70 / s }
@@ -168,6 +187,7 @@ else
 		Guns = { title = "Gun Shop", header = "green", size = "guns", mod = "PanelShop", fn = "Guns" },
 		Guns2 = { title = "Gun Shop", header = "green", size = "guns", mod = "PanelShop", fn = "Guns" },
 		Animals = { title = "My Monsters", header = "cyan", size = "side", mod = "PanelAnimals", fn = "Animals", side = true },
+		Backpack = { title = "Backpack", header = "orange", icon = "backpack", size = "big", mod = "PanelBackpack", fn = "Backpack" },
 		Sell = { title = "Sell", header = "red", size = "mid", mod = "PanelAnimals", fn = "Sell" },
 		Pet = { title = "Your Monster", header = "cyan", size = "pet", mod = "PanelAnimals", fn = "Pet", arg = 1 },
 		Index = { title = "Monster Index", header = "blue", size = "big", mod = "PanelIndex", fn = "Index" },
