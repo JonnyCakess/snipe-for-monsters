@@ -1,18 +1,19 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z14 import *
 # four crescent wings close into a full moon behind it; it stands on the points of the lower two. Lacquered mask, bottom half broken away
-k=zsetup('S110_Moonpetal_Moth',pitch=.84)
+k=zsetup('S110_Moonpetal_Moth',pitch=1.0)
 B,D,DD,L,NV,INK,GL,MO,MD,MASK,GO='#c9a6ff','#8a5fd6','#4a2f86','#e9dcff','#241640','#120a1c','#ff3b2e','#fff3b0','#e8c85a','#fbf3ea','#d9a03a'
 MC=(0,8.3)
 def cres(s,c,r0,c2,r1,a0,a1,y,th,col,n=10,jag=0,**kw):
     o=arcs(c,r0,r1,a0,a1,c2,n,jag); o=[(s*x,z) for x,z in o]; k.slab(o if s>0 else o[::-1],th,col,bevel=0,at=(0,y,0),**kw)
 for s in (1,-1):
-    cres(s,(.6,8.6),6.6,(-.6,9.3),4.7,-38,82,1.9,.42,B,12,.06)
-    cres(s,(.6,8.6),6.15,(-.5,9.25),5.15,-22,70,1.62,.16,DD,10,studs=False); cres(s,(.6,8.6),5.95,(-.45,9.2),5.45,-10,60,1.48,.14,MO,8,studs=False)
-    for a in (-8,14,36,58): c,z=.6+6.45*cos(rad(a)),8.6+6.45*sin(rad(a)); d=Vector((cos(rad(a)),0,sin(rad(a)))); k.cone(tuple(Vector((s*c,1.9,z))-Vector((s*d.x,0,d.z))*.4),(s*(c+d.x*.9-.35*d.z),1.9,z+d.z*.9+.5),.4,DD,seg=4,smooth=False)
+    M=lambda c,r,w,a0,a1,y,th,col,n=12,sx=1.12,jag=0,**kw: k.slab(moon(c,r,w,a0,a1,sx,n,jag,s),th,col,bevel=0,at=(0,y,0),**kw)
+    M((.3,8.7),6.8,2.9,-42,86,2.13,.88,B,14,jag=.05)
+    M((.3,8.7),5.4,1.5,-26,72,1.62,.16,DD,10,studs=False); M((.3,8.7),5.15,.95,-17,63,1.48,.14,MO,9,studs=False)
+    for a in (-12,10,32,54): c,z=.3+1.12*6.6*cos(rad(a)),8.7+6.6*sin(rad(a)); d=Vector((cos(rad(a)),0,sin(rad(a)))); k.cone(tuple(Vector((s*c,1.9,z))-Vector((s*d.x,0,d.z))*.4),(s*(c+d.x*1.0-.4*d.z),1.9,z+d.z*1.0+.6),.42,DD,seg=4,smooth=False)
     # lower pair: scythes with the points in the ground
-    cres(s,(.2,6.0),5.3,(-.2,7.3),4.6,-72,8,2.4,.4,D,9,.05); cres(s,(.2,6.0),4.95,(-.1,7.1),4.75,-58,-6,2.13,.14,MO,7,studs=False)
-    q=(s*(.2+5.3*cos(rad(-72))),2.4,6.0+5.3*sin(rad(-72))); k.tube([(q[0]+s*.5,2.4,q[2]+.45),(q[0]-s*.2,2.2,q[2]-.15),(q[0]-s*.5,1.7,-.1)],[.42,.34,.02],INK,seg=4,studs=False,smooth=False)
+    M((.2,6.2),5.7,2.3,-80,12,2.64,.88,D,10,sx=1.0,jag=.05); M((.2,6.2),4.6,.85,-58,-8,2.13,.14,MO,7,sx=1.0,studs=False)
+    q=(s*(.2+5.2*cos(rad(-66))),2.4,6.2+5.2*sin(rad(-66))); k.tube([(q[0]+s*.5,2.4,q[2]+.45),(q[0]-s*.2,2.2,q[2]-.15),(q[0]-s*.5,1.7,-.1)],[.42,.34,.02],INK,seg=4,studs=False,smooth=False)
     limb(k,[(s*.9,1.1,7.6,.75),(s*2.6,1.7,7.2,.5),(s*4.4,1.8,6.6,.25)],4,NV,seg=6,studs=False,smooth=False); limb(k,[(s*.8,1.2,6.8,.7),(s*2.2,2.1,5.4,.45),(s*3.4,2.3,4.2,.2)],4,NV,seg=6,studs=False,smooth=False)
 # body: fur collar, striped abdomen curling forward to a hooked sting
 k.blob((3.5,3.2,3.6),B,e=.8,ev=.7,nu=16,nv=8,at=(0,.7,7.0)); th=Surf(k.parts[-1])

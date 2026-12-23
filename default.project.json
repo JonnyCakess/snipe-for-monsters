@@ -3,6 +3,24 @@
   "tree": {
     "$className": "DataModel",
     "Workspace": { "$properties": { "StreamingEnabled": false } },
+    "Lighting": {
+      "$properties": {
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "TimeOfDay": "14:36:00",
+        "GeographicLatitude": 48,
+        "Brightness": 2.3,
+        "ExposureCompensation": 0,
+        "Ambient": [0.407843, 0.447059, 0.556863],
+        "OutdoorAmbient": [0.541176, 0.588235, 0.705882],
+        "ColorShift_Top": [0.352941, 0.235294, 0.078431],
+        "ColorShift_Bottom": [0, 0, 0],
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.35,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.15
+      }
+    },
     "ReplicatedStorage": { "$path": "src/ReplicatedStorage" },
     "ServerScriptService": { "$path": "src/ServerScriptService" },
     "StarterPlayer": {

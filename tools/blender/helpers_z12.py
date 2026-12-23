@@ -55,3 +55,9 @@ def gourd(k,prof,col,dark,lobes=8,d=.13,w=6,sx=1,sy=1,**kw):
     o=k.mesh(V,F,col,**kw); o.data.materials.append(k.mat(dark)); o.data.polygons.foreach_set('material_index',mi)
     if not hasattr(k,'toned'): k.toned=[]; hook(k)
     k.toned.append(o); return o
+def geye(k,sf,o,d,pts,glow,ink,s=1,rim=1.32,slit=(.12,-.1,.2,.78),brow=None,col=None,r=.3):
+    """pair of slanted eyes on the SIDES of a long head: pts for the right eye (inner corner = -x), laid with patch() along d, so nothing tears on a slope. brow = [(x,y,height)] in the same plane"""
+    for q in (1,-1):
+        v=Vector((q*d[0],d[1],d[2])); p,n=sf.out(o,v); u=Vector((0,0,1)).cross(n).normalized(); w=n.cross(u); e=[(q*x*s,y*s) for x,y in pts][::q]
+        patch(k,sf,o,v,poly(0,0,e,s=rim,sub=2),ink,lift=.1,rings=2); patch(k,sf,o,v,e,glow,lift=.2,bulge=.08); patch(k,sf,o,v,oval(q*slit[0]*s,slit[1]*s,slit[2]*s,slit[3]*s,7),ink,lift=.34)
+        if brow: k.tube([p+u*q*x*s+w*y*s+n*h for x,y,h in brow],[r*.4]+[r]*(len(brow)-2)+[r*.35],col,seg=5,studs=False,smooth=False)

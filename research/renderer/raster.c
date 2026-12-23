@@ -30,6 +30,11 @@ static float fogDist;
 static int ext = 0;
 static v3 keyTint, ambTint, fogCol;
 static float fogStart, fogK, fogMax;
+// v18 (magic 7778): same 12 floats, but keyTint = sun energy and ambTint = shade energy, applied in LINEAR colour like the
+// engine (clipped at 1): shows over-exposure (neon green), which the old sRGB version hid
+static int lin = 0;
+static float toLin(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+static float toSrgb(float c) { c = c > 1 ? 1 : c; return c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1 / 2.4f) - 0.055f; }
 static int shadowOn;
 // shadow map (orthographic from the sun)
 #define SM 4096
@@ -124,7 +129,12 @@ static void rasterTri(CV *a, CV *b, CV *c, Tri *t, v3 n, int pass) {
 				float sh = ndl > 0 ? shadowAt(wp, n) : 0.0f;
 				float diff = (ndl > 0 ? ndl : 0) * (0.62f * sh + 0.0f);
 				float amb = 0.50f + 0.14f * n.y; // sky ambient from above
-				if (ext) {
+				if (lin) {
+					float d = ndl > 0 ? ndl * sh : 0, a = 0.85f + 0.15f * n.y;
+					lr = toSrgb(toLin(r) * (a * ambTint.x + d * keyTint.x));
+					lg = toSrgb(toLin(g) * (a * ambTint.y + d * keyTint.y));
+					lb = toSrgb(toLin(bcol) * (a * ambTint.z + d * keyTint.z));
+				} else if (ext) {
 					lr = r * (amb * ambTint.x + diff * keyTint.x);
 					lg = g * (amb * ambTint.y + diff * keyTint.y);
 					lb = bcol * (amb * ambTint.z + diff * keyTint.z);
@@ -235,7 +245,8 @@ int main(int argc, char **argv) {
 	int nt; fread(&nt, 4, 1, f);
 	{
 		float mg; memcpy(&mg, &nt, 4);
-		if (mg == 7777.0f) {
+		if (mg == 7777.0f || mg == 7778.0f) {
+			lin = mg == 7778.0f;
 			float e[12]; fread(e, 4, 12, f);
 			ext = 1;
 			keyTint = V(e[0], e[1], e[2]); ambTint = V(e[3], e[4], e[5]);

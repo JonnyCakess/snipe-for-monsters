@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z14 import *
 # bonsai that outgrew its pot: pot as hips, roots as claws, one deadwood lance, copper training wire it never got off
-k=zsetup('S108_Bonsai_Brute',pitch=.8)
+k=zsetup('S108_Bonsai_Brute',pitch=1.0)
 B,D,L,DD,TR,TL,INK,GL,JIN,CU,PT,PD,PK='#6b8f4a','#4a6b34','#9dbb5e','#2f4526','#4a3530','#6d4f42','#160d0c','#ff7a1f','#f2e4c6','#e08a3c','#2f6f8f','#1c4660','#ff9ac4'
 # pot, cracked
 i=len(k.parts); hb.lathe(k,[(0,-1.3),(2.1,-1.3),(2.5,-1.0),(3.0,.9),(3.4,1.0),(3.4,1.55),(2.6,1.6),(0,1.2)],PT,seg=8,sy=.82,smooth=False); pot=Surf(k.parts[-1]); k.group(i,T(0,.4,3.1,ry=-5)@T(rz=22.5)); pot=Surf(k.parts[-1])
@@ -27,11 +27,11 @@ pad(-3.9,.5,12.6,4.3,3.6,1.7,(0,-6,0)); pad(.7,.6,12.6,5.0,4.2,2.0,(0,8,0),16); 
 k.tube([(0,0,10.6),(.6,.4,12.2)],[.9,.6],TR,seg=6,studs=False,smooth=False); k.tube([(1.2,.4,9.0),(3.4,1.2,10.2)],[.8,.45],TR,seg=6,studs=False,smooth=False); k.tube([(-1.0,.7,8.6),(-2.9,1.5,9.2)],[.6,.35],TR,seg=6,studs=False,smooth=False)
 for x,y,z,q in ((-4.4,-1.2,13.0,.6),(1.9,-1.4,13.2,.75),(4.5,-.4,10.9,.6)): blossom(k,T(x,y,z,rx=-20,rz=-10),q,[PK,'#ffd9e8'],'#c21f5c')
 # right arm: huge, five root claws
-A=[(1.4,-.3,8.4,1.4),(4.2,-.6,8.2,1.35),(5.0,-1.6,5.8,1.2),(4.5,-2.6,3.4,1.25)]; a,q=bark(k,A,7,TR,seg=10,j=.1); 
+A=[(1.4,-.3,8.4,1.4),(4.2,-.6,8.2,1.35),(5.0,-1.6,5.8,1.15),(4.6,-2.6,3.9,.95)]; a,q=bark(k,A,7,TR,seg=10,j=.1); 
 k.tube(twist(a[2:],[x*1.02+.08 for x in q[2:]],3.2),[.13]*len(a[2:]),CU,seg=4,studs=False) if 0 else None
 pp,qq=curve(A,26); k.tube(twist(pp[7:23],[x+.13 for x in qq[7:23]],3.0),[.15]*16,CU,seg=4,studs=False,smooth=False)
-h=Vector((4.5,-2.7,3.0))
-for u,l,f in ((-150,1.9,.2),(-118,2.5,.0),(-90,2.8,0),(-62,2.5,0),(-25,1.8,.3)): d=Vector((cos(rad(u))*.8,sin(rad(u)),0)); k.tube([h+d*.4,h+d*l*.75+Vector((0,0,-.4)),h+d*l*.95+Vector((0,0,-1.7)),h+d*l*.7+Vector((0,0,-2.95))],[.58,.5,.38,.015],TL if u%60 else TR,seg=5,studs=False,smooth=False)
+h=Vector((4.6,-2.75,3.6))
+for u,l,f in ((-172,2.3,.2),(-128,2.7,.0),(-90,3.0,0),(-50,2.7,0),(-5,2.1,.3)): d=Vector((cos(rad(u))*.8,sin(rad(u)),0)); k.tube([h+d*.2,h+d*l*.7+Vector((0,0,.15)),h+d*l+Vector((0,0,-1.4)),h+d*l*.8+Vector((0,0,-3.55))],[.62,.6,.46,.015],TL if u%60 else TR,seg=5,studs=False,smooth=False)
 # left arm: sawn stump, dead white wood splintered to a lance
 A=[(-1.3,-.2,7.6,1.2),(-3.6,-.4,7.3,1.0),(-4.5,-1.6,6.2,.9)]; a,q=bark(k,A,5,TR,seg=8,j=.08)
 pp,qq=curve(A,20); k.tube(twist(pp[7:19],[x+.12 for x in qq[7:19]],2.2),[.14]*12,CU,seg=4,studs=False,smooth=False)

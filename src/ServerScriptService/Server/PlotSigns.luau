@@ -8,6 +8,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Build = require(script.Parent.Build)
+local Art = require(script.Parent.WorldArt)
+local Look = require(script.Parent.PlotLook)
 
 local P, VCyl = Build.part, Build.vcyl
 local M = Enum.Material
@@ -26,9 +28,9 @@ local GREEN_BTN = "3fdc3a"
 local RED_BTN = "ff3b3b"
 local GREY_BTN = "8a9099"
 local GREEN_TXT = "5cff3a"
-local WOOD_DARK = "7a4a26"
-local WOOD = "a8703f"
-local WOOD_LIGHT = "d9a066"
+local WOOD_DARK = Art.Wood.dark
+local WOOD = Art.Wood.mid
+local WOOD_LIGHT = Art.Wood.light
 
 local function hex(h: string): Color3
 	return Color3.fromHex(h)
@@ -88,7 +90,7 @@ function Signs.TrainZone(par: Instance, O: CFrame, plotIndex: number, pos: Vecto
 	local segLen = (math.pi * 2 * radius / n) * 0.55
 	for k = 0, n - 1 do
 		local a = k / n * math.pi * 2
-		local p = V3(cx + math.cos(a) * radius, y + 0.12, cz + math.sin(a) * radius)
+		local p = V3(cx + math.cos(a) * radius, y + 0.2, cz + math.sin(a) * radius)
 		local t = V3(-math.sin(a), 0, math.cos(a))
 		P(par, V3(0.7, 0.1, segLen), O * CFrame.lookAt(p, p + t), "ffffff", M.Neon, { shadow = false, transparency = 0.05 })
 	end
@@ -96,20 +98,26 @@ function Signs.TrainZone(par: Instance, O: CFrame, plotIndex: number, pos: Vecto
 	local f = O * CN(cx, y, cz) * (if dir < 0 then CFrame.identity else ANG(0, math.pi, 0))
 	-- table (non-colliding so it never blocks the train teleport)
 	local tbl = f * CN(0, 0, -3)
-	P(par, V3(7, 0.7, 2.6), tbl * CN(0, 2.9, 0), WOOD_LIGHT, M.Plastic, { studs = "all" })
-	P(par, V3(7.2, 0.4, 0.4), tbl * CN(0, 2.9, -1.35), "8fd0ff", M.Plastic, STUDS_NS)
-	P(par, V3(7.2, 0.4, 0.4), tbl * CN(0, 2.9, 1.35), "8fd0ff", M.Plastic, STUDS_NS)
+	P(par, V3(7, 0.7, 2.6), tbl * CN(0, 2.9, 0), Art.Wood.pale, M.Plastic, { studs = "all" })
+	P(par, V3(7.2, 0.4, 0.4), tbl * CN(0, 2.9, -1.35), WOOD_DARK, M.Plastic, STUDS_NS)
+	P(par, V3(7.2, 0.4, 0.4), tbl * CN(0, 2.9, 1.35), WOOD_DARK, M.Plastic, STUDS_NS)
 	for _, sx in ipairs({ -3, 3 }) do
-		P(par, V3(0.9, 2.55, 2), tbl * CN(sx, 1.28, 0), WOOD_LIGHT, M.Plastic, { shadow = false, studs = "all" })
+		P(par, V3(0.9, 2.55, 2), tbl * CN(sx, 1.28, 0), WOOD, M.Plastic, { shadow = false, studs = "all" })
 	end
-	P(par, V3(5, 0.5, 0.5), tbl * CN(0, 0.7, 0.5), "8fd0ff", M.Plastic, STUDS_NS)
+	P(par, V3(5, 0.5, 0.5), tbl * CN(0, 0.7, 0.5), WOOD_DARK, M.Plastic, STUDS_NS)
+	-- ammo box and a few loose rounds
+	P(par, V3(1.7, 0.9, 1.1), tbl * CN(2.3, 3.7, -0.68), "59683f", M.Plastic, STUDS_NS)
+	P(par, V3(1.8, 0.25, 1.2), tbl * CN(2.3, 4.2, -0.68), "77874f", M.Plastic, STUDS_NS)
+	for k = 0, 2 do
+		P(par, V3(0.25, 0.7, 0.25), tbl * CN(-2.6 + k * 0.5, 3.6, -0.5 - (k % 2) * 0.4), "dba640", M.Plastic, STUDS_NS)
+	end
 	Build.prompt(par, O * CN(cx, y + 2.5, cz), "Train", plotIndex, "Train!", "Training", nil, radius + 4)
 end
 
 -- small studded pedestal the dummy stands on; returns the top height above ground
 function Signs.DummyPedestal(par: Instance, cf: CFrame): number
-	studs(V3(5.6, 0.6, 5.6), cf * CN(0, 0.3, 0), "5a6b8c", par, true)
-	studs(V3(4.6, 0.6, 4.6), cf * CN(0, 0.9, 0), "9fb3d1", par, true)
+	studs(V3(5.6, 0.6, 5.6), cf * CN(0, 0.3, 0), Art.Stone.dark, par, true)
+	studs(V3(4.6, 0.6, 4.6), cf * CN(0, 0.9, 0), Art.Stone.light, par, true)
 	return 1.2
 end
 
@@ -199,6 +207,8 @@ local function upgradeSign(par: Instance, C: CFrame, plotIndex: number, action: 
 	end
 	studs(V3(w + 2.8, 1.2, 1.2), C * CN(0, top + 0.6, 0), WOOD_DARK, par)
 	studs(V3(w + 2.8, 1.2, 1.2), C * CN(0, base - 0.6, 0), WOOD_DARK, par)
+	-- stone feet and a small tiled roof
+	Look.BoardRoof(par, C, w + 2.4, top + 1.6, 2.8)
 	-- inner orange/gold panel (studs show through the transparent gui)
 	local panel = P(par, V3(w, h, 0.6), C * CN(0, base + h / 2, 0), "f2a01e", M.Plastic, { collide = true, studs = "all", name = "SignPanel_" .. action })
 	local front = signFace(panel, Enum.NormalId.Front, withPaws)
@@ -401,21 +411,35 @@ end
 -- STALL (wooden, studded, striped awning). C = ground centre; front (-Z) faces the customers.
 ----------------------------------------------------------------------------
 local function stall(f: Instance, C: CFrame, a: string, b: string, w: number, d: number)
-	-- floor
-	studs(V3(w + 1, 0.6, d + 1), C * CN(0, 0.3, 0), WOOD_LIGHT, f, true)
-	-- back wall + side walls (studded light wood)
-	studs(V3(w, 8, 0.8), C * CN(0, 4.6, d / 2 - 0.4), "c99256", f, true)
-	for _, sx in ipairs({ -w / 2 + 0.4, w / 2 - 0.4 }) do
-		studs(V3(0.8, 8, d - 1), C * CN(sx, 4.6, 0.1), "c99256", f, true)
+	local W = Art.Wood
+	-- stone foot + plank floor
+	studs(V3(w + 1.6, 0.45, d + 1.6), C * CN(0, 0.22, 0), Art.Stone.dark, f, true)
+	studs(V3(w + 0.8, 0.5, d + 0.8), C * CN(0, 0.36, 0), W.light, f, true)
+	-- back wall: three boards in different tones; sides are half high, so the stall reads as open
+	for k, col in ipairs({ W.mid, W.light, W.mid }) do
+		studs(V3(w - 0.4, 2.66, if k == 2 then 0.7 else 0.9), C * CN(0, 0.6 + (k - 0.5) * 2.66, d / 2 - 0.4), col, f, true)
 	end
-	-- corner posts
-	for _, o in ipairs({ { -w / 2, -d / 2 }, { w / 2, -d / 2 } }) do
-		studs(V3(1, 9, 1), C * CN(o[1], 4.5, o[2]), WOOD_DARK, f, true)
+	for _, s in ipairs({ -1, 1 }) do
+		studs(V3(0.7, 3.4, d - 1), C * CN(s * (w / 2 - 0.4), 2.3, 0.1), W.mid, f, true)
+		studs(V3(1, 0.5, d - 0.6), C * CN(s * (w / 2 - 0.4), 4.1, 0.1), W.pale, f)
+		studs(V3(0.8, 0.8, d), C * CN(s * (w / 2), 8.3, 0), W.dark, f)
+		for _, z in ipairs({ -d / 2, d / 2 }) do
+			studs(V3(1.1, 9, 1.1), C * CN(s * w / 2, 4.5, z), W.dark, f, true)
+		end
+		studs(V3(1.8, 1, 1.8), C * CN(s * w / 2, 0.75, -d / 2), Art.Stone.mid, f)
+		-- short brace under the front beam
+		studs(V3(1.7, 0.6, 0.6), C * CN(s * (w / 2 - 1.1), 7.3, -d / 2) * ANG(0, 0, s * -0.7), W.mid, f)
+		Look.Lantern(f, C * CN(s * (w / 2 - 0.2), 7.6, -d / 2 - 0.95), 0.85)
 	end
-	-- counter
-	studs(V3(w - 1, 3, 1.6), C * CN(0, 2.1, -d / 2 + 1), WOOD, f, true)
-	studs(V3(w - 0.6, 0.5, 2.2), C * CN(0, 3.85, -d / 2 + 1), WOOD_LIGHT, f, true)
-	-- striped awning sloping down to the front, with a short valance
+	studs(V3(w + 1.8, 0.9, 0.9), C * CN(0, 8.4, -d / 2), W.dark, f)
+	-- counter: panel, two battens, thick top
+	studs(V3(w - 1, 3, 1.5), C * CN(0, 2.1, -d / 2 + 1), W.light, f, true)
+	for _, x in ipairs({ -w / 4, w / 4 }) do
+		studs(V3(0.7, 2.9, 0.4), C * CN(x, 2.1, -d / 2 + 0.2), W.dark, f)
+	end
+	studs(V3(w - 0.3, 0.6, 2.4), C * CN(0, 3.8, -d / 2 + 0.95), W.pale, f, true)
+	-- striped cloth: thick stripes sloping to the front, a hanging edge, a ridge log behind
+	-- (PlotService.ambTagAwning finds them by height > 8.5 / hanging edge 1 high and < 0.5 deep)
 	local n = 7
 	local sw = (w + 2) / n
 	local tilt = math.rad(-18)
@@ -423,8 +447,12 @@ local function stall(f: Instance, C: CFrame, a: string, b: string, w: number, d:
 		local x = -(w + 2) / 2 + (k - 0.5) * sw
 		local col = if k % 2 == 1 then a else b
 		local cf = C * CN(x, 9.8, 0.2) * ANG(tilt, 0, 0)
-		P(f, V3(sw, 0.5, d + 2.4), cf, col, M.Plastic, { studs = "all" })
-		P(f, V3(sw, 1, 0.3), cf * CN(0, -0.6, -(d + 2.4) / 2), col, M.Plastic, STUDS_NS)
+		P(f, V3(sw, if k % 2 == 1 then 0.95 else 0.8, d + 2.4), cf, col, M.Plastic, { studs = "all" })
+		P(f, V3(sw - 0.1, 1, 0.45), cf * CN(0, -0.75, -(d + 2.4) / 2 + 0.2), if k % 2 == 1 then Build.shade(a, -0.18) else Build.shade(b, -0.1), M.Plastic, STUDS_NS)
+	end
+	studs(V3(w + 3, 0.9, 1.2), C * CN(0, 11.55, d / 2 + 0.9), W.dark, f)
+	for _, s in ipairs({ -1, 1 }) do
+		studs(V3(0.7, 1.5, 1.5), C * CN(s * (w / 2 + 1.5), 11.75, d / 2 + 0.9), W.pale, f)
 	end
 end
 
@@ -459,7 +487,10 @@ function Signs.GunShop(par: Instance, C: CFrame, plotIndex: number): BasePart
 	local f = Instance.new("Folder")
 	f.Name = "GunShop"
 	local w, d = 12, 8
-	stall(f, C, "2fc24a", "ffffff", w, d)
+	stall(f, C, "3a9e4c", "efe8d8", w, d)
+	Look.Barrel(f, C * CN(-7.3, 0, -2.6), 1)
+	P(f, V3(0.4, 2.6, 0.4), C * CN(-7.5, 3, -2.5) * ANG(0, 0, 0.12), WOOD_DARK, M.Plastic, STUDS_NS)
+	P(f, V3(0.3, 2.2, 0.3), C * CN(-7, 2.9, -2.8) * ANG(0, 0, -0.1), "2a2f3a", M.Plastic, STUDS_NS)
 	-- two shelves on the back wall with rifles
 	local cols = { "3aa0ff", "33dd66", "ffc21a", "ff66cc", "66ffee", "7a3cff" }
 	local k = 0
@@ -486,7 +517,14 @@ function Signs.SellBooth(par: Instance, C: CFrame, plotIndex: number): BasePart
 	local f = Instance.new("Folder")
 	f.Name = "SellBooth"
 	local w, d = 10, 7
-	stall(f, C, "ff3b3b", "ffffff", w, d)
+	stall(f, C, "cf3f39", "efe8d8", w, d)
+	Look.Crate(f, C * CN(6.7, 0, -1.6), 1)
+	Look.Skull(f, C * CN(6.7, 2.9, -1.7), 0.9)
+	Look.Crate(f, C * CN(6.8, 0, 1.2), 1.1)
+	-- money sack and coins on the counter
+	P(f, V3(1.3, 1.2, 1), C * CN(3, 4.7, -d / 2 + 1), "b99763", M.Plastic, STUDS_NS)
+	P(f, V3(0.6, 0.5, 0.5), C * CN(3, 5.5, -d / 2 + 1), "94733f", M.Plastic, STUDS_NS)
+	P(f, V3(0.8, 0.5, 0.8), C * CN(1.8, 4.35, -d / 2 + 0.8), "f0bf3e", M.Plastic, STUDS_NS)
 	Signs.Npc(f, C * CN(0, 0.6, 1), { head = "f5d23a", torso = "1e6fd9", arms = "f5d23a", legs = "4cb848" }, "Noob")
 	local holder = Build.anchor(f, "SignHolder", C * CN(0, 12.5, 0))
 	bigText(holder, "SELL", "ff3b3b", 11, 4.2, 1.5)
@@ -532,6 +570,10 @@ function Signs.Chest(par: Instance, C: CFrame, plotIndex: number): any
 	gui.Enabled = false
 	label(gui, "Ready to claim!", "fff3a0", 0, 0, 1, 1, 2)
 	Build.prompt(f, C * CN(0, 2.5, -3), "Chest", plotIndex, "Open", "Free Chest")
+	-- loose coins beside the chest (outside its folder: the chest bobs, these do not)
+	for _, e in ipairs({ { 3.4, -0.9, 0.9, 0.5 }, { 3.9, 0.3, 0.8, 0.9 }, { -3.5, -0.6, 0.8, 0.4 } }) do
+		P(par, V3(e[3], e[4], e[3]), C * CN(e[1], e[4] / 2 + 0.1, e[2]), "f0bf3e", M.Plastic, STUDS_NS)
+	end
 	f.Parent = par
 	return { light = lightObj, emitter = emitter, gui = gui, glow = glow }
 end
@@ -564,7 +606,14 @@ function Signs.Leaderboard(par: Instance, C: CFrame, title: string, headCol: str
 	local post = 0.8 * sc
 	for _, sx in ipairs({ -w / 2 - post / 2, w / 2 + post / 2 }) do
 		studs(V3(post, h + 2.4 * sc, post), C * CN(sx, (h + 2.4 * sc) / 2, 0.2 * sc), "1a1f38", par, true)
+		studs(V3(post * 1.9, 1.6 * sc, post * 2.2), C * CN(sx, 0.8 * sc, 0.2 * sc), Art.Stone.dark, par)
+		studs(V3(post * 1.5, 0.7 * sc, post * 1.5), C * CN(sx, h + 2.6 * sc, 0.2 * sc), Art.Wood.pale, par)
 	end
+	-- carved head beam in the board's colour + a low tiled roof
+	studs(V3(w + 1.6 * sc, 1.1 * sc, 1.5 * sc), C * CN(0, h + 2.6 * sc, 0.25 * sc), WOOD_DARK, par)
+	studs(V3(w * 0.7, 0.7 * sc, 1.7 * sc), C * CN(0, h + 2.6 * sc, 0.25 * sc), headCol, par)
+	studs(V3(w + 3 * sc, 0.6 * sc, 3 * sc), C * CN(0, h + 3.4 * sc, 0.4 * sc), Look.Roof.mid, par)
+	studs(V3(w + 1.8 * sc, 0.6 * sc, 1.7 * sc), C * CN(0, h + 3.9 * sc, 0.4 * sc), Look.Roof.light, par)
 	local board = P(par, V3(w, h, 0.8 * sc), C * CN(0, 2 * sc + h / 2, 0.2 * sc), "141a33", M.Plastic, { collide = true, studs = "all", name = "LeaderboardPanel" })
 	local gui = Build.surfaceGui(board, Enum.NormalId.Front, 30 / sc)
 	gui.LightInfluence = 1

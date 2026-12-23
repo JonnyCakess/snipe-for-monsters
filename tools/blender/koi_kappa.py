@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z14 import *
 # koi doing a handstand on webbed arms: head low, tail high like a scorpion, shell on its back, bowl of water in its skull
-k=zsetup('S107_Koi_Kappa',pitch=.78)
+k=zsetup('S107_Koi_Kappa',pitch=.95)
 B,D,WH,INK,GL,SH,SD,SL,WA,LIP,W='#ff9a3a','#e0601c','#fff2e2','#1a1016','#c8ff2e','#4a6b3a','#2a3f2a','#7fa050','#4fd8ff','#ffc9a0','#fff0d4'
 PP=[(0,-4.6,4.6,1.9),(0,-3.0,4.8,2.55),(0,-.8,5.0,2.75),(0,1.6,5.9,2.5),(0,3.2,7.9,1.75),(0,3.0,10.2,1.05),(0,1.9,11.9,.6)]
 p,r=curve(PP,12); o=k.tube(p,r,B,seg=14); bd=Surf(o); tone(k,o,WH,lambda c,n:(c.y<1.5 and n.z<-.5) or (c.y>1.5 and n.y<-.55 and abs(n.x)<.7))
@@ -33,11 +33,12 @@ for q in range(14):
 for x in (-.66,0,.66): k.box((.6,.4,.5),'#e8cfa0',bevel=.08,at=(x,-.05,-.55),rot=(0,x*14,0),studs=False)
 k.group(i,T(0,-6.55,4.15,rx=-6))
 for s in (1,-1):                                                          # whips
-    k.tube([(s*1.75,-6.4,4.6),(s*2.8,-7.0,4.9),(s*3.5,-7.4,3.8),(s*3.2,-7.6,2.4),(s*3.9,-7.8,1.7)],[.32,.27,.22,.16,.015],D,seg=5,studs=False,smooth=False)
-    k.tube([(s*1.2,-6.5,2.9),(s*1.6,-7.2,2.3),(s*1.3,-7.3,1.2)],[.22,.18,.015],D,seg=4,studs=False,smooth=False)
+    limb(k,[(s*1.75,-6.4,4.6,.36),(s*3.0,-7.0,5.3,.3),(s*3.7,-7.5,4.0,.26),(s*3.0,-7.7,2.4,.2),(s*3.9,-7.9,1.3,.015)],6,LIP,seg=4,studs=False)
+    limb(k,[(s*1.2,-6.5,2.9,.26),(s*1.7,-7.2,2.3,.2),(s*1.2,-7.4,1.1,.015)],4,LIP,seg=4,studs=False)
 # arms
 for s in (1,-1):
     limb(k,[(s*1.7,-2.0,3.9,1.35),(s*4.2,-1.5,4.3,1.05),(s*4.6,-3.0,2.2,.8),(s*4.2,-3.9,.6,.75)],7,B,seg=9)
+    ar=Surf(k.parts[-1]); patch(k,ar,(s*4.5,-2.2,3.2),(s*.3,-1,.3),oval(0,0,1.0,1.5,9),WH if s>0 else INK,lift=.06,rings=2); patch(k,ar,(s*3.4,-1.7,4.4),(s*-.1,-.5,1),oval(0,0,1.2,.9,9),INK if s>0 else WH,lift=.06,rings=2)
     k.cone((s*4.6,-1.2,4.5),(s*5.6,.1,5.5),.5,SD,seg=4,smooth=False); fan(k,(s*4.2,-3.7,.6),[(s*4.2+2.6*cos(rad(a)),-3.7+2.6*sin(rad(a)),.05) for a in ((-160,-125,-90,-55,-20))],D,INK,r=.36,notch=.75)
     fan(k,(s*2.3,.3,3.9),[(s*4.6,1.6,4.7),(s*5.0,2.0,3.5),(s*4.4,2.2,2.3)],WH,D,r=.26,notch=.8)
 # hind legs held up, claws forward; tail veil on top

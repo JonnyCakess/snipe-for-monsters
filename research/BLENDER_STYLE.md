@@ -173,3 +173,121 @@ and `mossmaw.py` / `dandelurk.py` (most parts). Zone 1 as a set: `research/rende
 - Pale-tipped crystals that point at the camera look like loose white cubes: lean them sideways or drop the pale tip.
 - A star or beak in front of the face hides the eyes: leave the top of the star empty, put a beak at least .5 below the eye.
 - Opal: colours in patches over uneven triangles. Random colours on a regular ball look like a disco ball.
+
+## Zone 11 (Toybox Carnival), as a set: `research/renders/blender/zone11.png`
+- One broken toy or fairground thing each: roly-poly tin toy split at the seam, no legs (Windup Wobbler) / jelly jester on a spring out of a smashed box (Jester
+  Jelly) / cracked porcelain head boiling over with popcorn, striped tub on four doll arms (Popcorn Poppet) / balloon animal full of pins under a floating
+  head (Balloon Bloop) / walking ticket booth with punch-pliers for hands (Tickettooth) / tar blob in a burst ringmaster's coat with whip and burning hoop
+  (Ringleader Blob) / marionette whose control bar grows out of its own skull, a small soldier on its fingers (Stringlord).
+- Mouths used: tin rims with turning gears between them; sewn shut and tearing open on one side; hole in porcelain with its shards as teeth and butter
+  running out; burst rubber with pins as teeth; service window with a jammed shutter and a ticket-strip tongue; coat front as a belly maw; dropped
+  puppet jaw with chipped pegs. Brows: clock hands, hat band, one painted stroke, black tape, arrow signs with bulbs, hat brim over tusk moustache, scroll horns.
+- `helpers_z11.py`: `spring`, `gear`, `key`, `jointed` (doll limb with ball joints), `stitch`, `pin`, `corn` (popcorn), `line`/`drawn` (cracks), `chips` (lost
+  paint), `orient` (matrix that turns +z to a direction). It loads the helpers of zones 3 to 9 that toys need, `QUICK=1` included.
+- One long ear and one torn ear on a toy animal looks like characters from known horror games: no ears at all, use another silhouette (pins, balloon head).
+- A long flat wall that is twisted with `hb.warp` swallows its trim and loses its studs: cut rows into it first (`bisect_plane`, see tickettooth.py).
+- Studs on narrow boards: board width at least 1.76 x pitch for two rows, else none fit.
+- The game scales a mesh to the HEIGHT in stud_sizes.json: a tall, narrow model of a low, wide species ends up tiny. Popcorn Poppet was rebuilt from tall to a splayed crawl for this.
+- A dark pupil at the lower edge of a single eye reads as a nose: a slim diamond in the middle with iris above and below it.
+
+## Zone 12 (Haunted Hollow), as a set: `research/renders/blender/zone12.png`
+- Seven haunted things, seven materials, no sheet ghosts: ectoplasm quadruped that swallowed an iron fence (Boo Blob) / billy goat grown from a pumpkin patch,
+  hollow and burning inside (Pumpkid) / scarecrow on a broken stake with smoke for a tail (Wraithling) / stone gargoyle squatting on a grave and chewing the
+  headstone (Gravegnaw) / crawling chandelier, iron arms go up to a candle and down to a claw (Candle Creep) / dead-forest stag rearing on two legs, light
+  behind root ribs (Phantom Stag) / necromancer dragon with staff, crown and coffin-lid back plates (Lich Wyrm).
+- Mouths used: howl full of fence spears; hanging carved jaw with a tongue of fire; ripped sack with stitches and straw splinters; stone underbite with a lump of
+  headstone in it; melted mouth sliding down one side with wax strands and rusty nails; split bark jaw with teeth outside the lips; no lower jaw, a beard of
+  green fire instead. Brows: fence rail with scrolls, stem wood, sewn seams, horns that meet over the eye, wax lids, antler roots, crown.
+- `helpers_z12.py`: `flame` (painted by rings), `rag` (torn cloth, about 100 triangles), `spear`, `branch` (dead twigs, antlers), `gnarl`, `talons`,
+  `gourd` (pumpkin ribs with dark grooves), `geye` (pair of eyes with a brow on the SIDES of a long head).
+- `decal`/`blade` eyes tear and smear on a long sloping head or a squarish corner: `geye` lays them along their own direction and stays clean.
+- Brow or lid points taken with `Surf.at(x,z)` beyond the edge of the body jump back to the front: keep |x| below the radius.
+- A glowing ball in a mouth or chest reads as a lemon or an egg: use a flame shape. Fire of the body's own colour vanishes: put dark armour behind it.
+- Antlers and wings make the picture small and the figure thin: scale the head up by 1.12 and give a rearing body long hind legs.
+
+## Zone 13 (Lava Lands), as a set: `research/renders/blender/zone13.png`
+- Seven materials, seven places for the fire: live coal with charred limbs, burning firewood on its back (Emberkin) / tick whose standing belly is a cooling
+  lava bubble (Magmite) / pumice hound, coals behind bare ribs, ash-smoke wings, bitten-through iron muzzle (Cinder Hound) / gold bombardier beetle, abdomen
+  bent over its back as a cannon (Scorch Beetle) / knapped volcanic glass, only the broken edges glow (Obsidigon) / red tyrant with a fire crown and slag back
+  plates (Inferno Rex) / ash centaur on basalt-column legs, sun of columns behind it, cold blue fire inside (Ashen Archon). Boss: crater and furnace mouth.
+- Mouths used: crooked crack that sinks to one side; barbed drill snout between tusks; dog muzzle in torn iron straps; saw-edged shears open flat; overlapping
+  glass flakes that ARE the teeth; forged bear trap bolted on as the lower jaw; tragedy-mask arch with an ash beard. Brows: swept char wedges, dark horn
+  slabs, one-piece slab V (hound), gold V, glass blades, slag slabs round a third eye, basalt slabs that run up into horns.
+- `helpers_z13.py`: `cells` + `crustplates` (cooling-lava crust: Voronoi plates over a glowing body, about 20 triangles each, take studs), `fire` (faceted tongue, one
+  colour per ring, any direction), `log` (charred stick, lit end), `hoop` (iron band), `rivets`, `cyc` (single big eye), `smoke` (lumpy tube).
+- Black and orange everywhere goes flat: give each species its palette colour as the body and one cold or acid eye colour.
+- A slit as high as the iris splits one big eye into two orange beans: `cyc` stops the slit short and puts a light core behind it.
+- Smoke as lumpy tubes reads as balloons or chimneys: use swept, pointed `fire` tongues in greys with one ember ring at the root.
+- Red sticks with bright ends read as dynamite: keep the wood black and only the end lit.
+- Fire at the end of a cannon, crown or stick needs 3 colours in rings (dark, light, dark tip); one colour reads as a carrot.
+- Wing cases seen edge-on vanish from the front: tip them up into a V and give the underside its own colour (`tone`).
+
+## Zone 14 (Blossom Bluffs), as a set: `research/renders/blender/zone14.png`
+- Seven uses of blossom, bark, paper and lacquer: goose in threat display, wings of petal blades on a bark neck (Petalpuff) / hooked branch-man whose head is
+  a torn paper lantern, one-eyed lantern in its hand (Lanternling) / koi in a handstand, tail over its head, shell and skull bowl (Koi Kappa) / leaning trunk in
+  a cracked pot, one root-claw arm, one deadwood lance (Bonsai Brute) / rearing bull folded from paper (Origami Ox) / masked moth inside a ring of four crescent
+  wings (Moonpetal Moth) / long drake wound round a dead cherry trunk (Spiritbloom Drake). Boss: walking flower.
+- Mouths used: hissing saw bill with a barbed tongue; lantern split at the hoop, bamboo splinters, fire inside; stretched koi lip with throat molars; slanting
+  bark split; four-way folded paper trap; broken mask edge over four mandibles; lower jaw split into two swinging halves. Brows: petals swept into horns, none
+  (burnt holes), flat lid slabs, two bark ridges, folded flap that runs into the horns, gold inlay, long wedges.
+- `helpers_z14.py`: `petal` (notched knife-edged blade, 26 triangles), `blossom`, `bark` (knotty limb), `claws`, `loft` (creased paper body from half sections),
+  `handstuds` (studs on facet centres), `moon` (crescent outline with pointed ends).
+- Pink stays mean with black bark next to it and dark petal roots. Petals side by side in one colour melt into a lace collar: fewer, narrower, alternate two colour runs.
+- Check width and depth against height with `foot / size` in stud_sizes.json before detailing: the ox on four legs was 1.4 times too deep, so it rears up.
+- A slab thinner than .86 x pitch gets studs on ONE side only (the two faces block each other): make it thicker or raise the pitch.
+- A jaw in the body colour in front of a coiled body cannot be read: give it its own colour.
+- `k.glow` on yellow (`#ffd23f`, `#fff2a0`) turns it lime in the baked picture (red clips, green rises): glow the eyes only, or orange.
+
+## Zone 15 (Neon City), as a set: `research/renders/blender/zone15.png`
+- Seven kinds of scrap, none from the same machine: smashed picture tube on three odd legs, one corner falling into blocks (Glitchbit) / long low hound of loose
+  pixels, circuit board behind the missing ones (Pixel Pup) / prowling cat made of a synthesizer: piano-key teeth and spine, speaker-horn ears, jack-plug tail
+  (Synth Cat) / tall road-digger lynx, saw blades as the ruff (Laser Lynx) / rearing beetle, key caps on the wing cases, cooling fans under them (Byte Beetle) /
+  walking tower block with wrecking shears and broken signs on its back (Mecha Kaiju) / crashed projector with four heads of light and one of steel (Holo Hydra).
+- Mouths used: glass splinters over a snapped bezel; jaws in stairs with stair-step fangs; piano keys, some snapped to points; guide bar with a chainsaw chain, all
+  cutters raked one way; shredder drums with circuit board hanging out; excavator bucket as lower jaw; jaws cut into scan lines / lens in the throat.
+  Brows: none (scan-line eyes), pixel bars, bent fader strips over half-moon dial eyes, one-piece slab over a lens, bumper V, slab over one eye and a lamp rack, rust slabs.
+- `helpers_z15.py`: `vox` (pixel body, only outside faces, 2 triangles each; cell = pitch puts one stud in the middle of every face), `piston`, `cable`, `bolt` (joint),
+  `exhaust`, `sawblade`, `panel` (scrap plate with rivets), `grab` (claw), `neon`, `slices` (hologram in slabs), `shard` (glass splinter, flat fang: 8 triangles).
+- Machines stay dirty when every joint differs: rust, steel, dark, body colour in turn; left and right limb never the same part. `chips` in rust on the big panels.
+- Keep neon to one or two thin lines a model; the eyes must stay the brightest thing.
+- Glitched eyes: shifted slices with a second colour and broken pupils read as noise. Rows joined, one whole pupil, a very small slip.
+- Grabs and claws aimed at the camera read as propellers: aim them up, down or sideways.
+- `vox` with studs on every side blows the budget: limit with `only=`, and `stud_seg=6`.
+
+## Zone 18 (Cosmic Void), as a set: `research/renders/blender/zone18.png`
+- Seven things from the sky, seven places for them: meteor egg that walks on its hatchling's feet, one shard stuck on the skull (Stardust Sprite) / sprawling
+  newt with nebula plumes for gills (Nebula Newt) / moray wound through a dead planet's broken ring (Orbit Eel) / hound that lands on two front paws, everything
+  behind the ribs is a crystal comet tail (Comet Hound) / shutter-mouthed core on a tripod inside a saw-edged disc, three eye stalks, a beam at each pole (Quasar
+  Quirk) / leviathan with a spiral galaxy standing on its back (Galaxy Leviathan) / slug whose back is a black hole, own flesh and rubble spiralling in
+  (Singularity Slug). Boss: white emperor with star crown.
+- Mouths used: four-pointed star; TWO lower jaws stacked under one skull; bowed jaws that never quite close; icicle zip outside a long muzzle; camera shutter;
+  lower jaw = crescent moon with craters; hourglass pinched by two hooks. Brows: helmet shard, gas-horn bars, ring splinters that run on into horns, dark V
+  slabs under blade ears, crown hoods on stalks, swept double horns, magenta blades on stalks.
+- `helpers_z18.py`: `orbit` (flat planetary ring in bands, may end in broken steps), `twinkle` (3D star), `arm` (one spiral galaxy arm, colour per step), `meteor`,
+  `crater`, `keel` (jagged two-colour fin along a tube path), `iris` (shutter mouth), `follow` (studs on painted crystals take the ring's colour).
+- `FLOOR=1 QUICK=1` shows the model on the game's violet floor. Near-black bodies need a lit hem, a lit rim round every dark hole and a face one step lighter.
+- A black mouth on a near-black face disappears: lighter face, bright lip.
+- `k.eye` / `cyc` cost about 500 triangles with nu=14: pass nu=10, and lay small extra eyes with `patch` (60 triangles).
+- `geode` funnels: the body behind must not reach into the cavity, and studs grow inside it: add a `nostuds` point.
+- Star or slit mouths: put fangs down from upper edges and up from lower edges. Fangs that all point to the middle read as a mess.
+- A long body makes the picture small (camera follows the longest side): curl the tail and stand the showpiece up.
+
+## Zone 17 (Rune Ruins), as a set: `research/renders/blender/zone17.png`
+- Seven pieces of one ruin, each a different body: broken tablet worn as a face by a low four-legged crawler, the snapped-off strip is its jaw (Runeling) / rune gate
+  gone feral, boulder skull wedged in a ring of arch stones, knuckle-walking (Glyph Golem) / obelisk broken into three turned drums, stone slabs as feathers
+  (Obelisk Owl) / viper wound round a broken pillar with a rattle of rune stones (Sigil Snake) / crystal ball that is one eye, held in the teeth of a stone crescent
+  (Oracle Orb) / book lying face down as the body, a second book as the head, torn pages as the mane (Tomebeast) / wingless wyrm standing on its coil, two pairs of
+  arms, two rune gates riding on the body, five standing stones behind the head (Arcane Wyrmlord). Boss: walking temple of stacked blocks.
+- Mouths used: zigzag fracture with the broken edge as teeth; lowest arch stones as a jaw; beak of three closing talons round a lit crystal; rake of five fangs fanned out
+  over a dropped jaw; crescent that bites its own eye; two book covers with lines of writing and a ribbon tongue; caliper tusks that close in front of the chin.
+  Brows: none (carved frame lines), two chipped blocks, gold wedges longer than the head, narrow slate slabs, broken stone lid with teeth, brass lids that run into
+  horns, gold blocks round an upright third eye.
+- One rune colour per species, always different from the stone: violet, orange, blue, amber, cyan, gold, ice blue. The boss keeps teal on sandstone.
+- `helpers_z17.py`: `rune` (six invented glyphs, `GLYPH`, inlaid on any surface along a ray), `stone` (chipped, tapered block, 12 to 30 triangles), `arch` (ring stones),
+  `lit` (eye on a front), `lens` (eye out of domes, about 115 triangles), `hook3` (claw, tusk, hooked bill), `page`, `chain`.
+- `k.eye` costs 340 to 400 triangles; three of them were a fifth of the Wyrmlord. Use `lens`.
+- Slab brows: the OUTER end must go up. For the right side (x > 0) that is a negative `ry`; positive gives a sad roof shape.
+- A wide brow slab over eyes on the side of a flat snake head turns into a hat: under .8 wide.
+- A stone crescent as a closed circle hides the shape: let both ends stand free of the ball.
+- An open hand facing the camera waves hello, also when it is made of stone: turn the palm down and hook the claws forward.
+- A regular fan of pointed slabs behind a head reads as a feather headdress: few, unequal, broken-topped stones.

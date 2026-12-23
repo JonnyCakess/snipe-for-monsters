@@ -796,9 +796,8 @@ function EggShow:Hatch(now: number)
 	local S = self.egg and self.egg.S or Vector3.one
 	local mid = eggCF * Vector3.new(0, self.eggH * 0.5 * S.Y, 0)
 	self.hatchPos = mid
-	pcall(self.flash, mid, (10 + 7 * I) * sc, Color3.new(1, 1, 1))
+	pcall(self.flash, mid, (12 + 4 * I) * sc, glow) -- v18: one flat star in the rarity colour (was a white ball)
 	if I >= 2 then
-		pcall(self.flash, mid, (16 + 8 * I) * sc, glow)
 		self.sound("egg_burst")
 	end
 	-- the egg bursts into its LEGO bricks: perimeter bricks per shell layer

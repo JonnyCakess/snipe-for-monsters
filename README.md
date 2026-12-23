@@ -1,5 +1,12 @@
 # Snipe for Monsters (Roblox)
 
+## Effects (v18)
+All effects are drawn by `Client/Vfx.luau`: flat shapes with a dark ink edge made of untextured Beams, discs and studded bricks. No images, particles or lights.
+- Look of each gun's shot: table `GUNS`. How a dummy breaks: `DUMMY`. Catch by rarity: `Vfx.Catch`. Size and mutation reveals: `sizeReveal`, `MUT`.
+- Limits per device: `POOLS` (FULL, PHONE, LITE, OFF). Other players' effects may use 35 % of it. The parts are deleted after 12 s without effects.
+- "Reduce motion" in the Roblox settings turns off everything that covers the screen.
+- Test: `tests/vfx/run.sh`. Pictures: `python3 research/renderer/vfx/strip.py catch NAME --arg '{1,5,8}'` -> `research/renders/v18_vfx_*.png`.
+
 ## Play it in Studio
 1. Open Roblox Studio on a computer.
 2. File > Open from File > `SnipeForMonsters.rbxlx`.
@@ -380,6 +387,14 @@ its bottom sits where the bottom of the old grip was, and the shot starts at the
 dummy is made as tall as its block version and stands on the ground. If it would be more than 1.25x as wide as the
 block version, it is made smaller. Lights and particles of the block version stay.
 
+## World look (v18)
+
+- `Server/WorldArt.luau`: trees, bushes, rocks, cliff faces, ground patches and dirt paths. The colours are at the top of the file.
+- `Server/PlotLook.luau`: skull gate, hunter's camp, training yard, and the extras each pen upgrade adds (`Tier`, levels 1 to 6).
+- `Server/Decor.luau` builds hills and lane walls, then lets `Server/ZoneDress.luau` dress each zone. If that fails, Decor plants its own props.
+- `Client/DetailLod.luau` hides folders tagged `SFMDetail` when they are far away. Never put anything that collides or carries logic in them.
+- After a change run `python3 research/renderer/check_v8.py --refresh`. It must say PASS.
+
 ## Performance (v16)
 What the game does to stay smooth with 3D models (tests: `tests/perf/run.sh`, about 4 minutes):
 - **Wild monsters** (`WildRenderer`): near ones move every frame, far ones as soon as they would be one pixel off, those off screen are
@@ -404,14 +419,30 @@ texture and one material each: 512 px, bosses 1024. Whole view on a phone: under
 monsters on screen, triangles, draw calls and memory ("-" = the game can't read that number). Press it again to remove it. Good places for a
 screenshot: the lobby with full pens, the scope at zoom 0 and at full zoom, the Index just after opening it.
 
+## Light, sky and zone moods (v18)
+Deep blue sky, warm sun from the left, cool shade, clear air near and soft blue distance; each of the 18 zones has its own mood in the scope.
+**All numbers are estimates made without Roblox: tune them once on screen.** Admin menu (F2) > SERVER > **LIGHT TUNER**: sliders change only your screen,
+`<` `>` show the lobby and all 18 zones, PRINT writes the numbers to the box and the console (F9). Send them back, or paste them yourself:
+lobby and zones into `Client/GradeData.luau`; lobby and "world" values also into `Server/Atmosphere.luau`, `pack.py` and `default.project.json`.
+- Two settings can only be changed in Studio, not by scripts: **Lighting > LightingStyle = Realistic** and **PrioritizeLightingQuality = on**. New place files
+  from `pack.py` have them; in a place you already saved, set them by hand once. If weak phones run badly, try PrioritizeLightingQuality off first.
+- Tests: `tests/look/run.sh`. Pictures of all zones: `research/renderer/lightzones.py`. Notes for artists: `research/look/light_notes.md`.
+
 ## Editing the code
 All scripts live in `src/` (Rojo layout, `default.project.json`). Rebuild the place with `python3 pack.py`.
 Mesh tests for monsters, guns and dummies (mock Roblox, no Studio): `tests/mesh/run.sh`.
 
+## Lane props (v18)
+- `Shared/PropKit.luau`: 108 props, six per zone (landmark, two medium, three small), as blocks or as imported 3D models. The zone colours at its top are also
+  read by the Blender scripts. `Server/ZoneDress.luau`: where they stand (COMP = the four hand-made layouts, PLAN = which zone uses which).
+- 3D versions: import `models/packs/SFM_props.glb` like the other packs. Without it the block versions are used.
+- Rebuild: `python3 tools/blender/props_a.py` (zones 1-6), `props_b.py` (7-12), `props_c.py` (13-18), then `pack_models.py props`. `FAST=1` = quick preview.
+- Tests: `python3 tests/props/run.py` (nothing in the way of shots or views, import, budgets). Pictures: `tests/props/sheet.py`, `tests/props/world.py`.
+
 ## Importing the 3D models (v15)
 
 1. Open the place in Studio, then **File > Import 3D**.
-2. Import `models/packs/SFM_monsters_zones1to6.glb`, `SFM_monsters_zones7to18.glb`, then `SFM_guns.glb`, then `SFM_dummies.glb`. Leave "Merge Meshes" off.
+2. Import `models/packs/SFM_monsters_zones1to6.glb`, `SFM_monsters_zones7to18.glb`, then `SFM_guns.glb`, `SFM_dummies.glb` and `SFM_props.glb`. Leave "Merge Meshes" off.
 3. Leave the imported models wherever they land and save the place. When the game starts, `Shared/ModelImport` files each model,
    stands it upright and turns it the right way (every model carries three tiny marker parts for this). No renaming or dragging.
 

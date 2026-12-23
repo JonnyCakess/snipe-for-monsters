@@ -37,6 +37,8 @@ local Decor = require(script.Parent.Decor)
 local Atmosphere = require(script.Parent.Atmosphere)
 local Signs = require(script.Parent.PlotSigns)
 local DecorExtra = require(script.Parent.DecorExtra)
+local Art = require(script.Parent.WorldArt)
+local PlotLook = require(script.Parent.PlotLook)
 
 local Layout = Config.Layout
 local P = Build.part
@@ -112,13 +114,16 @@ local PEN_GAP = 5 -- half width of the walk-in opening in the FRONT fence (local
 local DUMMY_SIGN = lv("DummySign", V3(10, BY, -20))
 local CAP_SIGN = lv("CapSign", V3(23, BY, 8))
 
-local GRASS = "62b53e"
-local DIRT = "8a5a35"
+local GRASS = Art.Grass.mid -- v18: calmer base, patches and paths on top (PlotLook)
+local DIRT = Art.Rock.mid
 -- v13 WP3 (LIVING_WORLD.md c, value steps): terrace tier k = GRASS lerped 7 % x k toward sky-green 9fc9a8 with
 -- value -3 % x k; dirt lerped 6 % x k toward 7a6a60. Decor's cliff bands continue the same ramp from tier 4.
-local TIER_GRASS = { "5fae3f", "62aa46", "63a34a", "659d50", "679756" }
-local TIER_DIRT = { "895b38", "885c3a", "875d3d", "865e3f", "855f42" }
-local ORANGE1 = "ff9d1e"
+local TIER_GRASS: { Color3 }, TIER_DIRT: { Color3 } = {}, {}
+for k = 1, 5 do
+	TIER_GRASS[k] = Color3.fromHex(Art.Grass.mid):Lerp(Color3.fromHex("9fc9a8"), 0.05 * k)
+	TIER_DIRT[k] = Color3.fromHex(Art.Rock.mid):Lerp(Color3.fromHex("7a6a60"), 0.06 * k)
+end
+local ORANGE1 = "ee9a2c"
 
 local function startCap(): number
 	return math.clamp(math.floor(tonumber(Config.StartCap) or 8), 1, MAX_SLOTS)
@@ -303,8 +308,11 @@ local function fenceLine(par: Instance, O: CFrame, x1: number, z1: number, x2: n
 	for k = 0, n do
 		local p = a + d * (k / n)
 		local post = P(par, V3(1.5, h, 1.5), O * CN(p + V3(0, h / 2, 0)), postCol, M.Plastic, { collide = true, studs = "all" })
+		-- cap: one tone with the rails, so a post is never one bare block
+		local cap = P(par, V3(1.9, 0.5, 1.9), O * CN(p + V3(0, h + 0.2, 0)), railCol, M.Plastic, { shadow = false, studs = "all" })
 		if bag then
 			table.insert(bag.posts, post)
+			table.insert(bag.rails, cap)
 		end
 	end
 	local cf = CFrame.lookAt((a + b) / 2, b)
@@ -368,14 +376,21 @@ local function terraceCliff(par: Instance, r: Random, F: CFrame, a0: number, a1:
 		-- v13 WP3: per-tier value step (TIER_GRASS / TIER_DIRT) so the plot floor stays the brightest green
 		box(par, F, a0, a1, BODY_BOTTOM, t.top - CAP, z, z1, TIER_DIRT[ti] or DIRT)
 		box(par, F, a0, a1, t.top - CAP, t.top, z, z1, TIER_GRASS[ti] or GRASS)
-		drips(par, r, F * CN(0, 0, z), a0, a1, t.top)
+		Art.Face(par, F * CN(0, 0, z), a0, a1, if ti == 1 then BY else tiersSpec[ti - 1].top - 0.5, t.top - CAP, r, {
+			rock = Art.Tones(TIER_DIRT[ti] or DIRT), grass = TIER_GRASS[ti] or GRASS, grassDark = Art.Grass.deep, rocks = 0.9, roots = 0.5,
+		})
 		if trees and t.d >= 8 then
-			local a = a0 + 6 + r:NextNumber() * 10
-			while a < a1 - 6 do
-				local before = childSet(par)
-				Build.voxelTree(par, F * CN(a, t.top, z + t.d / 2 + (r:NextNumber() - 0.5) * (t.d - 8)) * ANG(0, r:NextNumber() * 6.28, 0), 0.8 + r:NextNumber() * 0.35)
-				pcall(ambTagTree, par, before)
-				a += 22 + r:NextNumber() * 26
+			-- uneven groups, never one tree every so many studs
+			local a = a0 + 5 + r:NextNumber() * 12
+			while a < a1 - 5 do
+				local spot = F * CN(a, t.top, z + t.d * (0.45 + r:NextNumber() * 0.15))
+				if r:NextNumber() < 0.55 and a < a1 - 14 then
+					Art.Grove(par, spot, r, 0.8 + r:NextNumber() * 0.4, 11, t.d * 0.3, r:NextInteger(1, 2))
+					a += 24 + r:NextNumber() * 22
+				else
+					Art.Tree(par, spot, r, 0.8 + r:NextNumber() * 0.4, if r:NextNumber() < 0.5 then "pine" else "oak")
+					a += 13 + r:NextNumber() * 14
+				end
 			end
 		end
 		z = z1
@@ -409,19 +424,41 @@ local function buildRow(par: Instance)
 	if not okB then
 		warn("[PlotService] bounty hunter build error", errB)
 	end
-	-- two little lamp posts beside the hunter + a quest notice board next to him
-	for _, sx in ipairs({ -1, 1 }) do
-		local lp = bhPos + V3(sx * 4.5, 0, 2)
-		P(f, V3(0.8, 7, 0.8), CN(lp + V3(0, 3.5, 0)), "3a3a44", M.Plastic, { shadow = false, studs = "all" })
-		P(f, V3(1.6, 1.6, 1.6), CN(lp + V3(0, 7.6, 0)), "ffe7a0", M.Neon, { shadow = false })
+	-- v18: his camp (lantern posts, trophies, supplies) + a quest notice board next to him
+	pcall(PlotLook.HunterCamp, f, CFrame.lookAt(bhPos, bhPos + V3(0, 0, 1)))
+	-- ground dressing, the landmark gate and the front edge
+	for _, e in ipairs({
+		{ "row ground", function()
+			PlotLook.RowGround(f, CN(0, BY, 0), ROW_HALF, FRONT_GAP, PITCH, tonumber(Config.MaxPlayers) or 6, Random.new(818))
+		end },
+		{ "skull gate", function()
+			PlotLook.SkullGate(f, Decor.BankTop)
+		end },
+		{ "front edge", function()
+			-- only the lane-wide part of the plateau front face is ever visible (hills cover the rest)
+			Art.Face(f, CN(0, 0, 0), -LANE_HALF + 1, LANE_HALF - 1, 0, BY - CAP, r, { grass = GRASS, grassDark = Art.Grass.deep, rocks = 1.4, roots = 1 })
+			-- timber edging behind the strip and a post at each end
+			box(f, CFrame.identity, ss.xMin, ss.xMax, BY, BY + 0.3, ss.zMax, ss.zMax + 0.7, Art.Wood.mid, { shadow = false, studs = "all" })
+			for _, x in ipairs({ ss.xMin - 0.8, ss.xMax + 0.8 }) do
+				box(f, CFrame.identity, x - 0.7, x + 0.7, BY, BY + 3.4, ss.zMax - 0.7, ss.zMax + 0.7, Art.Wood.dark)
+				box(f, CFrame.identity, x - 0.95, x + 0.95, BY + 3.4, BY + 3.9, ss.zMax - 0.95, ss.zMax + 0.95, Art.Wood.pale, { shadow = false, studs = "all" })
+			end
+		end },
+	}) do
+		local ok, err = pcall(e[2] :: any)
+		if not ok then
+			warn("[PlotService] look error", e[1], err)
+		end
 	end
 	do
 		-- ground-level frame (y in world units); front faces +Z (toward the plots)
 		local C = CFrame.lookAt(V3(bhPos.X + 9, 0, bhPos.Z), V3(bhPos.X + 9, 0, bhPos.Z + 30)) -- beside him (not in front)
 		for _, sx in ipairs({ -2.6, 2.6 }) do
-			box(f, C, sx - 0.5, sx + 0.5, BY, BY + 6.5, -0.5, 0.5, "7a4a26")
+			box(f, C, sx - 0.5, sx + 0.5, BY, BY + 6.5, -0.5, 0.5, Art.Wood.dark)
 		end
-		box(f, C, -3.2, 3.2, BY + 2.6, BY + 6.6, -0.35, 0.35, "c99256", { collide = true, studs = "all", name = "QuestBoard" })
+		PlotLook.BoardRoof(f, C * CN(0, BY, 0), 6.4, 6.8, 2.4)
+		PlotLook.Skull(f, C * CN(0, BY + 8.8, 0), 0.9)
+		box(f, C, -3.2, 3.2, BY + 2.6, BY + 6.6, -0.35, 0.35, Art.Wood.light, { collide = true, studs = "all", name = "QuestBoard" })
 		-- notes on C's -Z side = world +Z (toward the plots)
 		for k = 0, 2 do
 			P(f, V3(1.4, 1.6, 0.1), C * CN(-1.9 + k * 1.9, BY + 4.6, -0.42) * ANG(0, 0, (k - 1) * 0.08), "f4ecd2", M.Plastic, { shadow = false, studs = "all", name = "QuestNote" })
@@ -468,7 +505,8 @@ local function buildGround(plot: Plot, par: Instance)
 	box(par, F, gx0, gx1, BODY_BOTTOM, BY - CAP, 0, DEPTH, DIRT, { collide = true, studs = "all", name = "PlateauBody" })
 	box(par, F, gx0, gx1, BY - CAP, BY, 0, DEPTH, GRASS, { collide = true, studs = "all", name = "PlateauTop" })
 	-- front face (z = 0, toward the trench/lane): solid studded dirt (v8: no brick checker) + grass drips
-	drips(par, r, F, gx0, gx1, BY)
+	-- (v18: its grass curtain is built once in buildRow, only where the lane shows it)
+	pcall(PlotLook.PlotGround, par, O * CN(0, BY, 0), r, TRAIN_ZONE)
 	-- (no caves on the plateau front face: the only tunnels in the world are the lane tunnels at Config.CaveRowZ)
 	-- the front edge: invisible walk-blocker only (the yellow shooting strip is lane-wide, built once in buildRow)
 	ledgeLine(par, F, gx0, gx1, false, true)
@@ -483,7 +521,7 @@ local function buildGround(plot: Plot, par: Instance)
 	terraceCliff(par, r, O * CN(0, 0, BACK_Z), gx0, gx1, BACK_TIERS, true)
 	-- a few bushes / flower boxes along the back cliff foot (dense, lived-in look)
 	for _, x in ipairs({ -28, -12, 12, 28 }) do -- (inside x +-37, clear of the seam fences)
-		local bush = box(par, O, x - 2.2, x + 2.2, BY, BY + 2.6, BACK_Z - 4.5, BACK_Z - 0.2, "3cbf1e", { collide = true, studs = "all" })
+		local bush = box(par, O, x - 2.2, x + 2.2, BY, BY + 2.6, BACK_Z - 4.5, BACK_Z - 0.2, Art.Grass.light, { collide = true, studs = "all" })
 		local base = (O * CN(x, BY, BACK_Z - 2.35)).Position
 		ambTag(bush, "AmbSway", { AmbPivot = base, AmbAmp = 1.2, AmbFreq = 0.35 })
 		ambTag(bush, "AmbBounce", { AmbBase = base })
@@ -623,6 +661,7 @@ local function buildTraining(plot: Plot, par: Instance)
 	else
 		warn("[PlotService] dummy sign error", dumSign)
 	end
+	pcall(PlotLook.TrainingYard, f, O * CN(0, BY, 0), DUMMY_POS)
 	f.Parent = par
 end
 
@@ -999,6 +1038,17 @@ local function setFenceLevel(plot: Plot, level: number)
 	end
 	for _, p in ipairs(fence.rails) do
 		p.Color = railCol
+	end
+	-- v18: every level also adds things around the pen (PlotLook.Tier)
+	local old = (plot :: any).tierLook
+	if old then
+		old:Destroy()
+	end
+	local ok, look = pcall(PlotLook.Tier, plot.model, plot.origin * CN(0, BY, 0), lvl, st, { x1 = PEN_X1, x2 = PEN_X2, z1 = PEN_Z1, z2 = PEN_Z2, gap = PEN_GAP, h = 3.8 })
+	if ok then
+		(plot :: any).tierLook = look
+	else
+		warn("[PlotService] tier look error", look)
 	end
 end
 

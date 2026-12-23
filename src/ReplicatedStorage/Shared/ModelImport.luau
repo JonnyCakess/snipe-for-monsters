@@ -2,7 +2,7 @@
 -- them into MonsterMeshes / GunMeshes / DummyMeshes / EggMeshes, so nobody has to drag, rename or turn anything.
 --
 -- PACK MODELS (tools/blender/pack_models.py): each MeshPart is named "SFM_<kind>_<name>" (M monster, G gun, D dummy,
---   E egg) and comes with three tiny marker parts "<name>_MO", "_MF", "_MU" (origin, one unit to the FRONT, one unit
+--   E egg, P lane prop such as SFM_P_Z01_CloverTree, see PropKit) and comes with three tiny marker parts "<name>_MO", "_MF", "_MU" (origin, one unit to the FRONT, one unit
 --   UP), plus "<name>_LO" if the pack was made with FAR=<triangles>: the cheap version shown from far away (same
 --   place, same texture; it becomes the part "Far" of the filed model). The markers tell exactly how the importer turned the model, so it is set upright facing -Z even if it fell over.
 -- SINGLE MODELS: a Model or MeshPart named "S008_Clovergeist", or an import still called "Scene" whose MeshPart has
@@ -11,7 +11,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ModelImport = {}
-local FOLDERS = { M = "MonsterMeshes", G = "GunMeshes", D = "DummyMeshes", E = "EggMeshes" }
+local FOLDERS = { M = "MonsterMeshes", G = "GunMeshes", D = "DummyMeshes", E = "EggMeshes", P = "PropMeshes" }
 local MARKS = { MO = true, MF = true, MU = true } -- (LO = the optional low-detail copy of a monster, see file())
 
 local function folder(kind: string): Instance
@@ -27,7 +27,7 @@ end
 
 -- "SFM_M_S008_Clovergeist_MF" -> "M", "S008_Clovergeist", "MF"
 function ModelImport.Parse(name: string): (string?, string?, string?)
-	local kind, rest = string.match(name, "^SFM_([MGDE])_(.+)$")
+	local kind, rest = string.match(name, "^SFM_([MGDEP])_(.+)$")
 	if not kind then
 		return nil, nil, nil
 	end
@@ -42,7 +42,7 @@ function ModelImport.Parse(name: string): (string?, string?, string?)
 	return kind, rest, nil
 end
 
-local function file(kind: string, name: string, body: BasePart, low: BasePart?)
+local function file(kind: string, name: string, body: BasePart, low: BasePart?, unit: number?)
 	local f = folder(kind)
 	local old = f:FindFirstChild(name)
 	if old then
@@ -50,6 +50,9 @@ local function file(kind: string, name: string, body: BasePart, low: BasePart?)
 	end
 	local model = Instance.new("Model")
 	model.Name = name
+	if unit then -- size of one Blender unit after the import (props keep their modelled size, see PropKit.Make)
+		model:SetAttribute("Unit", unit)
+	end
 	body.Name = "Body"
 	body.Anchored = true
 	body.Parent = model
@@ -61,7 +64,7 @@ local function file(kind: string, name: string, body: BasePart, low: BasePart?)
 	model.Parent = f
 end
 
--- roots: where to look (default: the Workspace and the four folders). Returns how many models were filed.
+-- roots: where to look (default: the Workspace and the five folders). Returns how many models were filed.
 function ModelImport.Adopt(roots: { Instance }?): number
 	local found: { [string]: any } = {}
 	local singles: { { name: string, inst: BasePart } } = {}
@@ -108,6 +111,7 @@ function ModelImport.Adopt(roots: { Instance }?): number
 				local look = f.Position - o.Position
 				local up = u.Position - o.Position
 				if look.Magnitude > 1e-4 and up.Magnitude > 1e-4 then
+					e.unit = if e.kind == "P" then look.Magnitude else nil
 					look, up = look.Unit, up.Unit
 					local right = look:Cross(up)
 					if right.Magnitude > 0.5 then
@@ -126,7 +130,7 @@ function ModelImport.Adopt(roots: { Instance }?): number
 			if e.LO and e.LO.Parent then
 				husks[e.LO.Parent] = true
 			end
-			file(e.kind, e.name, body, e.LO)
+			file(e.kind, e.name, body, e.LO, e.unit)
 			count += 1
 		end
 		if e.LO and (not body or e.kind ~= "M") then

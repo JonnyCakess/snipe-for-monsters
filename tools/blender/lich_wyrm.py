@@ -67,6 +67,6 @@ k.blob((1.5,2.4,.9),F0,e=.9,nu=8,nv=5,at=(0,-1.1,-.55),rot=(20,0,0),studs=False)
 # crown of grave iron
 for i in range(9):
     a=rad(-90+(i-4)*36); c=Vector((1.25*cos(a),.2+1.2*sin(a),1.35)); L=(2.6 if i==4 else 1.9 if i%2==0 else 1.2); k.crystal(tuple(c),tuple(c+Vector((cos(a)*L*.28,sin(a)*L*.28+.15,L))),.3,AU,seg=4,neck=.45,flare=1.25)
-k.tube([(1.3*cos(rad(a)),.2+1.25*sin(rad(a)),1.45) for a in range(0,361,36)],[.24]*11,AU,seg=4,studs=False,smooth=False)
+k.tube([(1.3*cos(rad(a)),.2+1.25*sin(rad(a)),1.45) for a in range(0,361,45)],[.24]*9,AU,seg=4,studs=False,smooth=False)
 k.group(n,T(0,-1.3,12.4,rx=6,ry=-3,s=1.12))
 k.nostuds((0,-3.5,12.3),2.4); k.glow(EY,GL2,F0); zdone(k,spots=([GL2,GD],.35))

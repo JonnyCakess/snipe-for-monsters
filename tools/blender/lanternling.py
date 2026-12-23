@@ -1,23 +1,24 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z14 import *
 # crooked branch that hangs a paper lantern where its head should be; the lantern has torn open into a mouth
-k=zsetup('S106_Lanternling',pitch=.86)
+k=zsetup('S106_Lanternling',pitch=.9)
 B,D,DD,INK,GL,F0,F1,W,GO='#ff6b4a','#d23a26','#7c1a1c','#1b0c0e','#ffe93a','#fff6b0','#ffb02e','#f3e2b8','#d9a03a'
 C=Vector((0,-1.3,8.6))
-P,Q=bark(k,[(0,2.3,4.6,1.05),(.3,3.0,7.0,1.0),(-.2,2.9,10.0,.85),(0,1.9,12.6,.72),(0,.1,13.7,.55),(0,-1.3,13.3,.4)],10,BARK,seg=8)
+P,Q=bark(k,[(0,2.3,4.6,1.05),(.3,3.0,7.0,1.0),(-.2,2.9,10.0,.85),(0,2.0,13.4,.78),(0,.3,14.9,.62),(0,-1.3,14.2,.42)],10,BARK,seg=8)
 k.tube([P[-1],C+Vector((0,0,3.6))],[.14,.14],GO,seg=5,studs=False)
 for i,(x,y,z) in ((3,(-1.3,.9,1.0)),(5,(1.1,1.0,1.1)),(7,(-.8,.6,1.6)),(8,(.7,.3,1.5))): p=P[i]; k.tube([p,p+Vector((x,y,z))*.55+Vector((0,0,.2)),p+Vector((x,y,z))],[.36,.25,.015],BARK,seg=5,studs=False,smooth=False)
-blossom(k,T(-.75,.2,14.0,rx=-25,rz=-15),.75,['#ffb7d5','#ffe6f0'],DD); blossom(k,T(.9,.9,13.5,rx=-10,rz=30),.6,['#ffb7d5','#ffe6f0'],DD)
+blossom(k,T(-.8,.1,15.0,rx=-25,rz=-15),.75,['#ffb7d5','#ffe6f0'],DD); blossom(k,T(.9,.9,14.5,rx=-10,rz=30),.6,['#ffb7d5','#ffe6f0'],DD)
 def skin(rows,col):                                                       # paper bands between dark bamboo hoops
     pr=[]
     for r,z in rows: pr+=[(r-.13,z-.07),(r-.13,z+.07)] if 0 else [(r,z)]
     return pr
 # upper half
-n=len(k.parts); G=20
-R_=[(3.35,0),(3.35,.9),(3.05,1.75),(2.4,2.5),(1.55,3.0)]
-hb.lathe(k,[(2.9,-.05)]+R_,B,seg=G,smooth=False); up=Surf(k.parts[-1])
-for r,z in R_[1:4]: hb.lathe(k,[(r-.15,z-.13),(r+.1,z),(r-.15,z+.13)],DD,seg=G,loop=True,studs=False,smooth=False)
-hb.lathe(k,[(0,2.9),(1.95,2.9),(1.95,3.3),(1.3,3.6),(0,3.65)],INK,seg=12,studs=False,smooth=False); hb.lathe(k,[(1.93,3.0),(2.08,3.1),(1.93,3.2)],GO,seg=12,loop=True,studs=False)
+n=len(k.parts); G=14
+R_=[(3.3,0),(3.4,1.05),(3.0,2.05),(2.0,2.95)]
+hb.lathe(k,[(2.9,-.05)]+R_,B,seg=G,smooth=False); up=Surf(k.parts[-1]); UP=k.parts[-1]; UP['studs']=False
+for r,z in R_[1:3]: hb.lathe(k,[(r-.15,z-.13),(r+.1,z),(r-.15,z+.13)],DD,seg=G,loop=True,studs=False,smooth=False)
+hb.lathe(k,[(0,2.85),(2.15,2.85),(2.1,3.3),(1.3,3.6),(0,3.65)],INK,seg=12,studs=False,smooth=False); hb.lathe(k,[(2.08,2.98),(2.26,3.08),(2.08,3.2)],GO,seg=12,loop=True,studs=False)
+handstuds(k,UP,test=lambda c,m:not(c.y<-1.5 and abs(c.x)<2.7 and c.z<2.4) and c.z>.1,mn=.8)
 E_=[(-1,-.3),(-.55,-.72),(.1,-.5),(.5,-.62),(1.05,.45),(.45,.35),(.05,.6),(-.35,.18)]
 for s in (1,-1):
     o=[(s*x,z) for x,z in E_][::s]; j=1 if s>0 else 1.12
@@ -30,14 +31,14 @@ k.group(n,T(*C,rx=-14))
 # lower half, hinged at the back
 n=len(k.parts)
 L_=[(3.3,0),(3.1,-.9),(2.5,-1.7),(1.6,-2.2)]
-hb.lathe(k,L_+[(1.3,-2.25)],B,seg=G,smooth=False)
+hb.lathe(k,L_+[(1.3,-2.25)],B,seg=G,smooth=False); k.parts[-1]['studs']=False; handstuds(k,k.parts[-1],test=lambda c,m:c.z>-2.15,mn=.7)
 for r,z in L_[1:3]: hb.lathe(k,[(r-.15,z-.13),(r+.1,z),(r-.15,z+.13)],DD,seg=G,loop=True,studs=False,smooth=False)
 hb.lathe(k,[(0,-2.75),(1.2,-2.75),(1.8,-2.5),(1.8,-2.15),(0,-2.1)],INK,seg=12,studs=False,smooth=False)
 hb.lathe(k,[(3.15,-.2),(3.5,-.12),(3.5,.14),(3.15,.24)],INK,seg=G,loop=True,studs=False,smooth=False)
 hb.lathe(k,[(0,-.1),(3.2,-.1),(3.15,.1),(0,.12)],'#3a0d10',seg=G,studs=False)
 for i in range(13):
     a=-90+(i-6)*19; l=(.9,1.5,.7,1.2)[i%4]; c,s=cos(rad(a)),sin(rad(a)); k.tube([(c*3.28,s*3.28,.05),(c*3.4,s*3.4,l*.5),(c*3.1,s*3.1,l+.1)],[.26,.2,.012],W,seg=4,studs=False,smooth=False)
-for x,y,h,r in ((0,-.4,2.1,1.0),(-1.5,-.9,1.4,.65),(1.55,-.7,1.6,.65)): i=len(k.parts); k.tube([(x,y,.0),(x+.1,y,h*.35),(x-.15,y,h*.7),(x+.1,y,h)],[r*.8,r,r*.5,.015],F1,seg=6,studs=False,smooth=False); paint(k,i,[F1,F1,F0],6)
+for x,y,h,r in ((0,-1.6,3.0,1.15),(-1.6,-1.5,2.2,.8),(1.65,-1.4,2.5,.8),(-.7,.3,3.0,.9),(.9,.4,2.8,.9)): i=len(k.parts); k.tube([(x,y,.0),(x+.1,y,h*.35),(x-.15,y,h*.7),(x+.1,y,h)],[r*.8,r,r*.5,.015],F1,seg=6,studs=False,smooth=False); paint(k,i,[F1,F1,F0],6)
 for i in range(5): u=i-2; k.tube([(u*.3,0,-2.6),(u*.42,-.1,-3.5),(u*.35,0,-4.3+.3*abs(u))],[.2,.26,.015],(GO,D)[i%2],seg=4,studs=False,smooth=False)
 k.group(n,T(0,2.6,0)); k.group(n,T(0,0,0,rx=27)); k.group(n,T(0,C.y+(-2.6)+5.2-2.6+0.0,C.z-1.1)@T(0,-.1,0))
 # arms and legs

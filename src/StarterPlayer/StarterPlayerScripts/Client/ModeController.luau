@@ -754,8 +754,45 @@ end
 ----------------------------------------------------------------------------
 -- shooting
 ----------------------------------------------------------------------------
+-- v18: drawn effects (Client/Vfx.luau). Optional: every call is a silent no-op without it.
+local vfxMod: any = nil
+local vfxTried = false
+local function vfx(fn: string, ...: any): any
+	if not vfxTried then
+		vfxTried = true
+		local ok, m = pcall(function()
+			return require(script.Parent:WaitForChild("Vfx", 5))
+		end)
+		if ok and type(m) == "table" then
+			vfxMod = m
+		end
+	end
+	if vfxMod and type(vfxMod[fn]) == "function" then
+		local ok, r = pcall(vfxMod[fn], ...)
+		return if ok then r else nil
+	end
+	return nil
+end
+
 local function bulletTime(from: Vector3, to: Vector3): number
 	return math.clamp(0.12 + (to - from).Magnitude / 8000, 0.12, 0.25)
+end
+
+-- where a missed shot is DRAWN to land: the shot ray only sees monsters, so the lane floor (y = 0) and the two canyon walls
+-- are worked out here. Returns the point and the ground colour of that zone, or nil (shot into the sky).
+local function missPoint(o: Vector3, d: Vector3): (Vector3?, Color3?)
+	local t = if d.Y < -1e-3 then -o.Y / d.Y else math.huge
+	local half = tonumber(Layout.LaneHalf) or 40
+	if math.abs(o.X) < half and math.abs(d.X) > 1e-3 then
+		t = math.min(t, ((if d.X > 0 then half else -half) - o.X) / d.X)
+	end
+	if t <= 1 or t > 900 then
+		return nil, nil
+	end
+	local p = o + d * t
+	local bi = Config.Biomes[Config.BiomeAt(p.Z)]
+	local ok, c = pcall(Color3.fromHex, tostring(bi and (bi.floor or bi.ground)))
+	return p, if ok then c else nil
 end
 
 local function handleShootResult(r, id, w, hitPos: Vector3, groundAtShot: Vector3?)
@@ -784,11 +821,13 @@ local function handleShootResult(r, id, w, hitPos: Vector3, groundAtShot: Vector
 		end
 		uiCall("Toast", "TOO FAR! NEED " .. Config.Format(need or 0) .. " RANGE", RED)
 		uiCall("Float", hitPos, "TOO FAR!", RED)
+		vfx("TooFar", hitPos)
 		Effects.Sound("too_far")
 	elseif r.reason == "GONE" then
 		-- someone else on the server caught it first
 		WildRenderer.Remove(id, false)
 		uiCall("Float", hitPos, "TOO SLOW!", GREY)
+		vfx("TooSlow", hitPos)
 		uiCall("Toast", "TOO SLOW! SOMEONE ELSE GOT IT", GREY)
 		Effects.Sound("too_slow")
 	end
@@ -828,6 +867,7 @@ local function startBulletCam(cam: Camera, from: Vector3, hitPos: Vector3, w: an
 		camCF = cam.CFrame,
 		fov = cam.FieldOfView,
 		color = color,
+		gun = gunIndex(),
 		alive = function()
 			return mode == "snipe" and cinematic and bulletCine
 		end,
@@ -882,7 +922,12 @@ local function snipeShoot()
 	local id = res and wildIdFrom(res.Instance) or nil
 	if id == nil then
 		task.spawn(function()
-			Effects.Bullet(from, hitPos, color, dur)
+			local land, ground = missPoint(ray.Origin, ray.Direction)
+			vfx("Muzzle", from, ray.Direction, gunIndex())
+			Effects.Bullet(from, land or hitPos, color, dur)
+			if land then
+				vfx("Miss", land, ground)
+			end
 			Effects.Sound("miss")
 		end)
 		return
@@ -938,7 +983,10 @@ local function snipeShoot()
 				BulletCam.Resolve(false) -- no answer yet: back to the scope; a late answer is still handled below
 			end
 		else
+			vfx("Muzzle", from, ray.Direction, gunIndex())
 			Effects.Bullet(from, hitPos, color, dur)
+			local sp = w and Config.Species[w.s]
+			vfx("Impact", hitPos, { color = sp and sp.color, color2 = sp and sp.color2, gun = gunIndex(), dir = ray.Direction, ground = groundAtShot and groundAtShot.Y or nil })
 		end
 		-- plain bullet / bullet cam ended early (leave, death) or timed out: wait for the answer like before
 		local t0 = os.clock()
@@ -1021,10 +1069,15 @@ local function trainFire(manual: boolean)
 
 	local cam = workspace.CurrentCamera
 	if cam then
-		Effects.Tracer(muzzlePos(cam), pos, gunColor())
+		local from = muzzlePos(cam)
+		vfx("Muzzle", from, (pos - from).Unit, gunIndex(), { size = 0.1 })
+		Effects.Tracer(from, pos, gunColor())
 	end
 	Effects.Sound("train", manual and 1.08 or 1)
-	Effects.Burst(pos, d.color, 0.4)
+	local count = vfx("TrainHit", pos, snap and snap.dum or 1, manual)
+	if count == 5 or count == 15 or count == 30 then
+		uiCall("Float", pos + Vector3.new(0, 2.5, 0), "COMBO x" .. count .. "!", Color3.fromRGB(255, 214, 64))
+	end
 	uiCall("Float", pos, "+" .. Config.Format(gain), TRAIN_RED)
 	task.delay(0.08, Effects.Sound, "pop") -- number pop
 	flashDummy(dummy)

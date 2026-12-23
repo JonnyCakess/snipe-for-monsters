@@ -11,7 +11,7 @@
 --            keeps its normal speed. The last ~45 % of the path bends onto the monster's CURRENT hit point (it walks
 --            on), so the bullet never misses visually. Camera: blends out of the scope in 0.2 s into a chase
 --            position behind / beside the bullet that slowly spirals round it (slight roll), FOV +12.
---   impact   freeze-frame 0.08 s, white 3D flash + screen flash, LEGO brick burst, impact thud, camera shake.
+--   impact   freeze-frame 0.08 s, drawn impact star by monster size + bricks (Vfx.Impact), impact thud, camera shake.
 --   hold     the camera follows the monster (small pull-back + wobble) until ModeController resolves the result
 --            (ReadyForResult() = 0.3 s after the impact). Resolve(true) = catch: wait for Cinematic's
 --            TakeHandoff() (max 2.5 s, else fly back). Resolve(false) = linger 0.4 s on the feedback text,
@@ -59,6 +59,26 @@ local function grade(fn: string, ...: any)
 	end
 end
 
+-- v18: drawn effects (Client/Vfx.luau). Optional: every call is a silent no-op without it.
+local vfxMod: any = nil
+local vfxTried = false
+local function vfx(fn: string, ...: any): any
+	if not vfxTried then
+		vfxTried = true
+		local ok, m = pcall(function()
+			return require(Client:WaitForChild("Vfx", 5))
+		end)
+		if ok and type(m) == "table" then
+			vfxMod = m
+		end
+	end
+	if vfxMod and type(vfxMod[fn]) == "function" then
+		local ok, r = pcall(vfxMod[fn], ...)
+		return if ok then r else nil
+	end
+	return nil
+end
+
 local player = Players.LocalPlayer
 
 local BulletCam = {}
@@ -85,7 +105,8 @@ local LANE_HALF = (Config.Layout and tonumber(Config.Layout.LaneHalf)) or 40
 local BRASS = Color3.fromRGB(214, 168, 62)
 local BRASS_DARK = Color3.fromRGB(150, 104, 34)
 local TIP = Color3.fromRGB(255, 236, 150)
-local PUFF = Color3.fromRGB(225, 225, 225)
+local INK = Color3.fromRGB(17, 12, 26)
+local HOOPS = 6 -- drawn hoops left behind on the fast part of the path
 
 -- sounds (added to Effects' bank; Config.SoundIds overrides still apply). Built-in client files only.
 pcall(function()
@@ -219,7 +240,7 @@ end
 
 -- LEGO bullet: brass 1x1 "brick" body with a stud on top, a darker rim at the back and a glowing neon tip.
 -- Front = -Z (CFrame.lookAt). Returns { folder, parts = {Part}, offs = {CFrame}, light, trail }
-local function buildBullet(color: Color3?)
+local function buildBullet(color: Color3?, gun: any)
 	local folder = Instance.new("Folder")
 	folder.Name = "ClientBulletCam"
 	local body = newPart("Body", BRASS, Enum.Material.SmoothPlastic, folder)
@@ -236,30 +257,37 @@ local function buildBullet(color: Color3?)
 	tip.Size = Vector3.new(0.62, 0.62, 0.62)
 	local light = Instance.new("PointLight")
 	light.Color = TIP
-	light.Brightness = 2.5
-	light.Range = 9
+	local look = vfx("GunLook", gun)
+	light.Brightness = 0.8 -- only so the brass reads in dark zones
+	light.Range = 6
 	light.Parent = tip
 	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, 0.16, 0.6)
+	a0.Position = Vector3.new(0, 0.42, 0.6)
 	a0.Parent = body
 	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -0.16, 0.6)
+	a1.Position = Vector3.new(0, -0.42, 0.6)
 	a1.Parent = body
-	local tr = Instance.new("Trail")
-	tr.Attachment0 = a0
-	tr.Attachment1 = a1
-	tr.FaceCamera = true
-	tr.LightEmission = 1
-	tr.Lifetime = 0.18
-	tr.MinLength = 0
-	tr.Color = ColorSequence.new(Color3.fromRGB(255, 250, 215), color or Color3.fromRGB(255, 196, 60))
-	tr.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
-		NumberSequenceKeypoint.new(0.3, 0.6),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	tr.WidthScale = NumberSequence.new(1, 0.1)
-	tr.Parent = body
+	-- two flat trails: the ink edge, and the gun's colour inside it
+	local trails = {}
+	for i = 1, 2 do
+		local p0, p1 = a0, a1
+		if i == 2 then
+			p0, p1 = Instance.new("Attachment"), Instance.new("Attachment")
+			p0.Position, p1.Position = Vector3.new(0, 0.24, 0.5), Vector3.new(0, -0.24, 0.5)
+			p0.Parent, p1.Parent = body, body
+		end
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = p0, p1
+		tr.FaceCamera = true
+		tr.LightEmission, tr.LightInfluence = 0, 0
+		tr.Lifetime = 0.2
+		tr.MinLength = 0
+		tr.Color = ColorSequence.new(if i == 1 then INK else (look and look.a) or color or Color3.fromRGB(255, 196, 60))
+		tr.Transparency = NumberSequence.new(0)
+		tr.WidthScale = NumberSequence.new(1, 0)
+		tr.Parent = body
+		trails[i] = tr
+	end
 	return {
 		folder = folder,
 		parts = { body, stud, rim, tip },
@@ -270,7 +298,7 @@ local function buildBullet(color: Color3?)
 			CFrame.new(0, 0, -0.68),
 		},
 		light = light,
-		trail = tr,
+		trail = trails[2],
 	}
 end
 
@@ -296,7 +324,7 @@ local function hideBullet(b)
 	b.light.Enabled = false
 end
 
--- letterbox bars + skip hint + screen flash (below the game UI: DisplayOrder 3 < 4/5)
+-- letterbox bars + skip hint (below the game UI: DisplayOrder 3 < 4/5)
 local function buildOverlay()
 	local pg = player and player:FindFirstChildOfClass("PlayerGui")
 	if not pg then
@@ -339,19 +367,11 @@ local function buildOverlay()
 	cap.MaxTextSize = 22
 	cap.Parent = hint
 	hint.Parent = bottom
-	local flash = Instance.new("Frame")
-	flash.Name = "Flash"
-	flash.BorderSizePixel = 0
-	flash.BackgroundColor3 = Color3.new(1, 1, 1)
-	flash.BackgroundTransparency = 1
-	flash.Size = UDim2.fromScale(1, 1)
-	flash.ZIndex = 2
-	flash.Parent = gui
 	gui.Parent = pg
 	local info = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(top, info, { Size = UDim2.fromScale(1, 0.075) }):Play()
 	TweenService:Create(bottom, info, { Size = UDim2.fromScale(1, 0.075) }):Play()
-	return { gui = gui, top = top, bottom = bottom, hint = hint, flash = flash }
+	return { gui = gui, top = top, bottom = bottom, hint = hint }
 end
 
 local function overlayBars(ov, on: boolean, time: number)
@@ -410,20 +430,6 @@ local function currentTarget(s): Vector3
 	return s.hit0
 end
 
-local function screenFlash(s)
-	local ov = s.overlay
-	if not ov then
-		return
-	end
-	pcall(function()
-		ov.flash.BackgroundTransparency = 0.5
-		TweenService:Create(ov.flash, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			BackgroundTransparency = 1,
-		}):Play()
-		ov.hint.Visible = false
-	end)
-end
-
 local function doImpact(s, now: number, target: Vector3, dir: Vector3, camCF: CFrame)
 	s.phase = "impact"
 	s.tImpact = now
@@ -458,9 +464,18 @@ local function doImpact(s, now: number, target: Vector3, dir: Vector3, camCF: CF
 			pcall(amb.OnShot, pos, { wildId = id })
 		end
 	end)
-	Effects.Flash(target - dir * 0.3, 3.5)
-	Effects.Burst(target - dir * 0.6, BRASS, 0.9)
-	screenFlash(s)
+	local sp = type(s.wild) == "table" and Config.Species[s.wild.s] or nil
+	local model = type(s.wild) == "table" and s.wild.model or nil
+	local tall = 6
+	pcall(function()
+		tall = model:GetExtentsSize().Y
+	end)
+	vfx("FlightLines", false)
+	vfx("Impact", target - dir * 0.6, { height = tall, color = sp and sp.color, color2 = sp and sp.color2, gun = s.gun, model = model,
+		ground = s.impactGround and s.impactGround.Y or nil, dir = dir })
+	if s.overlay then
+		s.overlay.hint.Visible = false
+	end
 end
 
 local function startReturn(s, now: number)
@@ -522,6 +537,13 @@ local function step(dt: number)
 		cam.CFrame = cf
 		cam.FieldOfView = s.fov0 + FOV_ADD * smooth01(t / 0.25) * (1 - 0.5 * slow)
 		Effects.Loop("bullet_whoosh", 1, 0.8 + 0.9 * u, 10)
+		-- drawn hoops on the fast part, speed lines at the edges of the screen; both gone in the slow motion
+		vfx("FlightLines", u > 0.06 and u < SLOW_FROM, s.color)
+		local nth = math.floor(u / SLOW_FROM * HOOPS)
+		if nth > s.hoop and nth < HOOPS and not s.skip then
+			s.hoop = nth
+			vfx("Hoop", pos + dir * 2, dir, s.gun)
+		end
 		if u >= 1 then
 			doImpact(s, now, target, dir, cf)
 		end
@@ -589,6 +611,7 @@ cleanup = function(reason: string)
 		RunService:UnbindFromRenderStep(RENDER_NAME)
 	end)
 	Effects.Loop("bullet_whoosh", 0, nil, 14)
+	vfx("FlightLines", false)
 	release(s.id)
 	if s.bullet then
 		pcall(function()
@@ -619,7 +642,7 @@ end
 -- public
 ----------------------------------------------------------------------------
 -- opts = { from: Vector3 (muzzle), hit: Vector3 (raycast hit on the wild), wild = WildRenderer entry?, id = wild id?,
---   camCF: CFrame (scope camera now), fov: number, color: Color3?, alive: () -> boolean (false = abort),
+--   camCF: CFrame (scope camera now), fov: number, color: Color3?, gun: number? (its Vfx look), alive: () -> boolean (false = abort),
 --   getReturn: () -> (CFrame, number) (live scope camera pose / FOV), onFinish: (reason: string) -> () }
 -- reason: "returned" | "handoff" | "aborted" | "timeout". Returns a token, or nil when no bullet cam was started.
 function BulletCam.Start(opts): number?
@@ -649,7 +672,10 @@ function BulletCam.Start(opts): number?
 		from = opts.from,
 		hit0 = opts.hit,
 		dir0 = d.Unit,
+		color = opts.color,
 		wild = opts.wild,
+		gun = opts.gun,
+		hoop = 0,
 		id = opts.id,
 		localHit = nil :: Vector3?,
 		cam0 = opts.camCF,
@@ -669,7 +695,7 @@ function BulletCam.Start(opts): number?
 	end
 	session = s
 	hold(opts.id)
-	local okB, b = pcall(buildBullet, opts.color)
+	local okB, b = pcall(buildBullet, opts.color, opts.gun)
 	if okB and b then
 		s.bullet = b
 		placeBullet(b, CFrame.lookAt(opts.from, opts.from + s.dir0))
@@ -685,7 +711,7 @@ function BulletCam.Start(opts): number?
 		end)
 		s.hidMouse = true
 	end
-	pcall(Effects.Flash, opts.from, 0.8)
+	vfx("Muzzle", opts.from + s.dir0 * 6, s.dir0, opts.gun) -- ahead of the gun: the chasing camera flies through it
 	pcall(function()
 		RunService:UnbindFromRenderStep(RENDER_NAME)
 	end)
@@ -757,7 +783,7 @@ function BulletCam.Resolve(ok: boolean)
 	s.tResolved = os.clock()
 	release(s.id)
 	if not ok and s.impactPos then
-		Effects.Burst(s.impactPos - (s.impactDir or s.dir0) * 0.5, PUFF, 0.6)
+		-- (ModeController draws TOO FAR / TOO SLOW at the impact point)
 	end
 end
 

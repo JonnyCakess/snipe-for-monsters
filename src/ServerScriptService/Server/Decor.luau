@@ -20,6 +20,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Build = require(script.Parent.Build)
 local Extra = require(script.Parent.DecorExtra)
+local Art = require(script.Parent.WorldArt)
 
 local Layout = Config.Layout
 local M = Enum.Material
@@ -42,6 +43,20 @@ end
 local V3 = Vector3.new
 local CN = CFrame.new
 local ANG = CFrame.Angles
+
+-- zone props (PROPS, optional): see research/look/world_plan.md for the contract
+local ZoneDress: any = nil
+do
+	local inst = script.Parent:FindFirstChild("ZoneDress")
+	if inst then
+		local ok, mod = pcall(require, inst)
+		if ok and type(mod) == "table" and type(mod.Dress) == "function" then
+			ZoneDress = mod
+		elseif not ok then
+			warn("[Decor] ZoneDress not loaded", mod)
+		end
+	end
+end
 
 local Decor = {}
 Decor.Props = Extra.Props
@@ -99,14 +114,14 @@ local TOP_T = 2 -- studded top slab thickness
 local S1_TOP = TH + 2.5
 local S1_IN = math.max(18, TD + 2)
 local UP_BOT = S1_TOP - TOP_T -- bottom of every higher step body over the tunnel strip (rests on the slab)
-local STEP_OFF = { 0, 8, 16, 24 } -- wall step inner faces (offset from |x| = LH)
-local STEP_TOP = { S1_TOP, math.max(21, S1_TOP + 5), math.max(27, S1_TOP + 11), WT }
-local STEP_OUT = 40 -- wall step bodies reach |x| = LH + STEP_OUT (tucks under the first highland tier)
+-- v18: fewer, taller, uneven steps (was 4 even ones of 6 studs: read as stripes) with ledges wide enough for groves
+local STEP_OFF = { 0, 8, 20 } -- wall step inner faces (offset from |x| = LH)
+local STEP_TOP = { S1_TOP, S1_TOP + 7.5, WT + 2 }
+local STEP_OUT = 50 -- wall step bodies reach |x| = LH + STEP_OUT (tucks under the first highland tier)
 -- highland tiers behind the walls: inner offset range, top range (all reach |x| = LH + HL_OUT)
 local HL = {
-	{ off = { 34, 38 }, top = { 42, 46 } },
-	{ off = { 52, 60 }, top = { 52, 57 } },
-	{ off = { 78, 92 }, top = { 62, 70 } },
+	{ off = { 42, 48 }, top = { 48, 54 } },
+	{ off = { 72, 86 }, top = { 63, 72 } },
 }
 local HL_OUT = 290 -- |x| = 330 along the lane (mountain ring starts at 310)
 local ROW_SIDE = RH + 24 -- WORLD-PLOT plateau side ends reach |x| = RH + 24 (v9: 328) (= foot of the side cliff bands)
@@ -119,10 +134,8 @@ local TRENCH_TIERS = {
 	{ off = 0, top = RIM }, -- first step: plateau height, face flush with the plateau front face at z = TZ (= 0)
 	{ off = STEP_OFF[2], top = STEP_TOP[2] },
 	{ off = STEP_OFF[3], top = STEP_TOP[3] },
-	{ off = STEP_OFF[4], top = STEP_TOP[4] },
-	{ off = 36, top = 44 },
-	{ off = 56, top = 54 },
-	{ off = 84, top = 66 },
+	{ off = 45, top = 51 },
+	{ off = 78, top = 67 },
 }
 -- WORLD-PLOT back cliffs / plateau side ends reach this world z (v7b: plots start Layout.FrontGap behind the ledge;
 -- v9: PlotService's ROW_BACK = Layout.PlotDeep -> world FrontGap + PlotDeep = 140)
@@ -185,7 +198,7 @@ local function block(par: Instance, x0: number, x1: number, z0: number, z1: numb
 	local y0 = bottom or -1
 	local bodyH = top - TOP_T - y0
 	local body = P(par, V3(xb - xa, bodyH, zb - za), CN((xa + xb) / 2, y0 + bodyH / 2, (za + zb) / 2), dirt, M.Plastic, COL)
-	local L = 0.3
+	local L = 0.8
 	if lip == "x+" then
 		xb += L
 	elseif lip == "x-" then
@@ -244,6 +257,12 @@ local function look(b: number): Look
 	local key = Decor.ResolveProp(biome.prop)
 	local theme = Extra.Themes[key] or Extra.Themes.tree
 	local ground = vivid(hexOr(biome.ground, "5ec43c"))
+	-- v18: a zone may name its floor itself (Config floor: dark zones that still show studs, tinted snow under white
+	-- monsters); its ledges then follow that colour too. Grade.luau reads the same field.
+	local own: Color3? = if type(biome.floor) == "string" then hexOr(biome.floor, "5cab3c") else nil
+	if own then
+		ground = own
+	end
 	local path = vivid(hexOr(biome.path, "8fd65a"))
 	-- v13 WP3 figure-ground (LIVING_WORLD.md c): the lane FLOOR is one value step below the monsters (S x0.85,
 	-- V x0.9, and V -0.08 more when a species of this biome has the floor's hue + value, e.g. pink on Candy,
@@ -261,12 +280,18 @@ local function look(b: number): Look
 			break
 		end
 	end
+	if own then
+		gh, fs, fv = own:ToHSV()
+	end
 	local dirt = hexOr(biome.dirt or theme.dirt, "8a5a35")
 	local dh_, ds_, dv_ = dirt:ToHSV()
 	dirt = Color3.fromHSV(dh_, ds_, math.min(dv_, math.max(WALL_V_MIN, fv - WALL_STEP)))
 	-- v13: terrace tops a step softer than the vivid ground (they out-shone the plots and the monsters)
 	local th, ts, tv = ground:Lerp(path, 0.12):ToHSV()
 	local topCol = Color3.fromHSV(th, ts * 0.82, tv * 0.88)
+	if b == 1 then
+		topCol = Color3.fromHex(Art.Grass.mid)
+	end
 	local lk = {
 		biome = biome,
 		key = key,
@@ -284,20 +309,14 @@ end
 ----------------------------------------------------------------------------
 -- Face decor (cf at the foot of a face, local -Z = toward the canyon, X along the face)
 ----------------------------------------------------------------------------
--- grass "drip" hanging down a face below its top edge
-local function drip(par: Instance, cf: CFrame, top: number, r: Random, col: Color3)
-	local dh = rnd(r, 1.8, 3.4)
-	local dz = rnd(r, 3, 7)
-	P(par, V3(dz, dh, 0.9), cf * CN(0, top - TOP_T - dh / 2 + 0.4, -0.35), col, M.Plastic, SS)
-	if r:NextNumber() < 0.5 then
-		local d2 = rnd(r, 1.2, 2)
-		P(par, V3(dz * 0.45, d2, 0.9), cf * CN(jit(r, dz * 0.25), top - TOP_T - dh - d2 / 2 + 0.6, -0.35), col, M.Plastic, SS)
-	end
-end
-
-local LEAF_A, LEAF_B, TRUNK = "5ee84a", "3fc42f", "9a5f33"
-local function tree(par: Instance, r: Random, pos: Vector3, s: number)
-	pcall(Extra.Voxel.tree, par, CN(pos), r, s, LEAF_A, LEAF_B, TRUNK)
+-- v18: dressed rock face (Art.Face): dark foot, rock blocks, jagged grass curtain. p = a point on the face plane at
+-- Y 0, out = unit vector out of the rock, a0..a1 = extent to the left / right of p, y0..y1 = visible rock.
+local function dress(par: Instance, p: Vector3, out: Vector3, a0: number, a1: number, y0: number, y1: number, r: Random, dirt: Color3, grass: Color3, o: any?)
+	local opt = o or {}
+	opt.rock = Art.Tones(dirt)
+	opt.grass = grass
+	opt.grassDark = Art.Tones(grass).dark
+	Art.Face(par, CFrame.lookAt(p, p + out), a0, a1, y0, y1, r, opt)
 end
 
 
@@ -360,9 +379,9 @@ local function buildTunnelStrip(folder: Instance, b: number, side: number, lk: L
 			local zc = (za + zb) / 2
 			local x, w = cx(0, S1_IN)
 			P(folder, V3(w, pillarH, L), CN(x, -1 + pillarH / 2, zc), lk.dirt, M.Plastic, COL)
-			if L > 9 and r:NextNumber() < 0.75 then
-				local p = V3(side * LH, 0, zc + jit(r, L / 2 - 4))
-				drip(folder, CFrame.lookAt(p, p - V3(side, 0, 0)), S1_TOP, r, lk.topCol)
+			if L > 5 then
+				-- between two rims: rims are 1.6 wide, so stay 2 studs off the openings
+				dress(folder, V3(side * LH, 0, zc), V3(-side, 0, 0), -L / 2 + 2, L / 2 - 2, 0, UP_BOT, r, lk.dirt, lk.topCol, { rocks = 0.9, curtain = 0.85 })
 			end
 		end
 	end
@@ -394,7 +413,11 @@ end
 ----------------------------------------------------------------------------
 -- One biome of the lane
 ----------------------------------------------------------------------------
-type Face = { side: number, za: number, zb: number, x: number, top: number, prev: number, k: number, depth: number }
+type Ledge = { side: number, za: number, zb: number, x0: number, x1: number, top: number, tier: number }
+
+-- lane-side ledges of the corner terraces (filled by buildTrench): they belong to zone 1, and to zone 2 up to CZ
+local cornerLedges: { Ledge } = {}
+local cornerGroves: { (Instance) -> () } = {} -- Decor's own trees there, planted only if ZoneDress leaves zone 1 alone
 
 local function buildValleyBiome(root: Instance, b: number)
 	local lk = look(b)
@@ -412,102 +435,121 @@ local function buildValleyBiome(root: Instance, b: number)
 		end
 	end
 
-	-- floor (one studded part, 2-tone checker)
+	-- floor (one studded part + big soft patches one small step darker / lighter; v18)
 	local len = near - far
-	local floor = P(folder, V3(LH * 2, 4, len), CN(0, -2, (near + far) / 2), lk.floor, M.Plastic,
-		{ collide = true, name = "Path", studs = "all" })
+	P(folder, V3(LH * 2, 4, len), CN(0, -2, (near + far) / 2), lk.floor, M.Plastic, { collide = true, name = "Path", studs = "all" })
+	do
+		local fh, fs, fv = lk.floor:ToHSV()
+		local deep = Color3.fromHSV(fh, math.min(1, fs * 1.06), fv * 0.94)
+		local pale = Color3.fromHSV(fh, fs * 0.94, math.min(1, fv * 1.05))
+		if lk.key == "void" then
+			-- the void has ground: broken slabs of violet stone with light edges, star-coloured studs between them
+			for k = 1, 8 do
+				local w, d = rnd(r, 15, 30), rnd(r, 11, 17)
+				local x, z = (if k % 2 == 0 then 1 else -1) * rnd(r, 3, LH - w / 2 - 3), near - (k - 0.5) * len / 8 + jit(r, 2)
+				-- the same broken outline twice: the lower, lighter one peeps out on the sunny side only
+				local seed = r:NextInteger(1, 1e6)
+				Art.Patch(folder, CFrame.identity, x - 0.7, z + 0.6, w, d, Color3.fromHSV(fh, fs * 0.72, fv * 1.4), Random.new(seed), 0.05)
+				Art.Patch(folder, CFrame.identity, x, z, w, d, Color3.fromHSV(fh, fs * (if k % 3 == 0 then 1.1 else 0.9), fv * (if k % 3 == 0 then 0.84 else 1.13)), Random.new(seed), 0.1)
+			end
+			for k = 1, 9 do
+				local cx, cz = jit(r, LH - 7), near - (k - 0.4) * len / 9
+				for i = 1, r:NextInteger(2, 4) do
+					local w = if i == 1 then 1.3 else 0.7
+					P(folder, V3(w, 0.3, w), CN(cx + jit(r, 4), 0.02, cz + jit(r, 3)), pick(r, { "f4e6b0", "b9e4f2", "e6c4ea", "f2f0ff" }), M.Plastic, SS)
+				end
+			end
+		end
+		for k = 1, if lk.key == "void" then 0 else 5 do
+			local w, d = rnd(r, 18, 34), rnd(r, 14, 26)
+			Art.Patch(folder, CFrame.identity, jit(r, LH - w / 2 - 1), near - (k - 0.5) * len / 5 + jit(r, 3), w, d,
+				if k % 2 == 1 then deep else pale, r, if k % 2 == 1 then 0.05 else 0.1)
+		end
+	end
 
 	-- step 1 with the tunnel rows, both sides, the whole biome
 	for _, side in ipairs({ -1, 1 }) do
 		buildTunnelStrip(folder, b, side, lk, near, far, r)
 	end
 
-	-- steps 2..4 + highlands: beyond the trench corner zone (z < CZ)
+	-- steps 2..3 + highlands: beyond the trench corner zone (z < CZ). Every ledge is collected for the props.
 	local wz0 = math.min(near, CZ)
 	local isEnd = b == nB
+	local ledges: { Ledge } = {}
+	for _, L in ipairs(cornerLedges) do
+		local za, zb = math.min(L.za, near), math.max(L.zb, far)
+		if za - zb > 4 then
+			table.insert(ledges, { side = L.side, za = za, zb = zb, x0 = L.x0, x1 = L.x1, top = L.top, tier = L.tier })
+		end
+	end
+	-- cliff blocks and grass curtains of steps and highlands: gone in the haze anyway, so hidden beyond 600 studs
+	local fd = Art.Detail(folder, V3(0, 25, (near + far) / 2), 600)
 	if far < wz0 - 1 then
-		local faces: { Face } = {}
 		for _, side in ipairs({ -1, 1 }) do
 			local lip = if side > 0 then "x-" else "x+"
+			local out = V3(-side, 0, 0)
 			-- dirt filler behind the tunnel strip, under step 2 (x LH + S1_IN .. LH + STEP_OUT)
 			P(folder, V3(STEP_OUT - S1_IN, UP_BOT + 2, wz0 - far), CN(side * (LH + (S1_IN + STEP_OUT) / 2), -1 + (UP_BOT + 2) / 2,
 				(wz0 + far) / 2), lk.dirt, M.Plastic, COL)
-			for k = 2, 4 do
-				local cz = cuts(r, wz0, far, if k <= 2 then 24 else 30, if k <= 2 then 46 else 60)
+			table.insert(ledges, { side = side, za = wz0, zb = far, x0 = side * LH, x1 = side * (LH + STEP_OFF[2]), top = S1_TOP, tier = 1 })
+			for k = 2, 3 do
+				local cz = cuts(r, wz0, far, 26, 52)
 				for i = 1, #cz - 1 do
 					local za, zb = cz[i], cz[i + 1]
-					local off = STEP_OFF[k] + jit(r, 1.5)
-					local top = STEP_TOP[k] + (if k == 4 then (if r:NextNumber() < 0.3 then 2 else 0) else r:NextInteger(-1, 1))
+					local off = STEP_OFF[k] + jit(r, 2)
+					local top = STEP_TOP[k] + (if k == 3 then r:NextInteger(-3, 3) else r:NextInteger(-1, 2))
 					local x0 = side * (LH + off)
-					local x1 = side * (LH + STEP_OUT)
-					block(folder, x0, x1, za, zb, top, lk.dirt, lk.topCol, lip, UP_BOT)
-					local prev = STEP_TOP[k - 1] - 1
-					table.insert(faces, { side = side, za = za, zb = zb, x = x0, top = top, prev = prev, k = k,
-						depth = (if k < 4 then STEP_OFF[k + 1] else 34) - off })
+					block(folder, x0, side * (LH + STEP_OUT), za, zb, top, lk.dirt, lk.topCol, lip, UP_BOT)
+					dress(fd, V3(x0, 0, (za + zb) / 2), out, (zb - za) / 2, (za - zb) / 2, STEP_TOP[k - 1] - 0.5, top - TOP_T, r,
+						lk.dirt, lk.topCol, { rocks = if k == 3 then 1.1 else 0.5, roots = if k == 3 then 0.35 else 0 })
+					table.insert(ledges, { side = side, za = za, zb = zb, x0 = x0, x1 = side * (LH + (if k == 2 then STEP_OFF[3] else HL[1].off[1])), top = top, tier = k })
 				end
 			end
-			-- highlands: 3 broken tiers rising behind the wall top, out to |x| = LH + HL_OUT
+			-- highlands: 2 broken tiers behind the wall top, out to |x| = LH + HL_OUT
 			for j, t in ipairs(HL) do
 				local zEnd = if isEnd then far - 40 else far
 				local cz = cuts(r, wz0, zEnd, 40, 76)
 				for i = 1, #cz - 1 do
+					local za, zb = cz[i], cz[i + 1]
 					local off = rnd(r, t.off[1], t.off[2])
 					local top = math.floor(rnd(r, t.top[1], t.top[2]) + 0.5)
 					local x0 = side * (LH + off)
-					local grass = Build.shade(lk.topCol, -0.04 * j)
-					block(folder, x0, side * (LH + HL_OUT), cz[i], cz[i + 1], top, lk.dirt, grass, lip, UP_BOT)
-					local zA, zB = math.max(cz[i], cz[i + 1]), math.min(cz[i], cz[i + 1])
-					local nT = if j == 3 then (if r:NextNumber() < 0.5 then 1 else 0) else 1
-					for _ = 1, nT do
-						local pz = rnd(r, zB + 5, zA - 5)
-						local px = side * (LH + off + rnd(r, 6, if j < 3 then 16 else 40))
-						local pos = V3(px, top, pz)
-						if r:NextNumber() < 0.55 then
-							tree(folder, r, pos, rnd(r, 1.1, 1.6))
-						else
-							place(big, CFrame.lookAt(pos, pos - V3(side, 0, 0)), rnd(r, 1.2, 1.6))
-						end
-					end
-					if j < 3 and r:NextNumber() < 0.3 then
-						local w = rnd(r, 6, 12)
-						local h = rnd(r, 3, 7)
-						local px = side * (LH + off + rnd(r, 10, 30))
-						local pz = rnd(r, zB + 8, zA - 8)
-						local d = w * rnd(r, 0.7, 1.2)
-						P(folder, V3(w, h, d), CN(px, top + h / 2 - 0.2, pz), Build.shade(lk.dirt, 0.04), M.Plastic, ST)
-						P(folder, V3(w + 0.4, 1.4, d + 0.4), CN(px, top + h + 0.5, pz), grass, M.Plastic, SS)
-					end
+					local grass = Build.shade(lk.topCol, -0.05 * j)
+					block(folder, x0, side * (LH + HL_OUT), za, zb, top, lk.dirt, grass, lip, UP_BOT)
+					dress(fd, V3(x0, 0, (za + zb) / 2), out, (zb - za) / 2, (za - zb) / 2, (if j == 1 then STEP_TOP[3] - 3 else HL[1].top[1]), top - TOP_T, r,
+						lk.dirt, grass, { rocks = 0.4, curtain = 0.6, foot = false })
+					table.insert(ledges, { side = side, za = za, zb = zb, x0 = x0, x1 = side * (LH + (if j == 1 then HL[2].off[1] else off + 40)), top = top, tier = 3 + j })
 				end
 			end
 		end
+	end
 
-		-- grass drips on the step 2 / 3 faces (never on the tunnel strip)
-		for _ = 1, 6 do
-			local f = pick(r, faces)
-			if f.k <= 3 and f.za - f.zb > 10 then
-				local z = rnd(r, f.zb + 4, f.za - 4)
-				local p = V3(f.x, 0, z)
-				drip(folder, CFrame.lookAt(p, p - V3(f.side, 0, 0)), f.top, r, lk.topCol)
+	-- props: ZoneDress (PROPS) dresses the zone; else groups of the zone's own props, never evenly spaced
+	local dressed = false
+	if ZoneDress then
+		local ok, res = pcall(ZoneDress.Dress, folder, b, { near = near, far = far, laneHalf = LH, rng = r, look = lk, ledges = ledges })
+		if ok then
+			dressed = res == true
+		else
+			warn("[Decor] ZoneDress error", b, res)
+		end
+	end
+	if not dressed then
+		if b == 1 then
+			for _, plant in ipairs(cornerGroves) do
+				plant(folder)
 			end
 		end
-
-		-- props on the step tops (steps 2..4; the tunnel strip and the lane floor stay clear)
-		local perStep = { 0, 1, 1, 1 }
-		for _, side in ipairs({ -1, 1 }) do
-			for k = 2, 4 do
-				for _ = 1, perStep[k] do
-					local f = pick(r, faces)
-					for _ = 1, 6 do
-						if f.side == side and f.k == k and f.za - f.zb > 10 then
-							break
-						end
-						f = pick(r, faces)
-					end
-					if f.side == side and f.k == k and f.za - f.zb > 10 then
-						local out = f.depth / 2 + jit(r, 0.8)
-						local pos = V3(f.x + side * out, f.top, rnd(r, f.zb + 5, f.za - 5))
-						place(big, CFrame.lookAt(pos, pos - V3(side, 0, 0)), rnd(r, 0.6, 0.85))
-					end
+		for _, L in ipairs(ledges) do
+			local span, depth = L.za - L.zb, math.abs(L.x1 - L.x0)
+			if L.tier >= 2 and span > 14 and r:NextNumber() < (if L.tier == 2 then 0.45 elseif L.tier == 5 then 0.85 else 0.75) then
+				local n = if L.tier == 2 then 1 else r:NextInteger(1, 3)
+				local zc = rnd(r, L.zb + 8, L.za - 8)
+				for i = 1, n do
+					local s = if L.tier == 2 then rnd(r, 0.55, 0.75) elseif L.tier == 3 then rnd(r, 0.75, 1.1) else rnd(r, 1.1, 1.7)
+					local pos = V3(L.x0 + L.side * math.clamp(depth * rnd(r, 0.35, 0.65), 4, depth), L.top,
+						math.clamp(zc + (i - (n + 1) / 2) * 9 * s + jit(r, 2), L.zb + 4, L.za - 4))
+					place(big, CFrame.lookAt(pos, pos - V3(L.side, 0, 0)), s)
 				end
 			end
 		end
@@ -532,8 +574,11 @@ local function buildTrench(root: Instance)
 
 	local grass0 = lk.topCol
 	local dirtA = lk.dirt
+	table.clear(cornerLedges)
+	table.clear(cornerGroves)
 	for _, side in ipairs({ -1, 1 }) do
-		local laneFace = if side > 0 then Enum.NormalId.Left else Enum.NormalId.Right
+		-- tunnel wall top: starts behind the skull gate's pillars (z -2..-8)
+		table.insert(cornerLedges, { side = side, za = TZ - 9, zb = CZ, x0 = side * LH, x1 = side * (LH + STEP_OFF[2]), top = S1_TOP, tier = 1 })
 		for k, t in ipairs(TRENCH_TIERS) do
 			-- tier 1 starts behind the tunnel strip; higher tiers start at their lane-wall offset
 			local a0 = if k == 1 then S1_IN else t.off
@@ -545,9 +590,8 @@ local function buildTrench(root: Instance)
 			end
 			for i, sg in ipairs(segs) do
 				local da, db = sg[1], sg[2] -- distance from the lane edge (|x| - LH)
-				local zoff = if k == 1 or i == 1 then t.off else t.off + jit(r, 2)
-				local top = if k == 1 then t.top elseif k <= 4 then t.top + (if i == 1 then 0 else r:NextInteger(-1, 1))
-					else t.top + r:NextInteger(-2, 2)
+				local zoff = if k == 1 or i == 1 then t.off else t.off + jit(r, if k == 2 then 1.5 else 4)
+				local top = if k == 1 or i == 1 then t.top else t.top + r:NextInteger(if k == 2 then -1 else -3, if k == 2 then 1 else 4)
 				-- coplanar-safe with the lane's own step tops at the CZ seam
 				if k > 1 and i > 1 then
 					top += 0.25
@@ -564,34 +608,43 @@ local function buildTrench(root: Instance)
 					xa = xs
 				end
 				block(f, xa, xb, zFace, CZ, top, dirt, grass, if k == 1 then nil else "z+", bottom)
-				-- grass drips on the +Z faces seen from the ledge (tier 1's face is buried in the plateau when TZ = 0)
 				local x0, x1 = math.min(da, db), math.max(da, db)
-				if k <= 3 and x1 - x0 > 14 and (k > 1 or TZ < -0.5) then
-					local nD = if k == 1 then 2 else 1
-					for _ = 1, nD do
-						local px = side * (LH + rnd(r, x0 + 5, x1 - 5))
-						if math.abs(px) < RH - 6 then
-							local p = V3(px, 0, zFace)
-							drip(f, CFrame.lookAt(p, p + V3(0, 0, 1)), top, r, grass)
-						end
-					end
+				if k > 1 then
+					dress(f, V3(side * (LH + (x0 + x1) / 2), 0, zFace), V3(0, 0, 1), -(x1 - x0) / 2, (x1 - x0) / 2, TRENCH_TIERS[k - 1].top - 0.5,
+						top - TOP_T, r, dirt, grass, { rocks = 1, roots = 0.3, curtain = 0.8 })
 				end
-				-- (no decorative caves on the trench front faces: the only tunnels are the lane tunnels)
-				if k >= 3 then
-					-- props / trees on the tier tops
-					local nT = if k >= 5 then 1 else (if r:NextNumber() < 0.6 then 1 else 0)
-					for _ = 1, nT do
-						local px = side * (LH + rnd(r, x0 + 5, x1 - 5))
-						local nextOff = if k < #TRENCH_TIERS then TRENCH_TIERS[k + 1].off else t.off + 30
-						local pz = zFace - rnd(r, 3, math.max(4, nextOff - t.off - 3))
-						if math.abs(px) < RH + 10 then
-							local pos = V3(px, top, pz)
-							if k >= 5 or r:NextNumber() < 0.6 then
-								tree(f, r, pos, rnd(r, 1.1, 1.6))
-							else
-								pcall(Extra.Props[lk.key] or Extra.Props.tree, f, CFrame.lookAt(pos, pos + V3(0, 0, 1)), r, rnd(r, 0.7, 0.9), {})
+				if i == 1 and k > 1 then
+					-- the short end that looks into the lane
+					dress(f, V3(side * (LH + da), 0, (zFace + CZ) / 2), V3(-side, 0, 0), (CZ - zFace) / 2, (zFace - CZ) / 2,
+						(if k == 2 then S1_TOP else TRENCH_TIERS[k - 1].top) - 0.5, top - TOP_T, r, dirt, grass, { rocks = 0.8, roots = 0.3 })
+				end
+				if i == 1 and k > 1 then
+					local nx = if k < #TRENCH_TIERS then TRENCH_TIERS[k + 1].off else t.off + 40
+					table.insert(cornerLedges, { side = side, za = zFace, zb = CZ, x0 = side * (LH + t.off), x1 = side * (LH + nx), top = top, tier = k })
+				end
+				-- groves on the tier tops (tier 1 = the boards' ground right of the lane: only at its far end)
+				local nextOff = if k < #TRENCH_TIERS then TRENCH_TIERS[k + 1].off else t.off + 40
+				local depth = nextOff - t.off
+				local p = if k == 1 then 0 elseif k == 2 then 0.5 else 1
+				if r:NextNumber() < p and x1 - x0 > 16 then
+					local function plant(f: Instance)
+						local pos = V3(side * (LH + rnd(r, x0 + 9, x1 - 9)), top, zFace - depth * rnd(r, 0.42, 0.6))
+						local cf = CFrame.lookAt(pos, pos + V3(0, 0, 1))
+						if k == 2 then
+							Art.Tree(f, cf, r, rnd(r, 0.6, 0.8), pick(r, { "oak", "birch" }))
+							Art.Bush(f, cf * CN(5, 0, 0), r, 0.8)
+						else
+							Art.Grove(f, cf, r, rnd(r, 0.95, 1.35) + 0.08 * k, if k == 3 then 13 else 20, depth * 0.35, r:NextInteger(2, 3), k == 5)
+							if x1 - x0 > 44 then
+								local q = V3(side * (LH + (if pos.X * side - LH > (x0 + x1) / 2 then x0 + 9 else x1 - 9)), top, zFace - depth * rnd(r, 0.3, 0.7))
+								Art.Grove(f, CFrame.lookAt(q, q + V3(0, 0, 1)), r, rnd(r, 0.8, 1.2), 9, depth * 0.3, r:NextInteger(1, 2), k == 5)
 							end
 						end
+					end
+					if i == 1 then
+						table.insert(cornerGroves, plant) -- lane side: zone 1 decides
+					else
+						plant(f)
 					end
 				end
 			end
@@ -624,7 +677,7 @@ local function buildValleyEnd(root: Instance)
 	local f = Instance.new("Folder")
 	f.Name = "ValleyEnd"
 	local hw = LH + STEP_OUT
-	for k = 1, 4 do
+	for k = 1, #STEP_TOP do
 		block(f, -hw, hw, far - STEP_OFF[k], far - STEP_OUT, STEP_TOP[k] - 0.06, lk.dirt, lk.topCol, if k > 1 then "z+" else nil)
 	end
 	local hx = LH + HL_OUT
@@ -632,8 +685,8 @@ local function buildValleyEnd(root: Instance)
 		local top = math.floor((t.top[1] + t.top[2]) / 2 + 0.5)
 		block(f, -hx, hx, far - t.off[1], far - HL_OUT, top, lk.dirt, Build.shade(lk.topCol, -0.04 * j), "z+")
 	end
-	for _, x in ipairs({ -28, 24 }) do
-		drip(f, CFrame.lookAt(V3(x, 0, far), V3(x, 0, far + 1)), STEP_TOP[1], r, lk.topCol)
+	for k = 1, #STEP_TOP do
+		dress(f, V3(0, 0, far - STEP_OFF[k]), V3(0, 0, 1), -hw, hw, (if k == 1 then 0 else STEP_TOP[k - 1]), STEP_TOP[k] - TOP_T, r, lk.dirt, lk.topCol, {})
 	end
 	local big = Extra.Props[lk.key] or Extra.Props.tree
 	local ctx = { lights = 2, palette = lk.biome.palette }
@@ -684,17 +737,16 @@ end
 ----------------------------------------------------------------------------
 -- WORLD: cliff bands behind / beside the plot row, ring of voxel mountains, hidden ground
 ----------------------------------------------------------------------------
-local CLIFF_DIRT = Color3.fromHex("8a5a35")
-local CLIFF_DIRT2 = Color3.fromHex("7d5030")
-local CLIFF_GRASS = Color3.fromHex("52c934")
+local CLIFF_DIRT = Color3.fromHex(Art.Rock.mid)
+local CLIFF_DIRT2 = Color3.fromHex("74503c")
+local CLIFF_GRASS = Color3.fromHex(Art.Grass.mid)
 -- tiers relative to the band foot line: inner offset range, top range (tier 1 rises above WORLD-PLOT's back
 -- cliff (58) / plateau side ends (50))
 local CLIFF = {
 	{ off = { 0, 0 }, top = { 64, 66 } },
-	{ off = { 14, 20 }, top = { 76, 80 } },
-	{ off = { 34, 44 }, top = { 88, 94 } },
-	{ off = { 70, 90 }, top = { 102, 110 } },
-	{ off = { 140, 175 }, top = { 118, 128 } },
+	{ off = { 16, 24 }, top = { 80, 88 } },
+	{ off = { 50, 64 }, top = { 102, 114 } },
+	{ off = { 120, 150 }, top = { 124, 140 } },
 }
 local CLIFF_OUT = 300 -- bands reach z = 450 behind the row / |x| = 724 beside it
 
@@ -716,38 +768,35 @@ local function cliffBand(par: Instance, r: Random, axis: string, side: number, f
 			end
 			local L = cz[i] - cz[i + 1]
 			local hiA, loA = math.max(cz[i], cz[i + 1]), math.min(cz[i], cz[i + 1])
-			if L > 16 then
-				if k == 1 then
-					local along = rnd(r, loA + 6, hiA - 6)
-					local p = if axis == "x" then V3(side * (foot + off), 0, along) else V3(along, 0, foot + off)
-					local inward = if axis == "x" then V3(-side, 0, 0) else V3(0, 0, -1)
-					drip(par, CFrame.lookAt(p, p + inward), top, r, CLIFF_GRASS)
-				else
-					-- trees (and on the deep tiers a stepped outcrop) on the tier top, within the tier's own depth
-					local span = (if k < #CLIFF then CLIFF[k + 1].off[1] else CLIFF_OUT) - off
-					local nT = 1
-					for _ = 1, nT do
-						local along = rnd(r, loA + 6, hiA - 6)
-						local depth = rnd(r, 4, math.max(5, span - 6))
-						local pos = if axis == "x" then V3(side * (foot + off + depth), top, along) else V3(along, top, foot + off + depth)
-						tree(par, r, pos, rnd(r, 1.4, 2.1))
-					end
-					if k >= 4 and r:NextNumber() < 0.45 then
-						local w, h = rnd(r, 14, 26), rnd(r, 6, 12)
-						local along = rnd(r, loA + w, hiA - w)
-						local depth = rnd(r, w, math.max(w + 1, span - w))
-						local c = if axis == "x" then V3(side * (foot + off + depth), top, along) else V3(along, top, foot + off + depth)
-						P(par, V3(w, h, w), CN(c + V3(0, h / 2 - 0.2, 0)), dirt, M.Plastic, ST)
-						P(par, V3(w + 0.4, 1.6, w + 0.4), CN(c + V3(0, h + 0.6, 0)), grass, M.Plastic, ST)
-					end
-				end
+			-- only the two lowest bands are ever seen as faces; every band carries a tree line (bigger, simpler further back)
+			local mid = (cz[i] + cz[i + 1]) / 2
+			local p = if axis == "x" then V3(side * (foot + off), 0, mid) else V3(mid, 0, foot + off)
+			local inward = if axis == "x" then V3(-side, 0, 0) else V3(0, 0, -1)
+			if k <= 3 then
+				dress(par, p, inward, -L / 2, L / 2, (if k == 1 then 50 else CLIFF[k - 1].top[1]), top - TOP_T, r, dirt, grass, { rocks = 0.5, foot = false, curtain = 0.6 })
+			end
+			local span = (if k < #CLIFF then CLIFF[k + 1].off[1] else CLIFF_OUT) - off
+			local along = loA + rnd(r, 4, 14)
+			while along < hiA - 4 do
+				local s = if k == 1 then rnd(r, 1.1, 1.5) elseif k == 2 then rnd(r, 1.5, 2.1) else rnd(r, 2.1, 3)
+				local d = math.clamp(rnd(r, 0.25, 0.6) * math.min(span, 40), 5, math.max(5, span - 4))
+				local pos = p + inward * -d + (if axis == "x" then V3(0, top, along - mid) else V3(along - mid, top, 0))
+				Art.FarTree(par, CN(pos), r, s, r:NextNumber() < 0.4)
+				-- clumps with gaps
+				along += (if r:NextNumber() < 0.6 then rnd(r, 7, 11) else rnd(r, 18, 34)) * s
 			end
 		end
 	end
 end
 
 -- voxel mountain: 3 shrinking studded blocks + grass/snow cap
+local HAZE = Color3.fromHex("6f9a9c") -- far hills lean toward this cool blue-green
 local function mountain(par: Instance, r: Random, cx: number, cz: number, w: number, d: number, h: number, col: Color3, cap: Color3, nTier: number?)
+	-- v18: every third one is a tall peak that stands clear of the tree line
+	if not nTier and r:NextNumber() < 0.34 then
+		h *= rnd(r, 1.55, 1.95)
+	end
+	col, cap = col:Lerp(HAZE, 0.22), cap:Lerp(HAZE, 0.3)
 	local y = -1
 	local sw, sd = w, d
 	local hs = if nTier == 2 then { h * 0.6, h * 0.4 } else { h * 0.5, h * 0.3, h * 0.2 }
@@ -775,7 +824,7 @@ function Decor.BuildWorld(parent: Instance)
 	-- (2000-stud tiles, the Roblox part size limit): x -5000..5000, z -7000..5000
 	for ix = -2, 2 do
 		for iz = -3, 2 do
-			P(g, V3(2000, 4, 2000), CN(ix * 2000, -3.2, iz * 2000 + 0), "45cc2a", M.Plastic, { collide = true, name = "Ground", studs = "all" })
+			P(g, V3(2000, 4, 2000), CN(ix * 2000, -3.2, iz * 2000 + 0), Art.Grass.deep, M.Plastic, { collide = true, name = "Ground", studs = "all" })
 		end
 	end
 	g.Parent = root
@@ -824,7 +873,7 @@ function Decor.BuildWorld(parent: Instance)
 			local inner = if zc > CZ - 60 then laneRing + 40 else laneRing
 			mountain(mt, r, side * (inner + w / 2 + rnd(r, 0, 8)), zc, w, d, h, col, cap)
 			if r:NextNumber() < 0.4 then
-				tree(mt, r, V3(side * (inner + rnd(r, 10, 30)), h * 0.5 - 1, zc + jit(r, d * 0.3)), rnd(r, 1.6, 2.2))
+				Art.FarTree(mt, CN(side * (inner + rnd(r, 10, 30)), h * 0.5 - 1, zc + jit(r, d * 0.3)), r, rnd(r, 2, 2.8), r:NextNumber() < 0.5, Art.Tones(bl.topCol))
 			end
 			z -= d * rnd(r, 0.7, 0.9)
 		end

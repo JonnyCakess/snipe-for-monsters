@@ -10,24 +10,26 @@ for s in (1,-1):
     for q,c,l in ((1.3,INK,.05),(1.0,FIRE,.12)): patch(k,B,C,(s*1,.12,-.05),[(x*q*s,y*q) for x,y in ((-1.3,.5),(-.7,.25),(-.45,.85),(0,.3),(.5,.95),(.75,.3),(1.4,.55),(1.0,-.15),(.55,-.75),(.2,-.25),(-.3,-.95),(-.6,-.3),(-1.1,-.5))][::s],c,lift=l,rings=2)
 # head: long gourd wedge with a hanging carved jaw
 n=len(k.parts)
-gourd(k,[(.3,-1.9),(1.25,-1.65),(1.85,-.6),(1.8,.5),(1.4,1.6),(1.15,2.5),(1.02,3.0),(.6,3.3)],O,OD,lobes=6,d=.09,w=7,sy=.9,rot=(106,0,0)); hd=k.parts[-1]; H=Surf(hd)
+gourd(k,[(.3,-1.9),(1.25,-1.65),(1.85,-.6),(1.8,.5),(1.4,1.6),(1.15,2.5),(1.02,3.0),(.6,3.3)],O,OD,lobes=6,d=.09,w=7,sy=.9,rot=(106,0,0)); hd=k.parts[-1]; H=Surf(hd); hd.data.polygons[len(hd.data.polygons)-1].material_index=0
 f=Vector((0,-sin(rad(74)),-cos(rad(74)))); up=Vector((0,-cos(rad(74)),sin(rad(74))))
 at=lambda x,l,h:Vector((x,0,0))+f*l+up*h
 jaw=len(k.parts)
 hb.lathe(k,[(.2,-.6),(.95,-.4),(1.05,.8),(.9,2.0),(.7,2.75),(.2,2.95)],OD,seg=16,mod=ribs(8,.08,16),sy=.42,rot=(106,0,0),studs=False); k.group(jaw,T(0,.1,-1.2,rx=36))
-k.blob((1.6,2.9,1.2),FIRE,e=.8,nu=10,nv=5,at=at(0,1.2,-1.35),rot=(16+16,0,0),studs=False)
+k.blob((1.7,2.6,1.3),INK,e=.8,nu=8,nv=4,at=at(0,1.2,-1.35),rot=(16+16,0,0),studs=False)
 for x,l,L in ((1.0,.5,.7),(1.02,1.15,1.0),(.98,1.8,.7),(.92,2.5,1.15),(.6,3.15,.8)):
     for s in (1,-1): a=at(s*x,l,-.55); b=a+Vector((s*.05,-.1,-L)); u=f*.34; k.mesh([a-u,a+u,b,a+Vector((-s*.32,0,.1))],[(0,1,2),(1,3,2),(3,0,2),(1,0,3)],RD,studs=False,smooth=False)
 for x,y,z,L in ((.85,-.75,-2.0,.8),(.8,-1.35,-2.55,.75),(.5,-1.8,-3.1,1.1)): k.cone((x,y,z),(x*1.1,y-.45,z+L),.24,RD,seg=4,mirror=True,smooth=False)
+i=len(k.parts); flame(k,(0,0,0),3.3,.8,[GL,GL,FIRE,O],seg=6); k.group(i,T(0,-.5,-1.55,rx=112))      # tongue of fire
 # eyes carved, brow = the horn roots
-E_=[(-.72,-.42),(.1,-.62),(.62,-.12),(.8,.42),(.1,.2),(-.55,.0)]
-blade(k,H,.92,.35,E_,GL,INK,s=.9,rim=1.45,slit=(.16,.55),tilt=16)
-for s in (1,-1): patch(k,H,at(0,3.1,0),(s*.62,-1.0,.62),[(-.1,-.2),(.09,-.24),(.16,.12),(-.05,.26)],INK,lift=.06)
+for s in (1,-1):
+    d=Vector((s*.6,-.92,.42)); p,nr=H.out((0,0,0),d); u=Vector((0,0,1)).cross(nr).normalized(); w=nr.cross(u); e=[(-.95,-.42),(-.2,-.62),(.5,-.45),(.95,-.05),(1.12,.48),(.35,.25),(-.35,.02)]
+    e=[(s*x,y) for x,y in e][::s]; patch(k,H,(0,0,0),d,poly(0,0,e,s=1.32,sub=2),INK,lift=.1,rings=2); patch(k,H,(0,0,0),d,e,GL,lift=.2,bulge=.08); patch(k,H,(0,0,0),d,oval(s*.12,-.1,.2,.78,7),INK,lift=.34)
+    k.tube([p+u*s*x+w*y+nr*h for x,y,h in ((-1.35,-.4,.1),(-.45,.3,.3),(.4,.66,.3),(1.4,.95,.05))],[.12,.3,.32,.1],ST,seg=5,studs=False,smooth=False)
+    patch(k,H,at(s*.42,2.6,0),(s*.15,-1,.28),[(-.08,-.2),(.1,-.2),(.14,.14),(-.04,.24)],INK,lift=.05)
 # horns: ridged stem wood, one whole curl, one snapped
 for s,P in ((1,[(.55,-.35,1.45,.72),(1.6,.3,2.5,.66),(3.0,.9,2.7,.56),(4.1,.4,1.8,.44),(4.2,-.9,1.1,.3),(3.7,-1.9,1.5,.02)]),(-1,[(-.55,-.35,1.45,.72),(-1.6,.3,2.5,.66),(-2.9,.9,2.8,.56),(-3.7,.7,2.4,.5)])):
     p,r=curve(P,13 if s>0 else 8); r=[q*(1.12 if i%2 else .9) for i,q in enumerate(r)]; r[-1]=.02 if s>0 else r[-1]; k.tube(p,r,ST,seg=7,studs=False,smooth=False)
 for a in range(4): k.cone((-3.65+.2*cos(a*1.6),.7,2.4+.25*sin(a*1.6)),(-4.4+.2*cos(a*2),.5-.1*a,2.2+.35*sin(a*1.6)),.2,RD,seg=4,smooth=False)
-k.tube([(1.5,-.95,.65),(.8,-1.4,.75),(.12,-1.6,.32)],[.2,.32,.2],ST,seg=5,studs=False,smooth=False,mirror=True)
 # torn leaf ears, root beard
 for s in (1,-1): leaf(k,[(s*1.4,.1,.7),(s*2.5,-.2,.6),(s*3.3,-.6,-.5)],1.7,VN,side=(.1,.7,1),cup=.12,shape=lambda v:(1,.9,1.0,.55,.75,.05)[int(v*5+.01)])
 for x,l in ((-.35,1.5),(0,2.2),(.35,1.7)): k.tube([(x,-1.7,-3.3),(x*1.5,-1.9,-3.5-l*.4),(x*1.2+.15,-1.5,-3.5-l*.8)],[.2,.14,.01],VD,seg=5,studs=False,smooth=False)

@@ -1,6 +1,6 @@
 import sys; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from helpers_z13 import *
-k=zsetup('S103_Ashen_Archon',pitch=1.0)
+k=zsetup('S103_Ashen_Archon',pitch=1.04)
 P1,P2,PL,DK,B1,B2,INK,O,Y,HOT,BL,W='#ffb070','#d98a52','#ffdcb8','#5a3f38','#3d373f','#57505c','#120b0c','#ff7a1f','#ffd23f','#fff2a0','#4fe8ff','#fff3e2'
 # ruler of the ash: a centaur of cooled ash on four basalt-column legs, a sun of basalt columns burning behind a cracked mask
 k.blob((5.2,6.4,3.2),P1,e=.72,ev=.7,nu=16,nv=6,at=(0,1.0,4.6)); bd=Surf(k.parts[-1]); C=(0,1.0,4.6)
@@ -24,20 +24,20 @@ for i in range(11):
     a=-20+22*i; L=(4.6,6.3,5.2,7.0,5.4,7.2,5.8,7.3,5.0,6.5,4.4)[i]; d=Vector((cos(rad(a)),.0,sin(rad(a)))); r=(.7,.86)[i%2]; gem(k,d*2.6,d*(L+.4),r,[B1,B2,(O,Y)[i%2]] if i%2 else [B2,B1,O],cut='beryl',seg=6,studs=True)
 k.group(n,T(*HC,rx=8))
 # torso
-hb.lathe(k,[(0,-2.4),(1.7,-2.2),(1.75,-1.0),(2.1,.6),(1.9,1.6),(.9,2.2),(0,2.3)],P1,seg=16,sy=.8,at=(0,-1.3,7.0),rot=(8,0,0)); to=Surf(k.parts[-1])
+hb.lathe(k,[(0,-2.4),(1.7,-2.2),(1.75,-1.0),(2.1,.6),(1.9,1.6),(.9,2.2),(0,2.3)],P1,seg=13,sy=.8,at=(0,-1.3,7.0),rot=(8,0,0)); to=Surf(k.parts[-1])
 for z,w in ((7.9,1.5),(7.1,1.4),(6.3,1.3),(5.5,1.2)):
     for s in (1,-1): plate(k,to,(0,-1.3,z),(s*.42,-1,0),w,1.25,PL if z in(7.9,6.3) else P2,th=.25,raise_=.32,down=(-s*.25,-.2,-1))
 crackline(k,to,[(0,8.6),(.15,7.8),(-.15,7.0),(.12,6.2),(0,5.2)],O,r=.17,lift=.4)
 # arms: long, open hands with burning palms
 for s,dz in ((1,0),(-1,1.0)):
-    k.blob((2.0,2.0,1.7),P2,e=.6,nu=12,nv=5,at=(s*2.35,-1.2,8.6),rot=(0,s*18,0)); gem(k,(s*2.6,-1.0,9.0),(s*3.5,-.7,10.2),.5,[B1,B2],cut='beryl'); 
-    H=Vector((s*3.7,-4.9,6.6+dz*2.0)); limb(k,[(s*2.5,-1.3,8.3,.72),(s*4.0,-2.2,7.0+dz*.4,.56),(*H,.45)],4,P1,seg=8)
-    k.blob((1.3,.9,1.4),P2,e=.7,nu=10,nv=5,at=tuple(H)); k.blob((.75,.4,.8),BL,e=1,nu=8,nv=4,at=tuple(H+Vector((0,-.42,0))),studs=False)
+    k.blob((2.0,2.0,1.7),P2,e=.6,nu=10,nv=4,at=(s*2.35,-1.2,8.6),rot=(0,s*18,0)); gem(k,(s*2.6,-1.0,9.0),(s*3.5,-.7,10.2),.5,[B1,B2],cut='beryl'); 
+    H=Vector((s*3.7,-4.9,6.6+dz*2.0)); limb(k,[(s*2.5,-1.3,8.3,.72),(s*4.0,-2.2,7.0+dz*.4,.56),(*H,.45)],3,P1,seg=7)
+    k.blob((1.3,.9,1.4),P2,e=.7,nu=8,nv=4,at=tuple(H)); k.blob((.75,.4,.8),BL,e=1,nu=7,nv=3,at=tuple(H+Vector((0,-.42,0))),studs=False)
     for u,v,l in ((-.62,.35,1.0),(-.25,.75,1.3),(.25,.75,1.3),(.62,.35,1.0),(-s*.7,-.4,.8)): d=Vector((u,-.15,v)).normalized(); p=H+Vector((u*.8,0,v*.8)); k.tube([p,p+d*l*.7,p+d*l*1.05+Vector((0,-.85,-.1))],[.24,.2,.015],INK,seg=4,studs=False,smooth=False)
 # head: tall tragedy mask, cracked, a cold blue fire looks through it
 n=len(k.parts)
 k.blob((3.3,2.9,3.9),B1,e=.8,nu=10,nv=5,at=(0,.45,.2)); 
-hb.lathe(k,[(0,-2.7),(.75,-2.5),(1.55,-1.3),(1.95,.4),(1.8,1.7),(1.1,2.5),(0,2.7)],PL,seg=18,sy=.72,at=(0,-.35,.1)); fc=Surf(k.parts[-1])
+hb.lathe(k,[(0,-2.7),(.75,-2.5),(1.55,-1.3),(1.95,.4),(1.8,1.7),(1.1,2.5),(0,2.7)],PL,seg=16,sy=.72,at=(0,-.35,.1)); fc=Surf(k.parts[-1])
 arch=[(-1.05,-1.75),(-1.0,-1.0),(-.62,-.45),(0,-.25),(.62,-.45),(1.0,-1.0),(1.05,-1.75),(.6,-1.35),(.2,-1.2),(-.2,-1.2),(-.6,-1.35)]
 decal(k,fc,poly(0,0,arch,s=1.12,sub=1),INK,lift=.07,rings=2); 
 teeth(k,fc,[(-.95,-1.0),(-.62,-.6),(-.22,-.35),(.22,-.35),(.62,-.6),(.95,-1.0)],[.6,.75,.62,.85,.6,.7],W,r=.2,out=.2,seg=4,smooth=False)
@@ -53,5 +53,5 @@ for x,l in ((-1.15,1.0),(-.62,1.6),(0,2.3),(.62,1.75),(1.15,1.1)): icicle(k,(x,-
 for x,h,r in ((-.95,1.7,.42),(0,2.5,.5),(.95,1.8,.42)): fire(k,(x,.3,1.9),h,r,[O,Y,BL,BL],lean=(x*.25,.1))
 k.group(n,T(0,-2.6,10.4,rx=10,ry=5,rz=-5,s=.94))
 # tail stump of columns
-for x,y,z,r in ((0,1.6,.9,.8),(-.75,1.0,.4,.6),(.8,1.1,.6,.6)): gem(k,(x,3.6,5.0),(x*1.8,3.9+y*1.4,5.2+z),r,[B1,B2,O],cut='beryl')
-k.nostuds((0,-4.5,10.4),2.3); k.glow(BL,Y,HOT); zdone(k)
+for x,y,z,r in ((-.55,1.6,.9,.75),(.6,1.0,.4,.65)): gem(k,(x,3.6,5.0),(x*1.8,3.9+y*1.4,5.2+z),r,[B1,B2,O],cut='beryl')
+k.nostuds((0,-4.5,10.4),2.3); k.glow(BL); zdone(k)

@@ -23,7 +23,9 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 ## State
 - Shipped: v17 (Dec 22): 88 monsters (zones 1-10 complete, all 18 bosses), scope flies to the furthest zone in range, music, new dice, new gun drop,
   slower economy, guide steps, odds windows, performance work, 3D shop, placeable eggs. Monster packs are split by zone (RANGE, SUFFIX, SKIP in pack_models.py).
-- Building for v18: zones 11 to 14; then 15 to 18. ChatGPT made rough concepts for 17 and 18 (Jetpost notes "SFM script S1xx"), to be rebuilt here.
+- v18 early build (Dec 22, 21:37): new look (WorldArt, PlotLook, DetailLod, Atmosphere/Grade, ZoneDress + PropKit scenery, Vfx) and Blender monsters for zones 1 to 15 plus all bosses. Five packs: guns, dummies, props, monsters 1to6, 7to18.
+- The user asked me to import: all five packs are imported and saved in C:\\Users\\ajvic\\Documents\\SnipeForMonsters\\SnipeForMonsters_v18.rbxlx (18 MB; his Explorer's Documents is OneDrive, a different folder). Playtest started fine: monster model, catch effect, lobby and stalls correct. Frame rate not measured.
+- Still building: zones 16, 17, 18 (ids 121-127, 129-135, 137-143); then one more pack with only these.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   Zones done: 1 to 10. In progress: 11 to 14.
 - Not checked in real Roblox yet: the three pack files, guns in the hand, dummies, frame rate with many 3D models.

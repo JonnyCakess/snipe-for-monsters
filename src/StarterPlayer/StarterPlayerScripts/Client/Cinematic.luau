@@ -36,6 +36,25 @@ local function grade(fn: string, ...: any)
 		pcall(gradeMod[fn], ...)
 	end
 end
+-- v18: drawn effects (Client/Vfx.luau). Optional: every call is a silent no-op without it.
+local vfxMod: any = nil
+local vfxTried = false
+local function vfx(fn: string, ...: any): any
+	if not vfxTried then
+		vfxTried = true
+		local ok, m = pcall(function()
+			return require(Client:WaitForChild("Vfx", 5))
+		end)
+		if ok and type(m) == "table" then
+			vfxMod = m
+		end
+	end
+	if vfxMod and type(vfxMod[fn]) == "function" then
+		local ok, r = pcall(vfxMod[fn], ...)
+		return if ok then r else nil
+	end
+	return nil
+end
 -- v12: the bullet cam hands its camera over to the vortex shot (no jump cut); optional
 local BulletCam: any = nil
 do
@@ -64,9 +83,6 @@ local Cinematic = {}
 local RENDER_NAME = "SFM_Cinematic"
 local WATCHDOG = 40 -- seconds without a stage change before we clean up on our own
 local RARE_FLY_ODDS = 1e5
-local VORTEX_WHITE = Color3.fromRGB(245, 240, 255)
-local VORTEX_DARK = Color3.fromRGB(70, 25, 120)
-local RAY_COLOR = Color3.fromRGB(255, 250, 225)
 
 ----------------------------------------------------------------------------
 -- state
@@ -85,8 +101,8 @@ local fovGoal = 55
 local camSpeed = 6
 local t0 = 0
 
-local vortex = nil -- { segs = { {part, local} }, rings = { {h, tilt, speed, r} }, emitterPart }
-local rays = nil -- { parts = {Part}, len, y }
+local vortex: any = nil -- Vfx.Swirl handle
+local rays: any = nil -- Vfx.Rays handle
 local egg = nil -- { model, base, rel, born }
 local standIn = nil -- { model, base, rel }
 local reveal = nil -- { model, base, rel }
@@ -117,23 +133,6 @@ local function getFolder(): Folder
 	f.Parent = workspace
 	folder = f
 	return f
-end
-
-local function fxPart(name: string, color: Color3, transparency: number): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Color = color
-	p.Transparency = transparency
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = getFolder()
-	return p
 end
 
 local function sanitize(model: Model)
@@ -304,21 +303,6 @@ local function buildEgg(s: number, mut: number): Model
 	return fallbackEgg(s)
 end
 
-local function sparkleEmitter(parent: BasePart, color: Color3, rate: number, size: number)
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	pe.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
-	pe.LightEmission = 1
-	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, 0) })
-	pe.Transparency = NumberSequence.new(0, 1)
-	pe.Lifetime = NumberRange.new(0.6, 1.2)
-	pe.Speed = NumberRange.new(2, 6)
-	pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Rate = rate
-	pe.Parent = parent
-	return pe
-end
-
 local function destroyModel(rec)
 	if rec and rec.model then
 		rec.model:Destroy()
@@ -371,75 +355,32 @@ end
 ----------------------------------------------------------------------------
 -- pieces
 ----------------------------------------------------------------------------
-local function buildVortex()
-	local segs = {}
-	local rings = {
-		{ h = 0.6, tilt = 0.12, speed = 3.2, r = 3.6 },
-		{ h = 2.6, tilt = -0.18, speed = -2.4, r = 5.0 },
-		{ h = 4.6, tilt = 0.1, speed = 1.8, r = 6.2 },
-	}
-	local nSeg = 12
-	for ri, ring in ipairs(rings) do
-		local R = ring.r * sizeScale
-		local segLen = 2 * math.pi * R / nSeg * 0.72
-		for k = 1, nSeg do
-			local a = (k / nSeg) * math.pi * 2
-			local white = (k + ri) % 2 == 0
-			local p = fxPart("Vortex", white and VORTEX_WHITE or VORTEX_DARK, white and 0.35 or 0.25)
-			p.Size = Vector3.new(segLen, 0.35 * sizeScale, 0.7 * sizeScale)
-			table.insert(segs, { part = p, ring = ri, loc = CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -R) })
-		end
-	end
-	local holder = fxPart("VortexSparkles", VORTEX_WHITE, 1)
-	holder.Size = Vector3.new(0.2, 0.2, 0.2)
-	holder.CFrame = CFrame.new(center + Vector3.new(0, 3 * sizeScale, 0))
-	sparkleEmitter(holder, Color3.fromRGB(170, 120, 255), 35, 1.2 * sizeScale)
-	vortex = { segs = segs, rings = rings, holder = holder }
+-- ink hoops round the monster in its own colours; more of them the rarer its species is (that is known since the scope)
+local function buildVortex(s: number)
+	local sp = Config.Species[s]
+	vortex = vfx("Swirl", center, { rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, scale = sizeScale })
 end
 
 local function clearVortex()
 	Effects.Loop("vortex", 0, 0.7, 4)
-	if not vortex then
-		return
-	end
-	for _, sg in ipairs(vortex.segs) do
-		sg.part:Destroy()
-	end
-	if vortex.holder then
-		vortex.holder:Destroy()
+	if vortex then
+		vortex:Stop()
 	end
 	vortex = nil
 end
 
-local function buildRays(height: number, yOff: number?)
+-- flat sunburst behind the revealed monster in its rarity colour
+local function buildRays(height: number, yOff: number?, rarity: number?)
 	if rays then
 		return
 	end
-	local y0 = tonumber(yOff) or 0
-	local parts = {}
-	local n = 10
-	local len = 9 * sizeScale
-	for i = 1, n do
-		local p = fxPart("LightRay", RAY_COLOR, 0.55)
-		p.Size = Vector3.new((i % 2 == 0) and 1.6 * sizeScale or 0.9 * sizeScale, len, 0.05)
-		table.insert(parts, p)
-	end
-	local holder = fxPart("RaySparkles", RAY_COLOR, 1)
-	holder.Size = Vector3.new(0.2, 0.2, 0.2)
-	holder.CFrame = CFrame.new(center + Vector3.new(0, y0 + height * 0.5, 0))
-	sparkleEmitter(holder, Color3.fromRGB(255, 240, 160), 18, 1.4 * sizeScale)
-	rays = { parts = parts, len = len, y = y0 + height * 0.5, holder = holder }
+	local rar = Config.Rarities[rarity or 1]
+	rays = vfx("Rays", center + Vector3.new(0, (tonumber(yOff) or 0) + height * 0.5, 0), { rarity = rarity, color = rar and rar.color, r = math.max(height * 1.6, 9 * sizeScale) })
 end
 
 local function clearRays()
-	if not rays then
-		return
-	end
-	for _, p in ipairs(rays.parts) do
-		p:Destroy()
-	end
-	if rays.holder then
-		rays.holder:Destroy()
+	if rays then
+		rays:Stop()
 	end
 	rays = nil
 end
@@ -549,31 +490,6 @@ local function onRender(dt: number)
 			camBase = base
 			cam.FieldOfView += (fov - cam.FieldOfView) * a
 			cam.CFrame = if shake then base * shake else base
-		end
-	end
-
-	if vortex then
-		for _, sg in ipairs(vortex.segs) do
-			local ring = vortex.rings[sg.ring]
-			local pulse = 1 + 0.08 * math.sin(t * 5 + sg.ring)
-			local rc = CFrame.new(center + Vector3.new(0, ring.h * sizeScale, 0))
-				* CFrame.Angles(ring.tilt, 0, 0)
-				* CFrame.Angles(0, t * ring.speed, 0)
-			local loc = sg.loc
-			sg.part.CFrame = rc * CFrame.new(loc.Position * pulse) * loc.Rotation
-		end
-	end
-
-	if rays and cam then
-		local c = center + Vector3.new(0, rays.y, 0)
-		local toCam = cam.CFrame.Position - c
-		if toCam.Magnitude > 0.1 then
-			local plane = CFrame.lookAt(c, c + toCam)
-			local n = #rays.parts
-			for i, p in ipairs(rays.parts) do
-				local ang = (i / n) * math.pi * 2 + t * 0.6
-				p.CFrame = plane * CFrame.new(0, 0, 2.5 * sizeScale) * CFrame.Angles(0, 0, ang) * CFrame.new(0, rays.len / 2 + 1, 0)
-			end
 		end
 	end
 
@@ -809,20 +725,26 @@ local function begin(result)
 			cam.FieldOfView = fovGoal
 		end
 
-		buildVortex()
+		buildVortex(speciesOf(result))
 		-- stand-in of the hit monster spinning inside the portal
 		local s = speciesOf(result)
 		local m = buildMonster(s, 1)
+		local h = 6 * sizeScale
 		if m then
 			sanitize(m)
 			m.Parent = getFolder()
-			local ok, base, rel = pcall(placeOnGround, m, center, faceDir)
+			local ok, base, rel, size = pcall(placeOnGround, m, center, faceDir)
 			if ok then
 				standIn = { model = m, base = base, rel = rel }
+				if typeof(size) == "Vector3" then
+					h = size.Y
+				end
 			else
 				m:Destroy()
 			end
 		end
+		local sp = Config.Species[s]
+		vfx("Catch", center + Vector3.new(0, h * 0.5, 0), { rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, height = h, ground = center.Y, model = standIn and standIn.model })
 		Effects.Sound("vortex_hit")
 		Effects.Loop("vortex", 1, 1, 3) -- swirling wind while the vortex spins (faded out in clearVortex)
 	elseif nestCF then
@@ -1005,6 +927,8 @@ local function stageCrack(n: number)
 	lastStageAt = os.clock()
 	if show then
 		show:Crack(n, os.clock())
+		local h = show.eggH or 6
+		vfx("EggCrack", center + Vector3.new(0, (show.pedH or 0) + h * 0.5, 0), n, h * 0.42, show:_glow(os.clock()))
 	end
 end
 
@@ -1051,13 +975,13 @@ local function stageReveal(result)
 		show:Reveal(model, os.clock())
 		setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
 		local h = show:RevealHeight()
-		buildRays(h, show.pedH)
+		local sp = Config.Species[s]
+		buildRays(h, show.pedH, sp and sp.rarity)
 		camSpeed = 4
-		local mcol = Config.Mutations[mut] and Config.Mutations[mut].color or nil
-		local top = center + Vector3.new(0, show.pedH + h * 0.8, 0)
-		task.delay(0.5, function()
+		local mid, floorY = center + Vector3.new(0, show.pedH + h * 0.5, 0), center.Y
+		task.delay(0.5, function() -- the monster has landed on the pedestal
 			if active and show then
-				Effects.Burst(top, mcol, 1.3)
+				vfx("Reveal", mid, { height = h, rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, z = petField(result, "z", 1), m = mut, ground = floorY })
 			end
 		end)
 		return
@@ -1071,17 +995,11 @@ local function stageReveal(result)
 	reveal = { model = model, base = base, rel = rel, born = os.clock() }
 	setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
 	local h = (typeof(size) == "Vector3" and size.Y) or 7 * sizeScale
-	buildRays(h)
+	local sp = Config.Species[s]
+	buildRays(h, 0, sp and sp.rarity)
 	camSpeed = 5
 	frameShot(h)
-	local mcol = Config.Mutations[mut] and Config.Mutations[mut].color or nil
-	local top = center + Vector3.new(0, h * 0.8, 0)
-	Effects.Burst(top, mcol, 1.6)
-	task.delay(0.25, function()
-		if active then
-			Effects.Burst(top + Vector3.new(0, 1, 0), nil, 1.3)
-		end
-	end)
+	vfx("Reveal", center + Vector3.new(0, h * 0.5, 0), { height = h, rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, z = petField(result, "z", 1), m = mut, ground = center.Y })
 end
 
 function Cinematic.Stop()

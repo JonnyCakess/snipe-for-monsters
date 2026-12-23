@@ -53,7 +53,14 @@ init("PenEggs", load("PenEggs")) -- v14: bought eggs standing in the pens
 init("HunterMark", load("HunterMark")) -- v9e: red "!" over the Monster Hunter while a quest reward is waiting
 init("TagDisplay", load("TagDisplay")) -- v11: player tags above heads + before names in chat
 init("PenLod", load("PenLod")) -- v16: far pen monsters are cheap
+init("DetailLod", load("DetailLod")) -- v18: small world detail by distance (tag SFMDetail)
 init("Ambience", load("Ambience")) -- v13 WP1: living world (decor motion, particles, critters, tunnel eyes)
+do -- v18: pen upgrade + new zone effects follow the server snapshot
+	local Vfx = load("Vfx")
+	if Vfx and Store then
+		pcall(Vfx.Watch, Store)
+	end
+end
 init("Grade", load("Grade")) -- v13 WP3: colour grade (lobby / per-biome / beats), target rim, figure-ground pass
 
 if not Store then

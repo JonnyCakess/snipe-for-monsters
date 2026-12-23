@@ -1695,7 +1695,7 @@ local function groundColorAt(pos: Vector3): Color3
 	end
 	local b = Config.BiomeAt(pos.Z)
 	local bi = b and Config.Biomes[b]
-	local ok, c = pcall(Color3.fromHex, tostring(bi and bi.ground or "3f9e2a"))
+	local ok, c = pcall(Color3.fromHex, tostring(bi and (bi.floor or bi.ground) or "3f9e2a"))
 	if not ok then
 		c = hex("3f9e2a")
 	end

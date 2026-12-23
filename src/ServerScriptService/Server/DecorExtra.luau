@@ -5,6 +5,7 @@
 -- Prop signature: (parent, cf, rng, scale, ctx). cf = ground point, local -Z faces the lane.
 -- ctx.lights = PointLight budget (optional).
 local Build = require(script.Parent.Build)
+local Art = require(script.Parent.WorldArt)
 
 local M = Enum.Material
 local STUDS = Enum.SurfaceType.Studs
@@ -101,20 +102,10 @@ Extra.Voxel = V
 
 -- block tree: brown trunk + 2 stacked studded canopy blocks (+ optional side branch with its own leaf block)
 function V.tree(par, cf, r, s, leafA: any, leafB: any, trunk: any)
-	cf = cf * yaw(r)
-	local h = rnd(r, 4.5, 6.5) * s
-	B(par, V3(1.8 * s, h, 1.8 * s), cf * CN(0, h / 2, 0), trunk or "9a5f33")
-	local w = rnd(r, 7, 9) * s
-	local c1 = cf * CN(jit(r, 0.6) * s, h + 1.2 * s, jit(r, 0.6) * s)
-	local k1 = B(par, V3(w, 2.6 * s, w * rnd(r, 0.75, 0.95)), c1, leafB)
-	local k2 = B(par, V3(w * 0.62, 2.2 * s, w * 0.56), c1 * CN(jit(r, 1) * s, 2.4 * s, jit(r, 0.8) * s), leafA)
-	local sway = { AmbPivot = (cf * CN(0, h, 0)).Position }
-	tagAll({ k1, k2 }, "AmbSway", sway)
-	Tag(k1, "AmbTree")
-	if r:NextNumber() < 0.35 then
-		local bx = if r:NextNumber() < 0.5 then -1 else 1
-		Tag(B(par, V3(3.4 * s, 2 * s, 3 * s), cf * CN(bx * 3.4 * s, h * 0.62, 0), leafA, SS), "AmbSway", sway)
-	end
+	-- v18: rooted trunk, branch and stepped 3-tone crown (WorldArt); every 4th one is a slimmer second species
+	local a, b = Build.color(leafA), Build.color(leafB)
+	local pal = { light = a:Lerp(b, 0.35), mid = b, dark = Art.Tones(b).dark, trunk = trunk or "76492b" }
+	Art.Tree(par, cf, r, s, if r:NextNumber() < 0.25 then "birch" else "oak", pal)
 end
 
 -- palm: 2 leaning trunk blocks + crossed leaf slabs + dark crown block
@@ -234,21 +225,11 @@ function V.crystal(par, cf, r, s, col: any, ctx: any)
 end
 
 function V.bush(par, cf, r, s, col: any)
-	cf = cf * yaw(r)
-	local parts = {
-		B(par, V3(4 * s, 2.4 * s, 3 * s), cf * CN(0, 1.2 * s, 0), col),
-		B(par, V3(2.4 * s, 1.6 * s, 2.4 * s), cf * CN(1.4 * s, 2.8 * s, 0.2 * s), shade(col, 0.1), SS),
-	}
-	tagAll(parts, "AmbSway", { AmbPivot = cf.Position, AmbAmp = 1.2, AmbFreq = 0.35 })
-	tagAll(parts, "AmbBounce", { AmbBase = cf.Position })
+	Art.Bush(par, cf, r, s, Art.Tones(col))
 end
 
 function V.rock(par, cf, r, s, col: any)
-	cf = cf * yaw(r)
-	B(par, V3(rnd(r, 2.4, 3.4) * s, rnd(r, 1.6, 2.4) * s, rnd(r, 2.2, 3) * s), cf * CN(0, 1 * s, 0), col, SS)
-	if r:NextNumber() < 0.5 then
-		B(par, V3(1.6 * s, 1.2 * s, 1.6 * s), cf * CN(1.9 * s, 0.6 * s, 0.8 * s), shade(col, 0.1), SS)
-	end
+	Art.Boulder(par, cf, r, s, Art.Tones(col))
 end
 
 -- little white fence piece: 2 posts + 2 rails
@@ -423,7 +404,7 @@ end
 -- Themes: per prop key. dirt = terrace side colour, outline = cave outline, icon = banner icon,
 -- big = props for terraces / lane floor, small = 1-4 part edge props.
 ----------------------------------------------------------------------------
-local LEAF_A, LEAF_B, TRUNK = "5ee84a", "3fc42f", "9a5f33"
+local LEAF_A, LEAF_B, TRUNK = Art.Pal.oak.light, Art.Pal.oak.mid, Art.Pal.oak.trunk
 local function tree(la, lb, tr)
 	return function(par, cf, r, s)
 		V.tree(par, cf, r, s, la or LEAF_A, lb or LEAF_B, tr or TRUNK)
@@ -443,9 +424,9 @@ end
 
 local T = Extra.Themes
 T.tree = { -- Mossy Meadow (reference look: green tops, brown dirt, light-blue caves)
-	dirt = "8a5a35", outline = "9fdcff", icon = "🌳",
-	big = { tree(), tree(), tree(), call(V.bush, "4cd83a") },
-	small = { call(V.fence, "ffffff"), call(V.cube, "ffd23f"), call(V.rock, "9fc3e0"), call(V.tuft, "4cd83a") },
+	dirt = Art.Rock.mid, outline = "9fdcff", icon = "🌳",
+	big = { tree(), tree(), tree(), call(V.bush, Art.Pal.oak.mid) },
+	small = { call(V.fence, "ffffff"), call(V.cube, "ffd23f"), call(V.rock, "9fc3e0"), call(V.tuft, Art.Grass.light) },
 }
 T.shroom = {
 	dirt = "7a4e2e", outline = "9fdcff", icon = "🍄",
@@ -483,7 +464,7 @@ T.coral = {
 	small = { call(V.coral, "ffb347"), call(V.cube, "ffb3c6", 1.4), call(V.rock, "e8d8b0") },
 }
 T.kelp = {
-	dirt = "2d4f6e", outline = "4fe3ff", icon = "🐙",
+	dirt = "34586f", outline = "4fe3ff", icon = "🐙",
 	big = { call(V.kelp, "3f9a4e"), call(V.kelp, "2f8a5e"), call(V.coral, "ff7a59"), call(V.coral, "b388ff") },
 	small = { call(V.rock, "3a4f66"), call(V.coral, "ff9de2"), call(V.star, "4fe3ff") },
 }
@@ -498,12 +479,12 @@ T.circus = {
 	small = { call(V.cube, "ff3b3b", 1.8), call(V.cube, "3fa9ff", 1.8), call(V.cube, "ffd23f", 1.8) },
 }
 T.haunt = {
-	dirt = "4a4040", outline = "a8ff7a", icon = "👻",
+	dirt = "57504f", outline = "a8ff7a", icon = "👻",
 	big = { call(V.dead, "3b3340"), call(V.dead, "4a3f4f"), call(V.tomb, "8d8f99") },
 	small = { call(V.pumpkin), call(V.tomb, "8d8f99"), call(V.rock, "5a5a66") },
 }
 T.lava = {
-	dirt = "3a2724", outline = "ff7a2e", icon = "🌋",
+	dirt = "573a31", outline = "ff7a2e", icon = "🌋",
 	big = { callCtx(V.spire, nil), call(V.dead, "2b2320"), call(V.rock, "2f2523") },
 	small = { call(V.lavarock), call(V.rock, "2f2523") },
 }
@@ -517,7 +498,7 @@ T.blossom = {
 	small = { call(V.tuft, "ff9ccf"), call(V.rock, "c9c2c8"), call(V.fence, "ffffff") },
 }
 T.neon = {
-	dirt = "34324d", outline = "00f0ff", icon = "🌃",
+	dirt = "444265", outline = "00f0ff", icon = "🌃",
 	big = { callCtx(V.tower, "00f0ff"), callCtx(V.tower, "ff2bd6"), callCtx(V.tower, "b6ff00") },
 	small = { call(V.star, "00f0ff"), call(V.star, "ff2bd6"), call(V.cube, "2b2944", 1.8) },
 }
@@ -532,7 +513,7 @@ T.rune = {
 	small = { call(V.rock, "8d939b"), call(V.tuft, "6b8f3a") },
 }
 T.void = {
-	dirt = "2a1a4a", outline = "c9a6ff", icon = "🌌",
+	dirt = "44366c", outline = "c9a6ff", icon = "🌌",
 	big = { callCtx(V.voidrocks, "c9a6ff"), callCtx(V.voidrocks, "6ae3ff"), callCtx(V.crystal, "ff8ad8") },
 	small = { call(V.star, "ffffff"), call(V.star, "c9a6ff"), call(V.rock, "3b2a5c") },
 }

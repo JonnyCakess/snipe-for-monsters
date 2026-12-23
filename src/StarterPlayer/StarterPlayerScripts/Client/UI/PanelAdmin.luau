@@ -1417,6 +1417,18 @@ local function buildServer(body: Frame, cw: number)
 		end })
 	end
 
+	-- v18: sliders for light, sky and colours (this screen only, see Client/LookTune)
+	if script.Parent.Parent:FindFirstChild("LookTune") then
+		button(scroll, { Name = "LightTuner", Text = "LIGHT TUNER", Size = UDim2.fromOffset(320, 40), Colors = COL.teal, TextSize = 19, Order = nextO(), OnClick = function()
+			local ok, tune = pcall(require, script.Parent.Parent.LookTune)
+			if ok then
+				(tune :: any).Set(not (tune :: any).IsOn() and M.IsAdmin())
+			else
+				warn("[SFM] LookTune: " .. tostring(tune))
+			end
+		end })
+	end
+
 	section(scroll, "Weather Event", PAL.gold, nil, nextO())
 	weatherHolder = New("Frame", { Name = "Weather", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 60), LayoutOrder = nextO(), ZIndex = Z, Parent = scroll })
 	local function buildWeather()

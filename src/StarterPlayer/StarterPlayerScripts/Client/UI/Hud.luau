@@ -577,7 +577,12 @@ function Hud.CashGain(amount: number, from: Vector2?)
 				local tw = Theme.Tween(c, 0.55, { Position = UDim2.fromOffset(target.X, target.Y) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 				tw.Completed:Connect(function()
 					c.Visible = false
-					if i == n then Theme.Bounce(E.blMoneyIcon, 1.25) end
+					if i == n then
+						Theme.Bounce(E.blMoneyIcon, 1.25)
+						pcall(function() -- v18: drawn bars jump out round the icon
+							(require(script.Parent.Parent:WaitForChild("Vfx", 5)) :: any).CashPop(E.hud, target.X, target.Y, 8, amount)
+						end)
+					end
 				end)
 			end)
 		end

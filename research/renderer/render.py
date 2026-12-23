@@ -12,9 +12,11 @@ D = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(D, '..', 'renders')
 
 def run_dump(path):
-    subprocess.check_call(['python3', os.path.join(D, 'bundle.py')])
+    b = '/tmp/sfm_render_bundle_%d.luau' % os.getpid()  # own file: several agents render at the same time
+    subprocess.check_call(['python3', os.path.join(D, 'bundle.py')], env=dict(os.environ, SFM_BUNDLE=b))
     with open(path, 'w') as f:
-        subprocess.check_call(['/tmp/luau/luau', '/tmp/sfm_render_bundle.luau'], stdout=f)
+        subprocess.check_call(['/tmp/luau/luau', b], stdout=f)
+    os.remove(b)
 
 def fl(s): return [float(x) for x in s.split(',')]
 
@@ -40,7 +42,7 @@ def grade_for(name, eye):
     if os.environ.get('SFM_GRADE', '1') == '0' or not os.path.exists(GRADE_SRC): return None
     import shutil, json
     shutil.copy(GRADE_SRC, '/tmp/sfm_gradedata.luau')
-    mode = 'scope' if name in SCOPE_VIEWS else 'lobby'
+    mode = 'scope' if name in SCOPE_VIEWS or name.startswith('zone') else 'lobby'
     beats = os.environ.get('SFM_GRADE_BEATS', '')  # e.g. "reveal=1,lucky=1"
     wl = ','.join('%s=%s' % (b.split('=')[0], b.split('=')[1] if '=' in b else '1') for b in beats.split(',') if b)
     src = ('local G = require("./sfm_gradedata")\n'
@@ -48,8 +50,9 @@ def grade_for(name, eye):
            'for _, k in ipairs(G.NumFields) do print("N|" .. k .. "|" .. tostring(g[k])) end\n'
            'for _, k in ipairs(G.ColFields) do local c = g[k] print("C|" .. k .. "|" .. c[1] .. "," .. c[2] .. "," .. c[3]) end\n'
            % (mode, float(eye[2]), wl))
-    open('/tmp/sfm_grade_q.luau', 'w').write(src)
-    out = subprocess.run(['/tmp/luau/luau', '/tmp/sfm_grade_q.luau'], cwd='/tmp', capture_output=True, text=True).stdout
+    open('/tmp/sfm_grade_q_%d.luau' % os.getpid(), 'w').write(src)
+    out = subprocess.run(['/tmp/luau/luau', '/tmp/sfm_grade_q_%d.luau' % os.getpid()], cwd='/tmp', capture_output=True, text=True).stdout
+    os.remove('/tmp/sfm_grade_q_%d.luau' % os.getpid())
     g = {}
     for line in out.splitlines():
         t = line.split('|')
@@ -59,11 +62,38 @@ def grade_for(name, eye):
 
 def lum(c): return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
+# v18: energy of 1 unit of Lighting.Brightness on a surface facing the sun, ESTIMATED from the user's screenshots (grass
+# 62b53e showed as about (124, 241, 88) with Brightness 2.4 and ColorShift_Top FFF1DC). SFM_SUN_K overrides it.
+SUN_K = float(os.environ.get('SFM_SUN_K', '0.344'))
+SHIFT_ADDS = os.environ.get('SFM_SHIFT', '1') == '1'  # ColorShift_Top adds to the sun colour (assumed)
+OLD_LIGHT = os.environ.get('SFM_OLD_LIGHT') == '1'  # the renderer light used before v18
+
+def to_lin(c): return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+
+def sun_dir():
+    """same formula as Lighting:GetSunDirection()"""
+    if OLD_LIGHT or 'ClockTime' not in LIGHT.get('Lighting', {}): return [0.45, 0.8, 0.35]
+    a = math.radians(15 * lnum('Lighting', 'ClockTime', 14)); d = math.radians(lnum('Lighting', 'GeographicLatitude', 41.7) - 23.5)
+    return [math.sin(a) * math.cos(d), -math.cos(a) * math.cos(d), math.sin(d)]
+
+def light_setup18(g):
+    atm, haze = g['atmColor'], g['haze']
+    hz = 1 - math.exp(-0.42 * haze)  # haze 0.9 -> 0.31, 2.6 -> 0.66
+    top = [t + (a - t) * hz for t, a in zip([0.10, 0.44, 0.93], atm)]
+    hor = [t + (a - t) * min(1, hz * 1.5) for t, a in zip([0.42, 0.74, 0.98], atm)]
+    sh = to_lin(g['shift']); e = 2 ** g['exposure']; sky = to_lin([0.35, 0.60, 0.95]); ed = lnum('Lighting', 'EnvironmentDiffuseScale', 0)
+    sun = [g['sun'] * SUN_K * e * (1 + (s if SHIFT_ADDS else 0)) for s in sh]
+    amb = [(o + ed * 0.4 * s) * e for o, s in zip(to_lin(g['outdoor']), sky)]
+    fog = [h + (a - h) * 0.5 for h, a in zip(hor, atm)]
+    ext = [*sun, *amb, g['start'], g['density'] * FOG_K, *fog, 1 - 0.35 * g['offset']]
+    return top, hor, ext, dict(tint=g['tint'], bright=g['bright'], contrast=g['contrast'], sat=g['sat'])
+
 def light_setup(name, eye):
     """-> (sky top, sky horizon, ext floats[12] or None, cc dict or None)"""
     top, hor = [0.36, 0.62, 0.95], [0.72, 0.85, 0.98]
     if not LIGHT: return top, hor, None, None
     g = grade_for(name, eye)
+    if g is not None and 'sun' in g and not OLD_LIGHT: return light_setup18(g)
     if g is None:  # server values only
         g = dict(density=lnum('Atmosphere', 'Density', 0.1), start=lnum('Atmosphere', 'StartDistance', 0),
                  offset=lnum('Atmosphere', 'Offset', 0.1), haze=lnum('Atmosphere', 'Haze', 0.6),
@@ -578,21 +608,23 @@ def render(name, cam, parts, guis, bbs, els, grads, children, parent, W=960, H=5
     base = list(TRIS)
     add_billboards(bbs, parts, els, grads, children, parent, (eye, R, U, F, tanH, H))
     Wr, Hr = W * ss, H * ss
-    sun = np.array([0.45, 0.8, 0.35]); sun /= np.linalg.norm(sun)
+    sun = np.array(sun_dir()); sun /= np.linalg.norm(sun)
     top, hor, ext, cc = light_setup(name, eye)
     hdr = [Wr, Hr, *eye, *R, *U, *F, tanH, *sun, *top, *hor, 1400.0, 1.0]
-    fn = '/tmp/sfm_tris.bin'
+    fn = '/tmp/sfm_tris_%d.bin' % os.getpid()
     arr = np.array(TRIS, dtype=np.float32)
     with open(fn, 'wb') as f:
         f.write(struct.pack('<26f', *hdr))
         if ext is not None:
-            f.write(struct.pack('<f', 7777.0))
+            f.write(struct.pack('<f', 7777.0 if OLD_LIGHT or grade_for(name, eye) is None else 7778.0))
             f.write(struct.pack('<12f', *ext))
         f.write(struct.pack('<i', len(TRIS)))
         f.write(arr.tobytes())
     TRIS = base
-    subprocess.check_call([os.path.join(D, 'raster'), fn, '/tmp/sfm_out.ppm'])
-    im = Image.open('/tmp/sfm_out.ppm')
+    subprocess.check_call([os.path.join(D, 'raster'), fn, '/tmp/sfm_out_%d.ppm' % os.getpid()])
+    im = Image.open('/tmp/sfm_out_%d.ppm' % os.getpid())
+    im.load()
+    for f_ in (fn, '/tmp/sfm_out_%d.ppm' % os.getpid()): os.remove(f_)
     if cc is not None:
         im = Image.fromarray((color_correct(np.asarray(im).astype(np.float32) / 255.0, cc) * 255 + 0.5).astype(np.uint8))
     im = im.resize((W, H), Image.LANCZOS)

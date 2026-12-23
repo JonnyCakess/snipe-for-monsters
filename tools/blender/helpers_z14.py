@@ -57,3 +57,17 @@ def arcs(c,r0,r1,a0,a1,c2=None,n=10,jag=0):
     for i in range(n+1): a=rad(a0+(a1-a0)*i/n); q=r0*(1-(jag if i%2 and 0<i<n else 0)); o.append((c[0]+q*cos(a),c[1]+q*sin(a)))
     for i in range(1,n): a=rad(a1+(a0-a1)*i/n); o.append((c2[0]+r1*cos(a),c2[1]+r1*sin(a)))
     return o
+def handstuds(k,o,r=.26,h=.16,test=None,seg=6,most=99,mn=.9):
+    """studs set by hand on the facet centres of a finished part (grid finds none on faceted curves); test(centre,normal) chooses; 22 triangles each"""
+    n=0
+    for f in list(o.data.polygons):
+        if len(f.vertices)!=4 or n>=most: continue
+        c,m=f.center.copy(),f.normal.copy(); v=[o.data.vertices[i].co for i in f.vertices]
+        if min((v[i]-v[i-1]).length for i in range(4))<mn or (test and not test(c,m)): continue
+        k.tube([c-m*.08,c+m*h],[r,r],o.data.materials[f.material_index]['col'],seg=seg,studs=False); n+=1; k.nstud+=1
+    return n
+def moon(c,r,w,a0,a1,sx=1,n=12,jag=0,flip=1,p=.75):
+    """crescent outline whose two ends run out to points: outer arc round c, width w in the middle"""
+    A=[a0+(a1-a0)*i/n for i in range(n+1)]; P=lambda a,q:(flip*(c[0]+sx*q*cos(rad(a))),c[1]+q*sin(rad(a)))
+    o=[P(a,r*(1-(jag if i%2 and 0<i<n else 0))) for i,a in enumerate(A)]+[P(A[i],r-w*sin(pi*i/n)**p) for i in range(n-1,0,-1)]
+    return o if flip>0 else o[::-1]

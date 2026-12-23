@@ -1,6 +1,6 @@
 """Pack models/<kind>/*.glb into one GLB per kind (models/packs/*.glb) for a single File > Import 3D in Studio.
 Each mesh becomes SFM_<K>_<name> plus 3 tiny markers (_MO origin, _MF front, _MU up) read by Shared/ModelImport.luau.
-usage: python3 pack_models.py [monsters guns dummies eggs]
+usage: python3 pack_models.py [monsters guns dummies eggs props]
 options (environment variables, see README "Performance"):
   TEX=512     largest texture (px)            BOSSTEX=1024  the same for zone bosses (every 8th monster; default TEX)
   MAXT=10000  most triangles per model (more = simplified)
@@ -9,7 +9,7 @@ options (environment variables, see README "Performance"):
 import bpy, bmesh, sys, os, glob, math
 from mathutils import Matrix, Vector
 R=os.path.abspath(__file__).rsplit('/tools/',1)[0]
-K={'monsters':'M','guns':'G','dummies':'D','eggs':'E'}
+K={'monsters':'M','guns':'G','dummies':'D','eggs':'E','props':'P'}
 MAXT=int(os.environ.get('MAXT','10000')); TEX=int(os.environ.get('TEX','512')); FAR=int(os.environ.get('FAR','0')); BOSS=int(os.environ.get('BOSSTEX',TEX))
 OUT=os.environ.get('OUT') or R+'/models/packs'; ONLY=tuple(x for x in os.environ.get('ONLY','').split(',') if x)
 os.makedirs(OUT,exist_ok=True)
@@ -33,7 +33,7 @@ for kind in (sys.argv[1:] or K):
     if ONLY: files=[f for f in files if os.path.basename(f).startswith(ONLY)]
     if not files: continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    mk=bpy.data.materials.new('marker'); x=0; cols=6; total=0; bad=[]
+    mk=bpy.data.materials.new('marker'); shared={}; x=0; cols=6; total=0; bad=[]
     for i,f in enumerate(files):
         before=set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=f)
         obs=[o for o in bpy.data.objects if o not in before]; ms=[o for o in obs if o.type=='MESH']; assert len(ms)==1,(f,len(ms)); o=ms[0]
@@ -45,6 +45,8 @@ for kind in (sys.argv[1:] or K):
         for s in o.data.materials:
             for nd in s.node_tree.nodes:
                 if nd.type=='TEX_IMAGE' and nd.image and nd.image.size[0]>T: nd.image.scale(T,T); nd.image.pack()
+        if kind=='props':                       # the props of a zone share ONE material and texture
+            z=n[:3]; m=shared.setdefault(z,o.data.materials[0]); o.data.materials[0]=m
         at=Vector(((i%cols)*14,(i//cols)*14,0)); o.location=at
         if FAR and kind=='monsters':
             lo=o.copy(); lo.data=o.data.copy(); bpy.context.collection.objects.link(lo); lo.name=lo.data.name=full+'_LO'; fewer(lo,FAR); total+=len(lo.data.polygons)

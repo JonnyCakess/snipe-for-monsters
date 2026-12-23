@@ -1361,7 +1361,7 @@ function WildRenderer.Remove(id, burst: boolean?)
 		end)
 		if ok then
 			local sp = Config.Species[e.s]
-			Effects.Burst(pivot.Position + Vector3.new(0, 3, 0), sp and sp.color or nil, 1.2)
+			Effects.Burst(pivot.Position + Vector3.new(0, 3, 0), sp and sp.color or nil, 1.2, 1)
 		end
 		-- quick squash-pop before vanishing
 		task.spawn(function()

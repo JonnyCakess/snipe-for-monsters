@@ -61,9 +61,39 @@ def children_of(path):
             if cls: out += item(cls, n, read(p))
     return out
 
+# v18: LightingStyle and PrioritizeLightingQuality can only be stored in the place (game scripts may not write them).
+# Realistic + prioritized = what Roblox maps the old Technology "Future" (4) to; that one is written too, so an importer
+# that still reads it ends up with the same setting. The rest = Atmosphere.Light, so Studio shows the same light in edit mode.
+LIGHTING = [
+    ("token", "LightingStyle", 0),  # Enum.LightingStyle: 0 Realistic, 1 Soft
+    ("bool", "PrioritizeLightingQuality", "true"),
+    ("token", "Technology", 4),
+    ("string", "TimeOfDay", "14:36:00"),
+    ("float", "GeographicLatitude", 48),
+    ("float", "Brightness", 2.3),
+    ("float", "ExposureCompensation", 0),
+    ("Color3", "Ambient", "68728E"),
+    ("Color3", "OutdoorAmbient", "8A96B4"),
+    ("Color3", "ColorShift_Top", "5A3C14"),
+    ("Color3", "ColorShift_Bottom", "000000"),
+    ("float", "EnvironmentDiffuseScale", 0.4),
+    ("float", "EnvironmentSpecularScale", 0.35),
+    ("bool", "GlobalShadows", "true"),
+    ("float", "ShadowSoftness", 0.15),
+]
+
+def lighting_props():
+    out = ""
+    for typ, name, v in LIGHTING:
+        if typ == "Color3":
+            v = "".join("<%s>%.6f</%s>" % (c, int(v[i:i + 2], 16) / 255, c) for c, i in (("R", 0), ("G", 2), ("B", 4)))
+        out += '<%s name="%s">%s</%s>' % (typ, name, v, typ)
+    return out
+
 def main(out):
     xml = ['<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">\n']
     xml.append(item("Workspace", "Workspace", extra='<bool name="StreamingEnabled">false</bool><float name="FallenPartsDestroyHeight">-500</float>'))
+    xml.append(item("Lighting", "Lighting", extra=lighting_props()))
     xml.append(item("ReplicatedStorage", "ReplicatedStorage", children=children_of(os.path.join(SRC, "ReplicatedStorage"))))
     xml.append(item("ServerScriptService", "ServerScriptService", children=children_of(os.path.join(SRC, "ServerScriptService"))))
     sps = item("StarterPlayerScripts", "StarterPlayerScripts", children=children_of(os.path.join(SRC, "StarterPlayer", "StarterPlayerScripts")))

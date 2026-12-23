@@ -10,45 +10,78 @@
 local GradeData = {}
 
 ----------------------------------------------------------------------------
--- base grades
+-- base looks. One row = one complete look; every value can be tuned live with Client/LookTune (admins) and pasted back.
+--   sun = Lighting.Brightness, exposure = ExposureCompensation, ambient / outdoor = Ambient / OutdoorAmbient (colour of
+--   the shade), shift = ColorShift_Top (extra sun colour, dark = little); tint / sat / contrast / bright =
+--   ColorCorrection; bloom*, rays; atmColor / atmDecay / density / offset / haze / glare / start = Atmosphere.
+-- The mood sits mostly in the light and the air: phones on low quality get no post effects, but they do get those.
+-- All numbers are ESTIMATES until somebody has looked at them in Roblox (research/look/light_notes.md).
 ----------------------------------------------------------------------------
--- Lobby / plots: calm, warm, safe. Atmosphere starts 120 studs out: the plots + the first biome stay crisp, the
--- 17 far biomes of the lane fade toward the sky (depth). Haze kept under 1 so the sky stays SFA-blue.
+-- Lobby / plots: deep blue sky, warm sun, cool shade, clear air for 220 studs, then soft blue distance.
+-- Same numbers as Server/Atmosphere.luau and pack.py.
 GradeData.Lobby = {
-	tint = "FFFBF4", sat = 0.0, contrast = 0.06, bright = 0.0,
-	bloom = 0.15, bloomSize = 18, bloomThreshold = 1.8, rays = 0.03,
-	atmColor = "C9DFF5", atmDecay = "9CB8E0", density = 0.24, offset = 0.25, haze = 0.9, glare = 0.12, start = 120,
+	sun = 2.3, exposure = 0, ambient = "68728E", outdoor = "8A96B4", shift = "5A3C14",
+	tint = "FFFDF8", sat = 0.06, contrast = 0.08, bright = 0,
+	bloom = 0.12, bloomSize = 16, bloomThreshold = 2, rays = 0.02,
+	atmColor = "9CCBFF", atmDecay = "4F8FE6", density = 0.22, offset = 0.15, haze = 0.35, glare = 0.1, start = 220,
 }
 
--- Scope mode: the camera dollies right up to the target, so fog starts closer and is denser: biomes BEHIND the
--- target fall off (Brave "light falls off around the subject"); the target itself is < 60 studs away -> crisp.
-GradeData.Scope = { density = 0.30, start = 60, haze = 1.0, offset = 0.2 }
+-- Scoped: what a zone row below does not set. The target is < 60 studs from the scope camera, so the air is clear for
+-- 90 studs and the zones behind the target fall off.
+GradeData.Scope = {
+	sun = 2.3, exposure = 0, ambient = "68728E", outdoor = "8A96B4", shift = "5A3C14",
+	tint = "FFFFFF", sat = 0.05, contrast = 0.08, bright = 0,
+	bloom = 0.12, bloomSize = 16, bloomThreshold = 2, rays = 0.01,
+	density = 0.28, offset = 0.2, haze = 0.6, glare = 0.05, start = 90,
+}
 
--- Per-biome grade while scoped (index = Config.Biomes). tint/sat/contrast/bloom are ABSOLUTE CC/Bloom values;
--- atm = Atmosphere.Color (Decay = atm darkened); dens = extra density on top of GradeData.Scope.density;
--- thr = Bloom.Threshold override (neon biomes bloom their signs). Rule: dark biomes (9, 12, 13, 15, 18) are where
--- rare monsters glow brightest; desaturated biomes (7, 12, 17) make saturated monsters pop. Never so hard that a
--- rarity colour changes name (tints kept >= ~0.82 per channel, Haunted sat -0.18 not -0.25).
+-- Zone moods (index = Config.Biomes). atmDecay defaults to a darker atmColor. Rules, checked by tests/look: tints stay
+-- >= 0.86 per channel and sat within +-0.12 (rarity colours and skin keep their name), neighbours differ clearly, and
+-- every monster of the zone stays as readable as in neutral light. Dark zones: 9, 10, 12, 13, 15, 18.
 GradeData.Biomes = {
-	{ name = "Mossy Meadow",    tint = "FFF8EC", sat = 0.05,  contrast = 0.05, atm = "C7E0FA", bloom = 0.15 },
-	{ name = "Mushroom Woods",  tint = "F4FFF0", sat = 0.00,  contrast = 0.08, atm = "B8D9C2", bloom = 0.20 },
-	{ name = "Jelly Jungle",    tint = "F0FFF4", sat = 0.06,  contrast = 0.06, atm = "A8E0C8", bloom = 0.20 },
-	{ name = "Slime Swamp",     tint = "EEF5DC", sat = -0.05, contrast = 0.08, atm = "9DB38A", bloom = 0.15 },
-	{ name = "Candy Canyon",    tint = "FFF0F6", sat = 0.06,  contrast = 0.04, atm = "FFD6EC", bloom = 0.20 },
-	{ name = "Dusty Dunes",     tint = "FFF1DC", sat = 0.00,  contrast = 0.10, atm = "F2DCA8", bloom = 0.15 },
-	{ name = "Frostbite Peaks", tint = "EAF4FF", sat = -0.10, contrast = 0.06, atm = "DCEBFF", bloom = 0.20 },
-	{ name = "Bubble Lagoon",   tint = "EAFBFF", sat = 0.06,  contrast = 0.05, atm = "A8E6F5", bloom = 0.20 },
-	{ name = "Abyssal Trench",  tint = "D6E4FF", sat = -0.05, contrast = 0.10, atm = "1A3D66", bloom = 0.30, dens = 0.10 },
-	{ name = "Crystal Caverns", tint = "EDE6FF", sat = 0.06,  contrast = 0.08, atm = "6C5A99", bloom = 0.35, thr = 1.4 },
-	{ name = "Toybox Carnival", tint = "FFF4E6", sat = 0.10,  contrast = 0.06, atm = "FFE6C2", bloom = 0.20 },
-	{ name = "Haunted Hollow",  tint = "E0E6FF", sat = -0.18, contrast = 0.12, atm = "4A5A4A", bloom = 0.25, dens = 0.05 },
-	{ name = "Lava Lands",      tint = "FFE8D6", sat = 0.05,  contrast = 0.12, atm = "7A3A28", bloom = 0.35, thr = 1.4 },
-	{ name = "Blossom Bluffs",  tint = "FFF0F4", sat = 0.05,  contrast = 0.04, atm = "FFE0EA", bloom = 0.20 },
-	{ name = "Neon City",       tint = "E6E0FF", sat = 0.10,  contrast = 0.10, atm = "2C2A45", bloom = 0.50, thr = 1.2 },
-	{ name = "Cloud Kingdom",   tint = "FFFBEF", sat = -0.05, contrast = 0.03, atm = "FFF4D6", bloom = 0.20 },
-	{ name = "Rune Ruins",      tint = "F4F0E0", sat = -0.08, contrast = 0.08, atm = "B8AD8A", bloom = 0.25 },
-	{ name = "Cosmic Void",     tint = "E0D6FF", sat = 0.10,  contrast = 0.10, atm = "26124D", bloom = 0.50, thr = 1.2, dens = 0.05 },
+	{ name = "Mossy Meadow", atmColor = "9CCBFF", haze = 0.4 },
+	{ name = "Mushroom Woods", sun = 1.9, ambient = "617278", outdoor = "7E9895", shift = "4A4214", tint = "FAFFF4",
+		atmColor = "8FC7A6", density = 0.34, haze = 1.1 },
+	{ name = "Jelly Jungle", sun = 2.4, ambient = "648080", outdoor = "7BA09C", shift = "5A5210", tint = "FBFFF6", sat = 0.08,
+		atmColor = "6FDCC0", density = 0.32, haze = 0.9 },
+	{ name = "Slime Swamp", sun = 1.7, ambient = "657055", outdoor = "889670", shift = "3E4408", tint = "FAFFE8", sat = 0,
+		atmColor = "A9B860", density = 0.4, haze = 1.8 },
+	{ name = "Candy Canyon", sun = 2.2, ambient = "81718F", outdoor = "A693B8", shift = "50282E", tint = "FFF8FC",
+		atmColor = "FFB4DE", haze = 1, contrast = 0.08 },
+	{ name = "Dusty Dunes", sun = 2.6, ambient = "706A7A", outdoor = "8F8898", shift = "6E4210", tint = "FFF8EA", sat = 0.03, contrast = 0.1,
+		atmColor = "F4C478", density = 0.32, haze = 1.3 },
+	{ name = "Frostbite Peaks", sun = 2.2, ambient = "62789E", outdoor = "7C92BE", shift = "101820", tint = "F2F8FF", sat = 0, contrast = 0.1,
+		atmColor = "D4E8FF", density = 0.36, haze = 1.4 },
+	{ name = "Bubble Lagoon", sun = 2.4, ambient = "638296", outdoor = "789EB6", shift = "4A3C18", tint = "F6FEFF", sat = 0.08,
+		atmColor = "5AD2F2", haze = 0.8 },
+	{ name = "Abyssal Trench", sun = 1.7, ambient = "576F8E", outdoor = "6B89AE", shift = "001828", contrast = 0.04, tint = "E8F4FF",
+		atmColor = "123F78", density = 0.42, haze = 2.4, bloom = 0.25, rays = 0 },
+	{ name = "Crystal Caverns", sun = 1.6, ambient = "6E5C93", outdoor = "8F7ABD", shift = "281040", contrast = 0.04, tint = "F6EEFF",
+		atmColor = "7A54C4", density = 0.36, haze = 2.2, bloom = 0.25, bloomThreshold = 1.6, rays = 0 },
+	{ name = "Toybox Carnival", sun = 2.5, ambient = "786A7F", outdoor = "9C8A9F", shift = "6A4418", tint = "FFFAF0", sat = 0.08,
+		atmColor = "FFD28A", haze = 0.9 },
+	{ name = "Haunted Hollow", sun = 1.4, ambient = "526170", outdoor = "708595", shift = "00140C", contrast = 0.04, tint = "E8F4F2", sat = -0.08,
+		atmColor = "2E4A48", density = 0.42, haze = 2.6, bloom = 0.2, rays = 0 },
+	{ name = "Lava Lands", sun = 1.82, ambient = "7E5A57", outdoor = "A1736E", shift = "6A2408", contrast = 0.04, tint = "FFF2E8",
+		atmColor = "B4461E", density = 0.38, haze = 2.2, bloom = 0.25, bloomThreshold = 1.6, rays = 0 },
+	{ name = "Blossom Bluffs", sun = 2.2, ambient = "7C778F", outdoor = "A19AB4", shift = "5A3428", tint = "FFFAFB",
+		atmColor = "FFCFE0", haze = 0.9, contrast = 0.08 },
+	{ name = "Neon City", sun = 1.45, ambient = "555385", outdoor = "7370AF", shift = "200828", contrast = 0.04, tint = "F2EEFF", sat = 0.1,
+		atmColor = "2C2468", density = 0.36, haze = 2.4, bloom = 0.3, bloomThreshold = 1.4, rays = 0 },
+	{ name = "Cloud Kingdom", sun = 2.4, ambient = "7080A4", outdoor = "889AC4", shift = "5E4820", tint = "FFFDF6", sat = 0.02, contrast = 0.1,
+		atmColor = "FFEBBE", density = 0.34, haze = 1.2 },
+	{ name = "Rune Ruins", sun = 2.1, ambient = "6E6E71", outdoor = "8D8C8C", shift = "6A4410", tint = "FFF8E8", sat = -0.03, contrast = 0.1,
+		atmColor = "D0A868", density = 0.36, haze = 1.6 },
+	{ name = "Cosmic Void", sun = 1.4, ambient = "61508F", outdoor = "836ABB", shift = "24083C", contrast = 0.04, tint = "F2EAFF", sat = 0.08,
+		atmColor = "2A1060", density = 0.38, haze = 2.8, bloom = 0.3, bloomThreshold = 1.4, rays = 0 },
 }
+for _, row in ipairs(GradeData.Biomes) do
+	for k, v in pairs(GradeData.Scope) do
+		if (row :: any)[k] == nil then
+			(row :: any)[k] = v
+		end
+	end
+end
 
 -- lane geometry (mirrors Config.Layout: LaneStart 0, BiomeLen 110; Grade passes the live values in)
 GradeData.LaneStart = 0
@@ -106,40 +139,46 @@ GradeData.Lerp3 = lerp3
 
 -- a full grade record (all fields present, colours as arrays)
 export type G = {
+	sun: number, exposure: number, ambient: { number }, outdoor: { number }, shift: { number },
 	tint: { number }, sat: number, contrast: number, bright: number,
 	bloom: number, bloomSize: number, bloomThreshold: number, rays: number,
 	atmColor: { number }, atmDecay: { number }, density: number, offset: number, haze: number, glare: number, start: number,
 }
 
+local toG: (any) -> G
+
 local function lobbyG(): G
-	local L = GradeData.Lobby
-	return {
-		tint = GradeData.Hex(L.tint), sat = L.sat, contrast = L.contrast, bright = L.bright,
-		bloom = L.bloom, bloomSize = L.bloomSize, bloomThreshold = L.bloomThreshold, rays = L.rays,
-		atmColor = GradeData.Hex(L.atmColor), atmDecay = GradeData.Hex(L.atmDecay), density = L.density,
-		offset = L.offset, haze = L.haze, glare = L.glare, start = L.start,
-	}
+	return toG(GradeData.Lobby)
 end
 GradeData.LobbyG = lobbyG
 
--- scoped grade of ONE biome
+-- scoped look of ONE zone
 local function biomeG(b: number): G
-	local B = GradeData.Biomes[math.clamp(b, 1, #GradeData.Biomes)]
-	local L, S = GradeData.Lobby, GradeData.Scope
-	local atm = GradeData.Hex(B.atm)
-	return {
-		tint = GradeData.Hex(B.tint), sat = B.sat, contrast = B.contrast, bright = 0,
-		bloom = B.bloom, bloomSize = L.bloomSize, bloomThreshold = B.thr or L.bloomThreshold, rays = L.rays * 0.5,
-		atmColor = atm, atmDecay = { atm[1] * 0.78, atm[2] * 0.82, atm[3] * 0.9 }, density = S.density + (B.dens or 0),
-		offset = S.offset, haze = S.haze, glare = L.glare * 0.5, start = S.start,
-	}
+	return toG(GradeData.Biomes[math.clamp(b, 1, #GradeData.Biomes)])
 end
 GradeData.BiomeG = biomeG
 
-local NUM = { "sat", "contrast", "bright", "bloom", "bloomSize", "bloomThreshold", "rays", "density", "offset", "haze", "glare", "start" }
-local COL = { "tint", "atmColor", "atmDecay" }
+local NUM = { "sun", "exposure", "sat", "contrast", "bright", "bloom", "bloomSize", "bloomThreshold", "rays", "density", "offset", "haze", "glare", "start" }
+local COL = { "ambient", "outdoor", "shift", "tint", "atmColor", "atmDecay" }
 GradeData.NumFields = NUM
 GradeData.ColFields = COL
+
+function toG(row: any): G
+	local o: any = {}
+	for _, k in ipairs(NUM) do
+		o[k] = row[k]
+	end
+	for _, k in ipairs(COL) do
+		if row[k] then
+			o[k] = GradeData.Hex(row[k])
+		end
+	end
+	if not o.atmDecay then
+		local a = o.atmColor
+		o.atmDecay = { a[1] * 0.7, a[2] * 0.75, a[3] * 0.88 }
+	end
+	return o
+end
 
 function GradeData.Mix(a: G, b: G, t: number): G
 	local o: any = {}
@@ -211,7 +250,7 @@ end
 ----------------------------------------------------------------------------
 -- figure-ground (monster vs. floor) rule, shared with Grade's client pass. The lane floor colour mirrors
 -- Server/Decor.luau look().floor: vivid(ground) (S x1.08, V x1.04), then S x0.85, V x0.9, and a further V -0.08
--- when one of the biome's species colours matches it (see Matches).
+-- when one of the biome's species colours matches it (see Matches). A zone with Config.Biomes[b].floor uses exactly that.
 ----------------------------------------------------------------------------
 GradeData.FloorS, GradeData.FloorV, GradeData.FloorMatchV = 0.85, 0.9, 0.08
 GradeData.MatchHue, GradeData.MatchV, GradeData.MatchGreyS = 25 / 360, 0.15, 0.2

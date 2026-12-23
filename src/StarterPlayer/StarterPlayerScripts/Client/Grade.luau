@@ -4,6 +4,7 @@
 --   * the server's Lighting effects (Server/Atmosphere.luau names them SFM_Atmosphere / SFM_CC / SFM_Bloom /
 --     SFM_SunRays): their properties are driven here every 1/30 s, but only written when they change. Lighting
 --     changes made by a LocalScript only affect this player.
+--   * v18: Lighting.Brightness / ExposureCompensation / Ambient / OutdoorAmbient / ColorShift_Top (sun and shade)
 --   * base grade: LOBBY while on the plots; while sniping, the per-biome grade at the scope camera's z, cross-faded
 --     over 30 studs at each biome boundary (+ denser, closer fog so biomes behind the target fall off).
 --   * beats on top: Grade.Push(name) / Grade.Pop(name) (held), Grade.Flash(name) (auto-release). Names and
@@ -44,6 +45,7 @@ local MC: any = nil
 local mcTried = false
 local acc = 0
 local lastWritten: { [string]: any } = {}
+local rewriteAt = 0
 
 local function C3(a: { number }): Color3
 	return Color3.new(a[1], a[2], a[3])
@@ -116,6 +118,11 @@ local function write(g: GradeData.G)
 		findEffects()
 		table.clear(lastWritten)
 	end
+	set(Lighting, "liSun", "Brightness", g.sun, 0.01)
+	set(Lighting, "liExp", "ExposureCompensation", g.exposure, 0.005)
+	set(Lighting, "liAmb", "Ambient", C3(g.ambient))
+	set(Lighting, "liOut", "OutdoorAmbient", C3(g.outdoor))
+	set(Lighting, "liTop", "ColorShift_Top", C3(g.shift))
 	set(cc, "ccTint", "TintColor", C3(g.tint))
 	set(cc, "ccSat", "Saturation", g.sat)
 	set(cc, "ccCon", "Contrast", g.contrast)
@@ -160,7 +167,12 @@ local function laneParams(): (number, number)
 end
 
 -- "scope" + camera z, or "lobby"
+local preview: number? = nil -- LookTune: show this zone's look without scoping
 local function currentMode(): (string, number?)
+	if preview then
+		local z0, len = laneParams()
+		return "scope", z0 - (preview - 0.5) * len
+	end
 	local mc = modeController()
 	if mc then
 		local ok, pos = pcall(function()
@@ -187,6 +199,10 @@ end
 ----------------------------------------------------------------------------
 local function step(dt: number)
 	local now = os.clock()
+	if now >= rewriteAt then -- a late server value (Atmosphere.Apply after we joined) must not stay
+		rewriteAt = now + 5
+		table.clear(lastWritten)
+	end
 	-- beat weights
 	local weights: { [string]: number } = {}
 	for name, b in pairs(beats) do
@@ -221,6 +237,12 @@ local function step(dt: number)
 		cur = GradeData.Mix(cur :: GradeData.G, goal, 1 - math.exp(-dt / BASE_TAU))
 	end
 	write(GradeData.ApplyBeats(cur :: GradeData.G, weights))
+end
+
+----------------------------------------------------------------------------
+-- LookTune (admins): show the look of zone b, nil = normal
+function Grade.Preview(b: number?)
+	preview = b
 end
 
 ----------------------------------------------------------------------------
@@ -394,6 +416,13 @@ local function laneFloorHSV(b: number): { number }?
 	if not biome then
 		return nil
 	end
+	if type(biome.floor) == "string" then -- v18: the zone names its floor itself
+		local okF, f = pcall(Color3.fromHex, biome.floor)
+		if okF then
+			floorCache[key] = hsvOf(f)
+			return floorCache[key]
+		end
+	end
 	local okG, g = pcall(Color3.fromHex, biome.ground or "5ec43c")
 	if not okG then
 		return nil
@@ -417,7 +446,7 @@ local function laneFloorHSV(b: number): { number }?
 	return out
 end
 
-local PLOT_GRASS_HSV = hsvOf(Color3.fromHex("62b53e")) -- PlotService GRASS (pen pets stand on it): keep in step
+local PLOT_GRASS_HSV = hsvOf(Color3.fromHex("5bab40")) -- PlotService GRASS (pen pets stand on it): keep in step
 
 local function separate(model: Instance, floor: { number }?)
 	if not model:IsA("Model") or model:GetAttribute("SFM_FG") ~= nil then
