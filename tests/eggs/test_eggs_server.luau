@@ -126,6 +126,14 @@ sane(a, "opened")
 local best = 0
 for i = 1, data(a).cap do if data(a).pen[i] then best = math.max(best, Config.PetIncome(data(a).pen[i])) end end
 r = open(a, 3) check(r.ok and Config.PetIncome(r.roll.pet) > best, "beats the best monster")
+do -- v20.4: the percent is kept on the monster and shown
+	local pet = r.roll.pet
+	local ok = false
+	for _, v in ipairs(Config.Eggs.Scaled.beat) do ok = ok or pet.b == v end
+	check(ok and Config.EggBonus(pet) == "+" .. pet.b .. "%", "egg percent on the monster: " .. tostring(pet.b))
+	check(Config.PetIncome(pet) >= best * (1 + pet.b / 100) * 0.999, "it really is that much better")
+	check(Config.EggBonus({ s = 1, z = 1, m = 1 }) == nil and Config.EggBonus({ b = "x" }) == nil, "no percent on other monsters")
+end
 
 -- 6. full pen + backpack: refused before the egg is used
 local d = data(a)

@@ -37,6 +37,9 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - v20.2 (Dec 23): the free chest is a DAILY CHEST (once a day, resets with the daily quests, sign shows the countdown); eggs are first in the Robux shop.
   v20.3: the chest gives 30 min of 2x + 1 Lucky Snipe. The user chose this and to leave the game speed as it is.
   Simulated effect of the daily chest: last zone about 37 h of active play instead of 27 h for a steady player (before the bigger reward; user told, fine with it).
+- v20.4 (Dec 23): monsters from the Robux Monster Egg carry pet.b (percent better than the best one at hatching) and show "EGG +250%" over the monster,
+  in My Monsters, Backpack and in the hands. Display only; monsters hatched before v20.4 have none.
+- In work (v21): walkable tutorial that shows instead of telling (Client/Tutorial.luau); the How to Play window no longer opens by itself.
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   All 18 zones are done.

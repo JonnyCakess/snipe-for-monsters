@@ -868,6 +868,10 @@ local function petTag(adornee: BasePart, topOffset: number, pet: any)
 	local mut = Config.Mutations[pet.m]
 	local size = Config.Sizes[pet.z]
 	local rows: { { kind: string, h: number } } = {}
+	local egg = Config.EggBonus(pet)
+	if egg then -- out of a Robux Monster Egg: how much better it is
+		table.insert(rows, { kind = "egg", h = 0.66 })
+	end
 	if pet.m > 1 and mut then
 		table.insert(rows, { kind = "mut", h = 0.5 })
 	end
@@ -886,7 +890,9 @@ local function petTag(adornee: BasePart, topOffset: number, pet: any)
 	local y = 0
 	for _, r in ipairs(rows) do
 		local fy, fh = y / total, r.h / total
-		if r.kind == "mut" then
+		if r.kind == "egg" then
+			tagLabel(gui, "EGG " .. egg, "ffd84a", fy, fh, 2)
+		elseif r.kind == "mut" then
 			local l = tagLabel(gui, string.upper(tostring(mut.name)), mut.color or "ffffff", fy, fh, 1.5)
 			if pet.m == 5 then
 				l.TextColor3 = Color3.new(1, 1, 1)
@@ -1084,7 +1090,7 @@ function PlotService.RenderPen(plotIndex: number, pen: { any }?, cap: number?)
 		local pet = if i <= c then list[i] else nil
 		local key: string? = nil
 		if type(pet) == "table" and pet.s and pet.z and pet.m and Config.Species[pet.s] and Config.Sizes[pet.z] and Config.Mutations[pet.m] then
-			key = tostring(pet.id) .. ":" .. pet.s .. ":" .. pet.z .. ":" .. pet.m
+			key = tostring(pet.id) .. ":" .. pet.s .. ":" .. pet.z .. ":" .. pet.m .. ":" .. tostring(pet.b)
 		end
 		local cur = plot.penSlots[i]
 		if cur and cur.key ~= key then

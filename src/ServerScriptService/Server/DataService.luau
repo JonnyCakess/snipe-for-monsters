@@ -103,10 +103,17 @@ local function cleanPet(p: any): { id: number, s: number, z: number, m: number }
 	end
 	-- v9: optional Monster Egg income boost (>= 1, finite, sane cap)
 	local x = p.x
-	if type(x) == "number" and x == x and x > 1 and x < 1e12 then
-		return { id = math.floor(id), s = s, z = z, m = m, x = math.floor(x * 1000 + 0.5) / 1000 }
+	-- v20.4: percent better than the best monster it was hatched with (Monster Egg), only shown, never used for money
+	local b = p.b
+	if type(b) ~= "number" or b ~= b or b < 1 or b > 1e5 then
+		b = nil
+	else
+		b = math.floor(b)
 	end
-	return { id = math.floor(id), s = s, z = z, m = m }
+	if type(x) == "number" and x == x and x > 1 and x < 1e12 then
+		return { id = math.floor(id), s = s, z = z, m = m, x = math.floor(x * 1000 + 0.5) / 1000, b = b }
+	end
+	return { id = math.floor(id), s = s, z = z, m = m, b = b }
 end
 
 local function arrayGet(t: any, i: number): any

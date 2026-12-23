@@ -184,7 +184,7 @@ local function addCash(d, n: number)
 end
 
 local function copyPet(p)
-	return { id = p.id, s = p.s, z = p.z, m = p.m, x = p.x }
+	return { id = p.id, s = p.s, z = p.z, m = p.m, x = p.x, b = p.b }
 end
 
 local function boostOn(d): boolean
@@ -1196,7 +1196,7 @@ local function showSeconds(z: number, m: number, shot: boolean, dice: number): n
 	return if shot then t + 1.5 + 1.4 + 0.67 * dice else t
 end
 
-deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean, source: string, force: { z: number?, m: number?, minZ: number?, beat: number?, dice: number? }?)
+deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean, source: string, force: { z: number?, m: number?, minZ: number?, beat: number?, pct: number?, dice: number? }?)
 	local d = st.data
 	local player = st.player
 	-- v10: admin server luck stacks multiplicatively with dice / Lucky Snipe / x2 Luck (skipped when size AND
@@ -1221,6 +1221,7 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		if base > 0 and base < force.beat then
 			pet.x = math.floor((force.beat / base) * 1000 + 0.999) / 1000
 		end
+		pet.b = force.pct -- "+250%" over the monster and in the lists
 	end
 
 	-- index
@@ -1803,6 +1804,7 @@ local function hatchEgg(st, kind: string)
 			end
 			if best > 0 then
 				force.beat = best * (1 + pct / 100)
+				force.pct = pct
 			end
 		end
 		luck = egg.luck or 1

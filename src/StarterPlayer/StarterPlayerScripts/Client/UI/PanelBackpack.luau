@@ -217,7 +217,7 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		local card = Gloss.Card({ Parent = right, Name = "Card", Size = UDim2.fromOffset(rw, rh), ZIndex = Z }).Holder
 		local holdH, linkH = if below then 54 else 58, if big then 36 else 32
 		local nameH, subH, pillH, incH = 32, math.ceil(fs * 1.35), math.ceil(math.max(15, fs) * 1.6), 28
-		local textH = nameH + (if m > 1 or z > 1 then subH else 0) + pillH + incH + 4
+		local textH = nameH + (if m > 1 or z > 1 or p.b then subH else 0) + pillH + incH + 4
 		local pic = if below then math.min(rh - 20, math.floor(rw * 0.38)) else math.floor(math.min(rw - 20, rh - textH - holdH - linkH - 40))
 		local box = Gloss.Tile({ Parent = card, Name = "Picture", Size = UDim2.fromOffset(if below then pic else rw - 20, pic), Position = UDim2.fromOffset(10, 9), Color = rc, Radius = 18, ZIndex = Z + 1 })
 		Kit.Rays(box.Holder, Z + 1, 7, 0.84)
@@ -236,8 +236,10 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 			return l
 		end
 		text("MonsterName", tostring(Config.Species[p.s].name), nameH, 27)
-		if m > 1 or z > 1 then
+		local egg = Config.EggBonus(p)
+		if m > 1 or z > 1 or egg then
 			local parts = {}
+			if egg then table.insert(parts, '<font color="#ffd84a">EGG ' .. egg .. "</font>") end
 			if m > 1 then table.insert(parts, if Kit.IsRainbowMut(m) then Kit.RainbowRich(Kit.MutName(m)) else '<font color="#' .. Kit.MutHex(m) .. '">' .. Kit.MutName(m) .. "</font>") end
 			if z > 1 then table.insert(parts, '<font color="#' .. sizeColor(z):ToHex() .. '">' .. Kit.SizeName(z) .. "</font>") end
 			text("Special", table.concat(parts, "  "), subH, math.max(16, fs)).RichText = true
@@ -309,6 +311,11 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 			local crowded = z > 1 and Theme.TextWidth(Kit.SizeName(z), fs) + w + 18 > tw
 			Gloss.Pill({ Parent = face, Name = "Pen", Text = "PEN", Max = fs, Color = "green", Size = UDim2.fromOffset(w, topH + 1), Position = UDim2.fromOffset(6, if crowded then topH + 8 else 5),
 				ZIndex = Z + 3 })
+		end
+		local egg = Config.EggBonus(p)
+		if egg then
+			Gloss.Pill({ Parent = face, Name = "EggBonus", Text = egg, Max = fs, Color = "gold", Size = UDim2.fromOffset(math.ceil(Theme.TextWidth(egg, fs)) + 16, topH + 2),
+				Position = UDim2.fromOffset(6, topH + 8 + (if e.pen then topH + 6 else 0)), ZIndex = Z + 4 })
 		end
 		if z > 1 then text("Size", Kit.SizeName(z), 5, topH, fs, sizeColor(z), "Right") end
 		local y = th - textH - 3

@@ -632,6 +632,11 @@ function Config.PetIncome(p: { s: number, z: number, m: number, x: number? }): n
 	if type(x) ~= "number" or x ~= x or x < 1 then x = 1 end
 	return sp.income * (z.mult + m.mult - 1) * x
 end
+-- v20.4: "+250%" of a monster out of a Robux Monster Egg (pet.b = how much better than the best one it was), nil for others
+function Config.EggBonus(p: any): string?
+	local b = tonumber(p and p.b)
+	return if b and b > 0 then "+" .. math.floor(b) .. "%" else nil
+end
 function Config.SellPrice(p): number return Config.PetIncome(p) * Config.SellSeconds end
 
 -- combined "1 in N" odds shown on the catch card

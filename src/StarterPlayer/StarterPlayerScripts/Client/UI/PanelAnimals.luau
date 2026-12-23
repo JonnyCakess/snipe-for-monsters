@@ -86,6 +86,11 @@ local function petRow(holder: Frame, p: any, sz: any, buttons: { any }, extra: s
 	local d = sz.h - 20
 	Thumbs.Make({ Parent = tile.Holder, s = p.s, m = tonumber(p.m) or 1, Size = UDim2.fromOffset(d + 6, d + 6), Position = UDim2.fromScale(0.5, 0.47),
 		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 2 })
+	local egg = Config.EggBonus(p)
+	if egg then -- out of a Robux Monster Egg: how much better it is, on its picture
+		Gloss.Pill({ Parent = tile.Holder, Name = "EggBonus", Text = egg, Max = math.max(14, sz.small), Color = "gold", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 4),
+			Size = UDim2.fromOffset(math.max(58, Theme.TextWidth(egg, math.max(14, sz.small)) + 16), math.ceil(math.max(14, sz.small) * 1.45)), ZIndex = Z + 5 })
+	end
 	local m, z = tonumber(p.m) or 1, tonumber(p.z) or 1
 	if m > 1 then
 		local t = lineText(col, "Mutation", Kit.MutName(m), sz.small, 1, Color3.fromHex(Kit.MutHex(m)))

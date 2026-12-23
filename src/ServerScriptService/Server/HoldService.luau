@@ -1,7 +1,7 @@
 -- Snipe for Monsters :: HOLDING a monster in the hands to show it to people (v20, server side). Only for show: nothing here
 -- touches income, inventory or the save. What a player holds lives in st.hold and in one attribute on the Player, which every
 -- client reads (Client/HoldPet.luau builds and poses it locally):
---   SFM_Hold = "id:species:size:mutation"   (nil = empty hands)
+--   SFM_Hold = "id:species:size:mutation[:egg percent]"   (nil = empty hands)
 -- The client sends only the id (Action "HoldPet", id | false). The monster is put away when the player shoots, trains, takes
 -- the blaster in hand, dies or respawns, and when it is sold, put into the pen or leaves the inventory in any other way.
 -- API (GameService): Watch(st) after joining, Set(st, id | false) -> ok, msg, Check(st) after inventory changes, Drop(st)
@@ -69,7 +69,7 @@ function Hold.Set(st: any, id: any): (boolean, string?)
 		hum:UnequipTools() -- both hands are needed
 	end)
 	st.hold = { id = id, where = where }
-	st.player:SetAttribute(Hold.ATTR, string.format("%d:%d:%d:%d", id, pet.s, pet.z, pet.m))
+	st.player:SetAttribute(Hold.ATTR, string.format("%d:%d:%d:%d", id, pet.s, pet.z, pet.m) .. (if pet.b then ":" .. pet.b else ""))
 	return true, nil
 end
 

@@ -64,12 +64,13 @@ local function parse(v: any): any
 	if type(v) ~= "string" then
 		return nil
 	end
-	local id, s, z, m = string.match(v, "^(%d+):(%d+):(%d+):(%d+)$")
+	local id, s, z, m, b = string.match(v, "^(%d+):(%d+):(%d+):(%d+):?(%d*)$")
 	local sp = tonumber(s) :: any
 	if not id or not Config.Species[sp] then
 		return nil
 	end
-	return { id = tonumber(id), s = sp, z = math.clamp(tonumber(z) :: any, 1, #Config.Sizes), m = math.clamp(tonumber(m) :: any, 1, #Config.Mutations) }
+	return { id = tonumber(id), s = sp, z = math.clamp(tonumber(z) :: any, 1, #Config.Sizes), m = math.clamp(tonumber(m) :: any, 1, #Config.Mutations),
+		b = tonumber(b) }
 end
 
 ----------------------------------------------------------------------------
@@ -349,6 +350,10 @@ local function makeTag(pet: any, adornee: BasePart, up: number, gap: number): an
 	local rar = Kit.Rarity(sp.rarity)
 	local color = Gloss.Colors.Rarity[tostring(rar.name)] or Kit.RarityColor(sp.rarity)
 	local special = {}
+	local egg = Config.EggBonus(pet)
+	if egg then
+		table.insert(special, '<font color="#ffd84a">EGG ' .. egg .. "</font>")
+	end
 	if pet.m > 1 then
 		table.insert(special, if Kit.IsRainbowMut(pet.m) then Kit.RainbowRich(Kit.MutName(pet.m)) else '<font color="#' .. Kit.MutHex(pet.m) .. '">' .. Kit.MutName(pet.m) .. "</font>")
 	end
