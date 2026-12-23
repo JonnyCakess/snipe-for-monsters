@@ -19,6 +19,7 @@ STUB(Server, "PlotService", setmetatable({
 	Assign = function(p) for i = 1, 6 do if not owner[i] then owner[i] = p return i end end end,
 	Release = function(p) for i = 1, 6 do if owner[i] == p then owner[i] = nil end end end,
 	RenderPen = function() RENDERS += 1 end,
+	SetLeaderboards = function(b) BOARDS = b end,
 }, { __index = function() return function() end end }))
 MODULE(Server, "Guide", "ServerScriptService/Server/Guide.luau")
 MODULE(Server, "HoldService", "ServerScriptService/Server/HoldService.luau")
@@ -216,6 +217,46 @@ end end
 check(Odds.Egg("Scaled", 1).sizes[1] == 0, "eggs are at least BIG")
 check(Odds.Percent(0.123) == "12.3%" and Odds.Percent(1) == "100%" and Odds.Percent(0.01) == "1%" and Odds.Percent(0.0000093) == "0.00093%", "percent text")
 check(Odds.DieHelps({ 2, 2, 2, 2, 2, 2, 2, 2 }, 2) == false and Odds.DieHelps({ 2, 2, 2, 2, 2, 2, 2, 2 }, 3) and Odds.DieHelps({ 1 }, 2), "useless dice are not sold")
+-- v22: the owner is not on the leaderboards --------------------------------------------------------------------------
+do
+	for _, p in ipairs(Players:GetPlayers()) do leave(p) end
+	local function onBoard(p)
+		local n = 0
+		for _, b in ipairs(BOARDS) do for _, r in ipairs(b.rows) do if r.userId == p.UserId then n += 1 end end end
+		return n
+	end
+	local function rich(name, uid, rank)
+		local p = Instance.new("Player")
+		p.Name = name p.DisplayName = name p.UserId = uid p._rank = rank p.Parent = Players
+		Players.PlayerAdded:Fire(p) RUN(3)
+		local d = GS.GetData(p) d.cash = 5e6 d.range = 500 d.bestOdds = 900 d.bestCatch = "Blobbit"
+		RUN(40)
+		return p
+	end
+	local boss, fan = rich("Boss", 1001), rich("Fan", 61)
+	check(onBoard(boss) == 0 and boss:FindFirstChild("leaderstats") == nil, "boards: the owner is on none, no player list numbers")
+	check(onBoard(fan) == 3 and fan:FindFirstChild("leaderstats") ~= nil, "boards: other players are on all 3")
+	check(BOARDS[1].rows[1].rank == 1 and BOARDS[1].rows[1].userId == 61, "boards: no gap where the owner would be")
+	Config.HiddenOnBoards = { 62 }
+	local shy = rich("Shy", 62)
+	check(onBoard(shy) == 0, "boards: a listed player is hidden")
+	leave(boss) leave(fan) leave(shy)
+	Config.HiddenOnBoards = {}
+	game.CreatorType, game.CreatorId = Enum.CreatorType.Group, 77
+	local gBoss, member = rich("GBoss", 63, 255), rich("Member", 64, 10)
+	check(onBoard(gBoss) == 0 and gBoss:FindFirstChild("leaderstats") == nil and onBoard(member) == 3, "boards: group owner hidden, members not")
+	leave(gBoss) leave(member)
+	local down = Instance.new("Player")
+	down.Name = "Down" down.DisplayName = "Down" down.UserId = 65 down._rank = "no answer" down.Parent = Players
+	Players.PlayerAdded:Fire(down) RUN(3) GS.GetData(down).cash = 5e6 RUN(60)
+	check(onBoard(down) == 0, "boards: unknown group rank stays hidden")
+	leave(down)
+	game.CreatorType, game.CreatorId = Enum.CreatorType.User, 1001
+	Config.HideOwnerOnBoards = false
+	boss = rich("Boss", 1001)
+	check(onBoard(boss) == 3, "boards: can be switched off in Config")
+	leave(boss) Config.HideOwnerOnBoards = true
+end
 print(("playtest fixes test: %d passed, %d failed"):format(pass, fail))
 if fail > 0 then error("failed") end
 

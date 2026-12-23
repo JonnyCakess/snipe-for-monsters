@@ -822,6 +822,10 @@ Config.Admins = {}
 Config.AdminMinRank = 255         -- group rank (1-255) that counts as admin in a group-owned place; 255 = owner only
 Config.AdminLogAllServers = false -- true: admin actions are also sent to admins in every other server (MessagingService)
 
+-- v22 (user asked): the game's owner is not on the 3 leaderboards and has no Cash / Range in Roblox's player list
+Config.HideOwnerOnBoards = true
+Config.HiddenOnBoards = {}        -- more UserIds to keep off the leaderboards, e.g. { 12345678 }
+
 ----------------------------------------------------------------------------
 -- v11 Player TAGS ([DEV], [OWNER], [OG] ...): shown before the name in chat, as a pill above the head and on the
 -- leaderboards. The SERVER (TagService) decides who owns which tag; clients only draw them (player attributes

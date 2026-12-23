@@ -4,7 +4,7 @@ Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Anim
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
-Latest file sent to the user: **v21** (walkable tutorial + easier hits). Pushed. Nothing is half-built and no builder is running.
+Latest file sent to the user: **v22** (owner hidden from the leaderboards; v21 = walkable tutorial + easier hits). v22 is committed on the user's PC; check that it is pushed. Nothing is half-built and no builder is running.
 Setup of a fresh workspace:
 1. Attach the repo JonnyCakess/snipe-for-monsters with push access, clone it, and work in a copy at `/home/claude/sfm` (tests and renderers have that path written in).
 2. Luau tools go in `/tmp/luau/` (luau, luau-compile, luau-analyze): release zip `luau-ubuntu.zip` from github.com/luau-lang/luau/releases. Compile check with ABSOLUTE paths:
@@ -23,7 +23,7 @@ Waiting on the user (never seen in real Roblox by either of us):
 - After publishing to the experience the Robux products were made in: server output should say `[SHOP CHECK] done: 22 right, 0 to look at`.
 - Performance numbers (client memory was about 4 GB in Studio), and max players 6 before going public.
 Open notes: Banshee Baroness could be bigger and scarier (Lich Wyrm outshines her); Ashen Archon rivals Volcanus; rainbow egg says LIMITED without an end date;
-Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; ChatGPT's launch checklist on Jetpost is unread.
+Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; icon and thumbnails need changes for Roblox's rules (see State).
 
 Rules that never change:
 - NO REBIRTHS, never offer them. No automatic pen swapping. Never change Robux prices or product ids unless asked.
@@ -74,6 +74,8 @@ User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonste
   only upwards. Eggs from before v20.4 get the percent that fits (nameOldEggs).
 - v20.6 (Dec 23, user asked): easier hits. Config.HitEasy (grow, px, touchPx), ModeController castCenter + WildRenderer.NearRay, tests/hit. The rim lights up by the same test.
 - v21 (Dec 23, user asked): walkable tutorial that shows instead of telling. Client/Tutorial.luau (steps), Client/TutorialTrail.luau (LEGO arrows), UI/TutorialArt.luau (hand, keys, stick), tests/tutorial, research/renderer/tutorial. Data field tutSkip, action SkipTutorial. Help window no longer opens by itself; REPLAY TUTORIAL is in Help and Admin > SERVER. Not yet seen in real Roblox.
+- v22 (Dec 23, user asked): the game's owner is on none of the 3 leaderboards and has no Cash / Range in Roblox's player list (the name itself stays in that list). Config.HideOwnerOnBoards, Config.HiddenOnBoards (more UserIds); tests in tests/balance. A place file tested in Studio hides everyone.
+- Icon and thumbnails (made by the ChatGPT helper, Dec 22, version 2): research/art. Roblox's rules forbid firearm crosshairs and guns pointed at a character, so the icon (scope ring), thumb1 and thumb3 must be changed before upload; thumb2 is probably fine. The launch checklist on Jetpost is read.
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   All 18 zones are done.

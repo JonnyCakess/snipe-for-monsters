@@ -1056,10 +1056,28 @@ end
 ----------------------------------------------------------------------------
 -- Join / leave
 ----------------------------------------------------------------------------
+-- v22: who never appears on the leaderboards (Config.HideOwnerOnBoards / Config.HiddenOnBoards).
+-- true / false, or nil while a group's owner could not be read yet (treated as hidden, so the owner never flashes up).
+local function boardHidden(player: Player): boolean?
+	local uid = player.UserId
+	if table.find(Config.HiddenOnBoards, uid) then return true end
+	if not Config.HideOwnerOnBoards then return false end
+	if game.CreatorId <= 0 then return RunService:IsStudio() end -- a place file opened in Studio: whoever tests it is the owner
+	if game.CreatorType ~= Enum.CreatorType.Group then return uid == game.CreatorId end
+	for attempt = 1, 3 do
+		local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
+		if ok and type(rank) == "number" then return rank >= 255 end
+		if player.Parent ~= Players then return nil end
+		task.wait(2 * attempt)
+	end
+	return nil
+end
+
 local function makeLeaderstats(st)
 	local player = st.player
 	local old = player:FindFirstChild("leaderstats")
 	if old then old:Destroy() end
+	if st.onBoards ~= true then return end -- hidden: no Cash / Range in Roblox's player list either
 	local folder = Instance.new("Folder")
 	folder.Name = "leaderstats"
 	local cash = Instance.new("StringValue")
@@ -1145,7 +1163,12 @@ local function onJoin(player: Player)
 		end)
 	end
 
-	makeLeaderstats(st)
+	task.spawn(function() -- own thread: asking for a group rank can take a moment
+		st.onBoards = boardHidden(player) == false
+		if P[player] ~= st then return end
+		makeLeaderstats(st)
+		lbDueAt = math.min(lbDueAt, os.time() + 3)
+	end)
 
 	-- blaster now and after every respawn
 	giveBlaster(player, data.gun)
@@ -2224,7 +2247,7 @@ end
 local function boardRows(getValue, getText)
 	local list = {}
 	for player, st in pairs(P) do
-		if player.Parent == Players then
+		if player.Parent == Players and st.onBoards == true then
 			local v = getValue(st.data)
 			if v > 0 then
 				table.insert(list, { player = player, value = v, st = st })
