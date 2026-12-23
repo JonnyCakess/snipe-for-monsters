@@ -2055,6 +2055,39 @@ function checkPasses(st)
 	syncPlot(st)
 end
 
+-- v20.1: once per server start: do our ids really belong to the item and price the shop shows? Only reports, changes nothing.
+local function shopCheck()
+	local good, bad = 0, 0
+	local function one(item, kind)
+		local id = tonumber(item.id) or 0
+		if id <= 0 then return end
+		local ok, info
+		for try = 1, 3 do
+			ok, info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, id, kind)
+			if ok then break end
+			task.wait(2 * try)
+		end
+		local why = nil
+		if not ok or type(info) ~= "table" then
+			why = "Roblox has no answer: " .. tostring(info)
+		elseif info.IsForSale == false then
+			why = "not for sale on Roblox"
+		elseif tonumber(info.PriceInRobux) and info.PriceInRobux ~= item.robux then
+			why = "costs " .. tostring(info.PriceInRobux) .. " on Roblox, the shop shows " .. tostring(item.robux)
+		end
+		if why then
+			bad += 1
+			warn(("[SHOP CHECK] %s (id %d, '%s'): %s"):format(item.name or item.key, id, tostring(ok and type(info) == "table" and info.Name or "?"), why))
+		else
+			good += 1
+			print(("[SHOP CHECK] %s = '%s' %s Robux"):format(item.name or item.key, tostring(info.Name), tostring(info.PriceInRobux)))
+		end
+	end
+	for _, p in ipairs(Config.Products) do one(p, Enum.InfoType.Product) end
+	for _, gp in ipairs(GAMEPASSES) do one(gp, Enum.InfoType.GamePass) end
+	print(("[SHOP CHECK] done: %d right, %d to look at"):format(good, bad))
+end
+
 -- Roblox: players for whom ArePaidRandomItemsRestricted is true must not be able to buy paid random items or luck
 -- (https://create.roblox.com/docs/production/monetization/paid-random-items). The shop hides them unless
 -- snapshot.paidRandom is true, so an unknown answer counts as restricted. Retried until Roblox answers.
@@ -2306,6 +2339,10 @@ function GameService.Init()
 		if id > 0 then passById[id] = gp end
 	end
 	MarketplaceService.ProcessReceipt = processReceipt
+	task.delay(5, function()
+		local ok, err = pcall(shopCheck)
+		if not ok then warn("[SHOP CHECK] failed: " .. tostring(err)) end
+	end)
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(onPassPurchaseFinished)
 
 	ShootRemote.OnServerInvoke = onShoot

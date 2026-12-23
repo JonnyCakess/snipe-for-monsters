@@ -687,36 +687,36 @@ Config.GiftEnabled = false -- GIFT! button shows "Coming soon"
 Config.DiceUpMax = 8       -- max extra dice bought per Config.Dice type
 Config.Products = {
 	-- Money & Range
-	{ key = "Money1", section = "Money", name = "Cash Pack",  robux = 20,  id = 0, amount = 1e3,  min = 1e3,  seconds = 600 },
-	{ key = "Money2", section = "Money", name = "Cash Pile",  robux = 48,  id = 0, amount = 2.5e3, min = 2.5e3, seconds = 1500 },
-	{ key = "Money3", section = "Money", name = "Cash Stack", robux = 64,  id = 0, amount = 10e3, min = 10e3, seconds = 6000,  tag = "Good Value" },
-	{ key = "Money4", section = "Money", name = "Cash Vault", robux = 160, id = 0, amount = 30e3, min = 30e3, seconds = 17280, tag = "Most Value" },
-	{ key = "Range1", section = "Range", name = "Range Pack",  robux = 32,  id = 0, amount = 100,  min = 100,  k = 0.13 },
-	{ key = "Range2", section = "Range", name = "Range Sack",  robux = 80,  id = 0, amount = 500,  min = 500,  k = 0.35, tag = "Good Value" },
-	{ key = "Range3", section = "Range", name = "Range Chest", robux = 144, id = 0, amount = 2e3, min = 2e3, k = 0.65, tag = "Most Value" },
+	{ key = "Money1", section = "Money", name = "Cash Pack",  robux = 20,  id = 3746132166, amount = 1e3,  min = 1e3,  seconds = 600 },
+	{ key = "Money2", section = "Money", name = "Cash Pile",  robux = 48,  id = 3746132175, amount = 2.5e3, min = 2.5e3, seconds = 1500 },
+	{ key = "Money3", section = "Money", name = "Cash Stack", robux = 64,  id = 3746132190, amount = 10e3, min = 10e3, seconds = 6000,  tag = "Good Value" },
+	{ key = "Money4", section = "Money", name = "Cash Vault", robux = 160, id = 3746132198, amount = 30e3, min = 30e3, seconds = 17280, tag = "Most Value" },
+	{ key = "Range1", section = "Range", name = "Range Pack",  robux = 32,  id = 3746132202, amount = 100,  min = 100,  k = 0.13 },
+	{ key = "Range2", section = "Range", name = "Range Sack",  robux = 80,  id = 3746132211, amount = 500,  min = 500,  k = 0.35, tag = "Good Value" },
+	{ key = "Range3", section = "Range", name = "Range Chest", robux = 144, id = 3746132221, amount = 2e3, min = 2e3, k = 0.65, tag = "Most Value" },
 	-- Dice upgrades: +1 die of Config.Dice[dice] added to every roll (max Config.DiceUpMax each)
-	{ key = "DiceGold",    section = "Dice", name = "Gold Dice",    robux = 22,  id = 0, amount = 1, dice = 2 },
-	{ key = "DiceRainbow", section = "Dice", name = "Rainbow Dice", robux = 56,  id = 0, amount = 1, dice = 3 },
-	{ key = "DiceVoid",    section = "Dice", name = "Void Dice",    robux = 240, id = 0, amount = 1, dice = 4 },
-	{ key = "DiceGlitch",  section = "Dice", name = "Glitch Dice",  robux = 400, id = 0, amount = 1, dice = 5 },
+	{ key = "DiceGold",    section = "Dice", name = "Gold Dice",    robux = 22,  id = 3746132226, amount = 1, dice = 2 },
+	{ key = "DiceRainbow", section = "Dice", name = "Rainbow Dice", robux = 56,  id = 3746132230, amount = 1, dice = 3 },
+	{ key = "DiceVoid",    section = "Dice", name = "Void Dice",    robux = 240, id = 3746132236, amount = 1, dice = 4 },
+	{ key = "DiceGlitch",  section = "Dice", name = "Glitch Dice",  robux = 400, id = 3746132246, amount = 1, dice = 5 },
 	-- Lucky Snipe charges
-	{ key = "Lucky1",  section = "Lucky", name = "+1 Lucky Snipe",   robux = 12, id = 0, amount = 1 },
-	{ key = "Lucky3",  section = "Lucky", name = "+3 Lucky Snipes",  robux = 32, id = 0, amount = 3,  tag = "Good Value" },
-	{ key = "Lucky10", section = "Lucky", name = "+10 Lucky Snipes", robux = 99, id = 0, amount = 10, tag = "Most Value" },
+	{ key = "Lucky1",  section = "Lucky", name = "+1 Lucky Snipe",   robux = 12, id = 3746132253, amount = 1 },
+	{ key = "Lucky3",  section = "Lucky", name = "+3 Lucky Snipes",  robux = 32, id = 3746132255, amount = 3,  tag = "Good Value" },
+	{ key = "Lucky10", section = "Lucky", name = "+10 Lucky Snipes", robux = 99, id = 3746132262, amount = 10, tag = "Most Value" },
 	-- Eggs (opened with Action "OpenEgg"(egg) -> roll result like the quest egg)
-	{ key = "Scaled1",  section = "Egg", name = "Monster Egg x1",  robux = 64,  id = 0, amount = 1,  egg = "Scaled" },
-	{ key = "Scaled3",  section = "Egg", name = "Monster Egg x3",  robux = 160, id = 0, amount = 3,  egg = "Scaled" },
-	{ key = "Scaled10", section = "Egg", name = "Monster Egg x10", robux = 520, id = 0, amount = 10, egg = "Scaled" },
-	{ key = "Rainbow1", section = "Egg", name = "Rainbow Egg x1", robux = 80,  id = 0, amount = 1,  egg = "Rainbow", limited = true },
-	{ key = "Rainbow3", section = "Egg", name = "Rainbow Egg x3", robux = 200, id = 0, amount = 3,  egg = "Rainbow", limited = true },
+	{ key = "Scaled1",  section = "Egg", name = "Monster Egg x1",  robux = 64,  id = 3746132267, amount = 1,  egg = "Scaled" },
+	{ key = "Scaled3",  section = "Egg", name = "Monster Egg x3",  robux = 160, id = 3746132273, amount = 3,  egg = "Scaled" },
+	{ key = "Scaled10", section = "Egg", name = "Monster Egg x10", robux = 520, id = 3746132280, amount = 10, egg = "Scaled" },
+	{ key = "Rainbow1", section = "Egg", name = "Rainbow Egg x1", robux = 80,  id = 3746132288, amount = 1,  egg = "Rainbow", limited = true },
+	{ key = "Rainbow3", section = "Egg", name = "Rainbow Egg x3", robux = 200, id = 3746132296, amount = 3,  egg = "Rainbow", limited = true },
 }
 Config.ProductByKey = {}
 for _, p in ipairs(Config.Products) do Config.ProductByKey[p.key] = p end
 
 Config.Gamepasses = {
-	{ key = "x2Cash",  name = "x2 Cash",  desc = "Double cash from every monster", robux = 149, id = 0, color = hex("3aa0ff") },
-	{ key = "x2Range", name = "x2 Range", desc = "Double range from every shot",   robux = 149, id = 0, color = hex("a64dff") },
-	{ key = "x2Luck",  name = "x2 Luck",  desc = "Double luck on every catch",     robux = 299, id = 0, color = hex("5bd85b") },
+	{ key = "x2Cash",  name = "x2 Cash",  desc = "Double cash from every monster", robux = 149, id = 2123556373, color = hex("3aa0ff") },
+	{ key = "x2Range", name = "x2 Range", desc = "Double range from every shot",   robux = 149, id = 2123546617, color = hex("a64dff") },
+	{ key = "x2Luck",  name = "x2 Luck",  desc = "Double luck on every catch",     robux = 299, id = 2120971951, color = hex("5bd85b") },
 }
 
 -- Eggs. Scaled ("Monster Egg"): species slot of the player's highest unlocked biome picked by `chances` (percent,

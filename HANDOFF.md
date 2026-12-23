@@ -15,7 +15,8 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - Players spawn at the front of their plot. Leaderboards right of the lane. "Monster Hunter" gives quests.
 - Bought eggs go to the inventory, get placed in the pen (max 3) and opened there; they always beat the player's best monster.
 - Tags stay until the user removes them; OG is given by hand. Admin menu on F2.
-- Robux product and pass ids are all 0 placeholders until the user creates them. Music needs Creator Store ids in Config.SoundIds.
+- Robux: 19 product ids and 3 pass ids are in Config (v20.1, Dec 23, from the user's file SnipeForMonsters_with_Robux_IDs). The game must be published to the
+  experience those products were made in. The server prints [SHOP CHECK] lines comparing them with Roblox. Music needs Creator Store ids in Config.SoundIds.
 
 - Dec 22: user approved a slower game (last zone about 27 h of play instead of 3). The user said NO REBIRTHS (final, do not offer again). Automatic pen swapping was offered and not approved:
   do not build them unless the user says so. Open decisions are listed in research/PLAYTEST_REVIEW.md.
