@@ -182,10 +182,44 @@ Config.Dummies = {
 Config.Caps = { { 10, 20e3 }, { 12, 2.2e9 }, { 14, 18e12 }, { 16, 140e15 }, { 18, 100e18 } }
 
 Config.Codes = {
-	MONSTERS = { desc = "$1,000 cash" },
-	LUCKY = { desc = "a charged Lucky Snipe" },
-	BOOST = { desc = "2X boost for 5 minutes" },
+	-- cash = fixed amount, or income x seconds when that is more; lucky = Lucky Snipes; boost = seconds of 2x
+	-- ends = os.time after which a code stops working (leave it out: never). To retire a code set ends, do not delete the line.
+	MONSTERS = { desc = "$1,000 cash", cash = 1000 },
+	LUCKY = { desc = "a charged Lucky Snipe", lucky = 1 },
+	BOOST = { desc = "2X boost for 5 minutes", boost = 300 },
+	-- v24
+	SNIPER = { desc = "10 minutes of cash", cash = 2500, seconds = 600 },
+	BOSSFIGHT = { desc = "2 Lucky Snipes", lucky = 2 },
+	SPOOKY = { desc = "2X boost for 15 minutes", boost = 900 },
+	WELCOME = { desc = "a Lucky Snipe + 2X boost for 10 minutes", lucky = 1, boost = 600 },
 }
+
+-- v24 LOGIN STREAK (Server/RewardService.luau): seven days, a missed day starts again at day 1
+Config.Streak = {
+	{ kind = "cash", seconds = 300, min = 200 },
+	{ kind = "boost", seconds = 600 },
+	{ kind = "lucky", n = 1 },
+	{ kind = "cash", seconds = 900, min = 1000 },
+	{ kind = "boost", seconds = 1200 },
+	{ kind = "lucky", n = 2 },
+	{ kind = "egg", egg = "Rainbow", n = 1 },
+}
+
+-- v24 GROUP GIFT: once, for members of the Roblox group. 0 = the group that owns the game (no group: the gift is hidden)
+Config.GroupId = 0
+Config.GroupGift = { { kind = "lucky", n = 3 }, { kind = "cash", seconds = 900, min = 1000 } }
+
+-- v24 BADGES: make them on the Creator Hub (the game > Engagement > Badges), then paste each id here. Pictures: research/art/badges
+Config.Badges = {
+	{ key = "catch", id = 0, name = "First Catch", desc = "Catch your first monster." },
+	{ key = "boss", id = 0, name = "Boss Slayer", desc = "Help beat a weekly boss." },
+	{ key = "zone", id = 0, name = "Zone Master", desc = "Find every monster in one zone." },
+	{ key = "void", id = 0, name = "Into the Void", desc = "Reach Cosmic Void, the last zone." },
+	{ key = "streak", id = 0, name = "7 Days Strong", desc = "Claim your reward 7 days in a row." },
+}
+
+-- v24: the one "like and favorite" card: after `played` seconds in this visit and a best catch of 1 in `odds` or rarer
+Config.LikeCard = { played = 480, odds = 1000, show = 12 }
 
 -- luck tag on the catch card: highest entry whose odds <= Config.Odds(pet)
 Config.LuckTags = {
@@ -726,7 +760,7 @@ function Config.TrophyCount(t: any): number
 	return n
 end
 
-Config.GiftEnabled = false -- GIFT! button shows "Coming soon"
+Config.GiftEnabled = false -- v24: no GIFT! button until gifting is built
 Config.DiceUpMax = 8       -- max extra dice bought per Config.Dice type
 Config.Products = {
 	-- Money & Range

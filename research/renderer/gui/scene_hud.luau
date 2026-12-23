@@ -46,6 +46,7 @@ if mode == "train" then SNAP.train2xEnd = now + 272 end
 do local RS = game:GetService("ReplicatedStorage")
 	pcall(function() RS:SetAttribute("SFM_BossAt", now + 754) if mode == "event" or mode == "train" then RS:SetAttribute("SFM_Boss", "8:1:" .. now + 100 .. ":5000") RS:SetAttribute("SFM_BossHp", 3100) SNAP.friends = 2 end end)
 end
+SNAP.streak = { day = 2, ready = true } SNAP.tutorial = 5
 local ctx: any = { root = root, full = full, s = s, W = W, H = H, portrait = portrait, topInset = 64 / s, topFreeL = 170 / s, topFreeR = 70 / s, Fire = function() end,
 	Action = function() end, Toast = function() end, OpenPanel = function() end, IsBusy = function() return false end }
 Hud.Init(ctx)

@@ -424,6 +424,12 @@ function UI.Init()
 	Hud.Init(ctx)
 	Popups.Init(ctx, popupLayer, announceLayer)
 	Panels.Init(ctx)
+	do -- v24: the one "like and favorite" card
+		local okL, errL = pcall(function()
+			require(script:WaitForChild("LikeCard")).Init(ctx, popupLayer, function() return mode end)
+		end)
+		if not okL then warn("[UI] like card failed:", errL) end
+	end
 	-- v10: SERVER LUCK banner (everyone) + crown ADMIN button / F2 (admins only, server-decided)
 	local okAdm, errAdm = pcall(function()
 		require(script:WaitForChild("PanelAdmin")).Init(ctx)

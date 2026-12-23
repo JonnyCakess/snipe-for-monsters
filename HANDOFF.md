@@ -4,7 +4,7 @@ Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Anim
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
-Latest file sent to the user: **v23** (weekly boss, friend bonus + invite, quit tracking, SELL ALL question; v22 = owner hidden from the leaderboards). Pushed. Nothing is half-built and no builder is running.
+Latest file sent to the user: **v24** (rewards window: login streak + group gift, badges, like card, 4 more codes, GIFT button hidden; v23 = weekly boss, friends, quit tracking). Pushed. Nothing is half-built and no builder is running.
 Setup of a fresh workspace:
 1. Attach the repo JonnyCakess/snipe-for-monsters with push access, clone it, and work in a copy at `/home/claude/sfm` (tests and renderers have that path written in).
 2. Luau tools go in `/tmp/luau/` (luau, luau-compile, luau-analyze): release zip `luau-ubuntu.zip` from github.com/luau-lang/luau/releases. Compile check with ABSOLUTE paths:
@@ -23,6 +23,8 @@ Waiting on the user (never seen in real Roblox by either of us):
 - After publishing to the experience the Robux products were made in: server output should say `[SHOP CHECK] done: 22 right, 0 to look at`.
 - Performance numbers (client memory was about 4 GB in Studio), and max players 6 before going public.
 - v23: the boss fight (Admin > SERVER > Weather Event > START BOSS FIGHT starts one), its size and difficulty, the INVITE window (only works in the published game), funnel numbers in the Creator Hub.
+- v24 needs from the user: the 5 badge ids (Config.Badges, pictures research/art/badges) and the Roblox group (Config.GroupId; 0 = the group that owns the game, hidden if there is none).
+- Decided to wait until after launch: trading, gifting, full controller support.
 Open notes: Banshee Baroness could be bigger and scarier (Lich Wyrm outshines her); Ashen Archon rivals Volcanus; rainbow egg says LIMITED without an end date;
 Pressure Puff, Glowgulp and Tide Serpent may be shrunk by the size limit; icon and thumbnails (research/art) wait for the user to upload them.
 
@@ -79,6 +81,10 @@ User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonste
 - v20.6 (Dec 23, user asked): easier hits. Config.HitEasy (grow, px, touchPx), ModeController castCenter + WildRenderer.NearRay, tests/hit. The rim lights up by the same test.
 - v21 (Dec 23, user asked): walkable tutorial that shows instead of telling. Client/Tutorial.luau (steps), Client/TutorialTrail.luau (LEGO arrows), UI/TutorialArt.luau (hand, keys, stick), tests/tutorial, research/renderer/tutorial. Data field tutSkip, action SkipTutorial. Help window no longer opens by itself; REPLAY TUTORIAL is in Help and Admin > SERVER. Not yet seen in real Roblox.
 - v22 (Dec 23, user asked): the game's owner is on none of the 3 leaderboards and has no Cash / Range in Roblox's player list (the name itself stays in that list). Config.HideOwnerOnBoards, Config.HiddenOnBoards (more UserIds); tests in tests/balance. A place file tested in Studio hides everyone.
+- v24 (Dec 23, user asked): Server/RewardService, UI/PanelRewards, UI/LikeCard, REWARDS button in Hud. Login streak Config.Streak (7 days, day 7 = 1 Rainbow Egg, a missed day = day 1 again, turns
+  with the daily quests), group gift Config.GroupGift (3 Lucky Snipes + 15 min of cash, membership checked on the server), 5 badges Config.Badges (id 0 = skipped, retried, given to old players on join),
+  one "like and favorite" card per player for good (Config.LikeCard, gives nothing), codes SNIPER BOSSFIGHT SPOOKY WELCOME (Config.Codes: cash / lucky / boost / ends). GIFT button hidden (Config.GiftEnabled).
+  Tests: tests/social/test_rewards.luau. Badge pictures: tools/make_badges.py, tools/render_monster.py.
 - v23 (Dec 23, user asked): (1) Weekly boss: Server/BossService, Client/BossShow, Config.Boss. A 40-stud zone boss on a flying rock at the start of the lane every 30 min
   (at :15 and :45), 4 min, one health bar for the server (2500 per player), another boss each week (18). Win = 3 min of income; first win of a week = 30 min of income + 1 Lucky Snipe
   + a trophy (+2 % cash for good, shown in the Index, first row). (2) Friends: Server/FriendService, +10 % cash per friend in the server, at most +50 %; INVITE button left of the lucky card.

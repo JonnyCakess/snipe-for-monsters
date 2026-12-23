@@ -170,6 +170,11 @@ function DataService.Default()
 		trophies = table.create(#Config.Biomes, false), -- v23: weekly bosses beaten ([1..18] = true)
 		bossWeek = -1, -- v23: week (Config.BossWeek) of the last boss reward
 		bossWins = 0,
+		streak = 0, -- v24: last day of the login streak that was claimed (0..7) ...
+		streakDay = -1, -- ... and the game day it was claimed on
+		streakBest = 0,
+		groupGift = false, -- v24: the gift for joining the group was given
+		likeAsked = false, -- v24: the "like and favorite" card was shown
 		fun = 0, -- v23: last step sent to the onboarding funnel (FunnelService)
 		firstJoin = os.time(), -- v11 (used by the automatic OG tag, Config.OGCutoff)
 	}
@@ -367,6 +372,11 @@ function DataService.Sanitize(raw: any)
 		d.trophies[b] = arrayGet(raw.trophies, b) == true
 	end
 	d.bossWeek = int(raw.bossWeek, -1, -1e5, 1e6)
+	d.streak = int(raw.streak, 0, 0, #Config.Streak)
+	d.streakDay = int(raw.streakDay, -1, -1, 1e6)
+	d.streakBest = math.max(d.streak, int(raw.streakBest, 0, 0, #Config.Streak))
+	d.groupGift = raw.groupGift == true
+	d.likeAsked = raw.likeAsked == true
 	d.bossWins = int(raw.bossWins, 0, 0, 1e9)
 	d.fun = int(raw.fun, #Config.Funnel, 0, #Config.Funnel) -- (saves from before v23: not a new player, nothing is sent)
 	local eggs = { Scaled = 0, Rainbow = 0 }

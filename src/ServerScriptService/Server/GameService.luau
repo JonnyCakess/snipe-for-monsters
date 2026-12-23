@@ -1754,14 +1754,12 @@ function Actions.Code(st, text)
 	local code = string.upper((string.gsub(text, "^%s*(.-)%s*$", "%1")))
 	if code == "" or not Config.Codes[code] then return false, "Invalid code!" end
 	if d.codes[code] then return false, "Code already redeemed!" end
+	if Config.Codes[code].ends and os.time() >= Config.Codes[code].ends then return false, "This code has ended!" end
 	d.codes[code] = true
-	if code == "MONSTERS" then
-		addCash(d, 1000)
-	elseif code == "LUCKY" then
-		d.luckyCharges += 1
-	elseif code == "BOOST" then
-		d.boostEnd = math.max(os.time(), d.boostEnd) + 300
-	end
+	local c = Config.Codes[code]
+	if c.cash then addCash(d, math.max(c.cash, math.floor(baseIncome(d) * cashMul(d) * (c.seconds or 0)))) end
+	if c.lucky then d.luckyCharges += c.lucky end
+	if c.boost then d.boostEnd = math.max(os.time(), d.boostEnd) + c.boost end
 	return true, "Code redeemed: " .. Config.Codes[code].desc .. "!"
 end
 
@@ -2520,7 +2518,9 @@ GameService.Api = {
 	Notify = notify,
 	Income = function(d): number return baseIncome(d) * cashMul(d) end,
 	Hook = fireHook,
+	Day = questDayNow, -- the game day (turns with the daily quests)
 }
+GameService.Actions = Actions -- v24: services may add their own
 
 ----------------------------------------------------------------------------
 -- v10 Admin hooks (used ONLY by AdminService, which checks the caller is an admin and validates every argument

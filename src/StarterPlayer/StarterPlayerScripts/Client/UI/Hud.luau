@@ -416,6 +416,16 @@ local function buildInvite(hud)
 		end })
 end
 
+-- v24: REWARDS (login streak, group gift) left of INVITE, a red "!" while today's reward waits
+local function buildRewards(hud)
+	E.rewards = Gloss.BubbleButton({ Name = "Rewards", Parent = hud, Color = "gold", Text = "REWARDS", Max = 20, Radius = 14, Size = UDim2.fromOffset(122, INVITE_H), AnchorPoint = Vector2.new(1, 0),
+		Glint = false, ZIndex = 3, OnClick = function() ctx.OpenPanel("Rewards") end })
+	local bd = Gloss.Bubble({ Name = "Badge", Parent = E.rewards.Holder, Color = "red", Size = UDim2.fromOffset(25, 25), Radius = ROUND, AnchorPoint = CENTER, Position = UDim2.fromOffset(3, 4),
+		Glint = false, Shadow = false, Visible = false, ZIndex = 12 })
+	Theme.Text({ Name = "N", Text = "!", Size = UDim2.new(1, -4, 1, 0), Position = UDim2.new(0.5, 0, 0.5, -1), AnchorPoint = CENTER, Max = 19, Stroke = 2, StrokeColor = bd.Pal.ink, ZIndex = 17, Parent = bd.Holder })
+	E.rewardsBadge = bd.Holder
+end
+
 local function inviteShown(): boolean
 	return mode == "base" and not cine and not topHidden() and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true)
 end
@@ -793,6 +803,7 @@ function Hud.Init(c)
 	buildBottomLeft(hud)
 	buildBottomRight(hud)
 	buildInvite(hud)
+	buildRewards(hud)
 	buildTrain2x(hud)
 	buildControls(hud)
 	Hotbar.Init(c, hud)
@@ -830,7 +841,10 @@ function Hud.SetTopHidden(on: boolean, key: string?)
 	if E.objective then
 		E.objective.Visible = objectiveShown()
 	end
-	if E.invite then E.invite.Holder.Visible = inviteShown() end
+	if E.invite then
+		E.invite.Holder.Visible = inviteShown()
+		E.rewards.Holder.Visible = inviteShown()
+	end
 end
 
 -- W,H = root size in design units, s = ui scale, vp = viewport pixels
@@ -887,6 +901,8 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	-- (portrait phones have no room beside the lucky card: under it)
 	E.invite.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128) else UDim2.new(1, -cardW - 14, 0, 10)
 	E.bossPill.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10) else UDim2.new(1, -cardW - 14, 0, 10 + INVITE_H + 9)
+	E.rewards.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10 + WEATHER_H + 12) else UDim2.new(1, -cardW - 14 - 150 - 10, 0, 10)
+	E.rewards.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	E.invite.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	Hotbar.Layout(W, H, H - 6)
 	ctx.hotbar = Hotbar.Height()
@@ -979,6 +995,7 @@ local function applyVisibility()
 	E.weather.Holder.Visible = not snipe and (E.weather.FitText or "") ~= ""
 	E.bossPill.Holder.Visible = not snipe and (E.bossPill.FitText or "") ~= ""
 	E.invite.Holder.Visible = inviteShown()
+	E.rewards.Holder.Visible = inviteShown()
 	if not base then E.t2Line.Holder.Visible = false end
 	if not train or cine then
 		if t2Shown or E.t2.Visible then Hud._t2PopOut(true) end
@@ -1353,6 +1370,14 @@ function Hud.Step(dt: number, modal: boolean?)
 		if fn > 0 and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.invite.Holder, 1.2) end
 	end
 	E.invite.Holder.Visible = inviteShown()
+	E.rewards.Holder.Visible = inviteShown()
+	-- (not during the tutorial: one thing at a time)
+	local wait = type(snap.streak) == "table" and snap.streak.ready == true and (tonumber(snap.tutorial) or 5) >= 5
+	if wait ~= E.rewardsWait then
+		E.rewardsWait = wait
+		E.rewardsBadge.Visible = wait
+		if wait and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.rewards.Holder, 1.2) end
+	end
 end
 
 return Hud
