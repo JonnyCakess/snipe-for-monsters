@@ -30,6 +30,9 @@ Config.ScopeTravel = {
 	autoBack = 14,      -- ... and stops this many studs before that biome's first row, so the whole biome is in view
 }
 Config.WildRespawn = 2.5
+-- v20.6: monsters are easier to hit than they look: a shot next to one counts while the crosshair is inside its size x grow
+-- plus px screen pixels (far monsters are tiny; touch gets more). grow = 1, px = 0 -> only exact hits
+Config.HitEasy = { grow = 1.5, px = 26, touchPx = 38 }
 Config.ChestBoostSeconds = 1800 -- v20.3: daily chest = 30 minutes of 2x ...
 Config.ChestLucky = 1           -- ... and this many Lucky Snipes
 Config.ChestCooldown = 86400 -- v20.2: the free chest opens once a day; it resets together with the daily quests

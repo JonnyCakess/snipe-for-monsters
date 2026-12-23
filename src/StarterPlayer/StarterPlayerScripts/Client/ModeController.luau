@@ -702,14 +702,6 @@ end
 ----------------------------------------------------------------------------
 -- raycasting / aim
 ----------------------------------------------------------------------------
-local function castCenter(cam: Camera)
-	local vp = cam.ViewportSize
-	local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
-	rayParams.FilterDescendantsInstances = { WildRenderer.GetFolder() }
-	local res = workspace:Raycast(ray.Origin, ray.Direction * RAY_LEN, rayParams)
-	return res, ray
-end
-
 local function wildIdFrom(inst: Instance?)
 	local folder = WildRenderer.GetFolder()
 	while inst and inst ~= folder and inst ~= workspace do
@@ -720,6 +712,24 @@ local function wildIdFrom(inst: Instance?)
 		inst = inst.Parent
 	end
 	return nil
+end
+
+local function castCenter(cam: Camera)
+	local vp = cam.ViewportSize
+	local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+	rayParams.FilterDescendantsInstances = { WildRenderer.GetFolder() }
+	local res: any = workspace:Raycast(ray.Origin, ray.Direction * RAY_LEN, rayParams)
+	-- v20.6: no exact hit, but close enough to a monster counts too (the red rim uses the same test, so what lights up is hit)
+	local easy = Config.HitEasy
+	if easy and WildRenderer.NearRay and not (res and res.Instance and wildIdFrom(res.Instance)) then
+		local px = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then easy.touchPx else easy.px
+		local perStud = 2 * math.tan(math.rad(cam.FieldOfView) / 2) * px / math.max(vp.Y, 1)
+		local e, point = WildRenderer.NearRay(ray.Origin, ray.Direction.Unit, easy.grow, perStud)
+		if e and point then
+			res = { Instance = e.model, Position = point }
+		end
+	end
+	return res, ray
 end
 
 local function updateAim(cam: Camera)

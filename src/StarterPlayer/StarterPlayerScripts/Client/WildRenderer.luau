@@ -1304,6 +1304,32 @@ function WildRenderer.Get(id)
 end
 
 -- v13 hooks for Ambience: every live wild (tunnel eyes) and a small startled hop when a shot lands nearby
+-- v20.6 bigger hit boxes: the visible monster the ray (origin, unit dir) passes closest to, if it passes inside the enlarged
+-- body. pxStuds = studs that the extra screen pixels cover per stud of distance. -> entry, point on its body
+function WildRenderer.NearRay(origin: Vector3, dir: Vector3, grow: number, pxStuds: number): (any, Vector3?)
+	local best, bestScore, bestPoint = nil, 1, nil
+	for _, e in pairs(entries) do
+		if not e.removed and not e.hidden and not e.parked and e.model and e.model.Parent and not inTunnel(e.pos) then
+			local hh = (e.h or 7) / 2
+			local mid = e.pos + Vector3.new(0, hh, 0)
+			local along = (mid - origin):Dot(dir)
+			if along > 1 then
+				local off = origin + dir * along - mid
+				local hw = math.max(e.half or 3, e.halfW or 3)
+				local extra = along * pxStuds
+				local side = math.sqrt(off.X * off.X + off.Z * off.Z)
+				local score = math.max(side / (hw * grow + extra), math.abs(off.Y) / (hh * grow + extra))
+				if score < bestScore then
+					best, bestScore = e, score
+					local k = math.min(1, hw * 0.5 / math.max(side, 1e-3))
+					bestPoint = mid + Vector3.new(off.X * k, math.clamp(off.Y, -hh * 0.6, hh * 0.6), off.Z * k)
+				end
+			end
+		end
+	end
+	return best, bestPoint
+end
+
 function WildRenderer.All()
 	return entries
 end
