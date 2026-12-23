@@ -29,6 +29,9 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
   growing egg after a shot (EggShow, research/EGG_GROWTH_*.md, tests/egggrow): one hit per size, rests 41 to 90 % of screen height; the tutorial banner no longer covers the name tag.
 - tools/merge_models.py carries models the user already imported (saved .rbxlx from their Documents/SnipeForMonsters folder) into a fresh place file, so only new models need importing.
   v19 was built that way: it holds all imported models except 33 new or repaired ones, which are in SFM_monsters_v19_new.glb.
+- v19.1 (Dec 23): hotbar slot 1 shows the gun the player holds (UI/GunView.luau, shared with the gun shop); gun drop: joints found by the parts they
+  connect (Avatar Joint Upgrade), simple drop for unknown rigs, fixed welds instead of WeldConstraints in the falling copy, 1.3x slower. All 144 models are in the file.
+- In work: BACKPACK window and holding a monster in both hands to show others (user request, Dec 23).
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   All 18 zones are done.

@@ -15,6 +15,7 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Gloss = require(script.Parent:WaitForChild("Gloss"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
+local GunView = require(script.Parent:WaitForChild("GunView"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
 
@@ -146,11 +147,17 @@ local function paint(sl, color: any)
 	sl.key:FindFirstChildOfClass("UIStroke").Color = sl.tile.Pal.ink
 end
 
-local function buildTool(sl)
+-- v20: a picture of the gun the player really holds, on its rarity colour
+local function buildTool(sl, gun: number)
 	clearContent(sl)
 	sl.kind = "tool"
-	paint(sl, "blue")
-	Widgets.Icon("rifle", sl.content, UDim2.fromScale(0.88, 0.8), UDim2.fromScale(0.5, 0.54), Vector2.new(0.5, 0.5), 4)
+	local g = Config.Guns[gun]
+	local _, rar = Theme.Rarity(tonumber(g and g.rarity) or 1)
+	paint(sl, if g and g.rarity and rar then Gloss.Colors.Rarity[rar.name] or "blue" else "blue")
+	local ok, view = pcall(GunView.Make, sl.content, gun, (g and g.color) or Color3.fromHex("5aa9ff"), SLOT * 1.08, SLOT * 0.92, UDim2.fromScale(0.5, 0.54), 4)
+	if not ok or not view then
+		Widgets.Icon("rifle", sl.content, UDim2.fromScale(0.88, 0.8), UDim2.fromScale(0.5, 0.54), Vector2.new(0.5, 0.5), 4)
+	end
 end
 
 local function mutationColor(m: number): Color3
@@ -231,7 +238,9 @@ local function refresh(snap: any)
 	if not bar then return end
 	local bag = if type(snap) == "table" and type(snap.bag) == "table" then snap.bag else {}
 	local tool = hasTool()
-	local sigParts = { if tool then "T" else "-" }
+	local gun = tonumber(type(snap) == "table" and snap.gun) or 1
+	local toolSig = "T" .. gun .. "/" .. GunView.Version()
+	local sigParts = { if tool then toolSig else "-" }
 	local items = {} -- { sig, pet } | { sig, egg, n }
 	for _, kind in ipairs(Kit.EggKinds) do
 		local n = Kit.EggsToPlace(snap, kind)
@@ -248,7 +257,10 @@ local function refresh(snap: any)
 	-- slot 1: blaster (always shown once the tool exists)
 	local s1 = slots[1]
 	if tool then
-		if s1.kind ~= "tool" then buildTool(s1) end
+		if s1.kind ~= "tool" or s1.sig ~= toolSig then
+			s1.sig = toolSig
+			buildTool(s1, gun)
+		end
 		s1.holder.Visible = true
 	else
 		clearContent(s1)
@@ -301,6 +313,16 @@ function Hotbar.Init(c: any, parent: Instance)
 	end)
 	UserInputService.InputBegan:Connect(onKey)
 	Store.Changed:Connect(refresh)
+	task.spawn(function() -- 3D guns that arrive after the first picture
+		local v = GunView.Version()
+		for _ = 1, 40 do
+			task.wait(0.5)
+			if GunView.Version() ~= v then
+				v = GunView.Version()
+				refresh(Store.Get())
+			end
+		end
+	end)
 	local snap = Store.Get()
 	if snap then refresh(snap) end
 end

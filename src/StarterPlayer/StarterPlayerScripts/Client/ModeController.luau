@@ -1328,12 +1328,12 @@ local function stepOut(kind: string)
 end
 
 ----------------------------------------------------------------------------
--- v16 GUN DROP intro (strip entry, mode "drop", 0.6-1.2 s): Client/GunDrop.luau plays it on the character and holds the
+-- v16 GUN DROP intro (strip entry, mode "drop", 0.7-1.6 s): Client/GunDrop.luau plays it on the character and holds the
 -- aiming pose afterwards; we run its camera and open the scope when it is done. Q / LEAVE / death during the drop
 -- cancel it. Without the module the scope opens at once.
 ----------------------------------------------------------------------------
 local DROP_RENDER = "SFM_GunDrop"
-local DROP_LIMIT = 1.4 -- the scope opens by now whatever happens
+local DROP_LIMIT = 2.2 -- the scope opens by now whatever happens
 local GunDrop: any = nil
 do
 	local ok, mod = pcall(function()

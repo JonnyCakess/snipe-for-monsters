@@ -9,7 +9,7 @@
 --   ready   the second hand slaps onto the barrel, the gun snaps to the shoulder with a small overshoot and settles in
 --           AIM, the pose that is then HELD while the player snipes (so nothing changes when aiming starts)
 -- Leaving throws the gun back into the sky (upper body only: the player can already walk).
--- Shown again within SHORT_WINDOW seconds with the same gun = short version. Total time <= 1.2 s, never longer than v7c.
+-- Shown again within SHORT_WINDOW seconds with the same gun = short version. Total time <= 1.2 s x PACE.
 --
 -- HOW: every pose is a set of numbers (CH below) interpolated between keys as a pure function of time, so the result is
 -- the same at any frame rate. solve() turns the numbers into joint Transforms: two-bone IK for arms and legs on R15
@@ -47,7 +47,8 @@ local V3, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
 local ID = CFrame.new()
 local X = V3(1, 0, 0)
 
-local SHORT_WINDOW = 25 -- seconds: the same gun again within this = the short version
+local SHORT_WINDOW = 6 -- seconds: the same gun again within this = the short version
+local PACE = 1.3 -- the show runs this much slower than its key times, so the eye can follow the fall
 local REMOTE_DIST = 160 -- other players' shows are skipped further than this from the camera
 local BLEND_IN = 0.13 -- walk -> reach
 local LEAVE_T, LEAVE_OUT, LEAVE_THROW = 0.56, 0.3, 0.2 -- total, start of the arm fade, moment the gun leaves the hand
@@ -97,6 +98,23 @@ local function buildDropGun(gun: number): (Model?, BasePart?, CFrame)
 		end
 	end
 	local hp = handle :: BasePart
+	-- v20: fixed welds. A WeldConstraint takes its offset from where the parts are when it wakes up, and we move the handle while
+	-- the copy is out of the world: the 3D gun would stay behind and only the invisible handle would fall
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("WeldConstraint") or d:IsA("Weld") then
+			d:Destroy()
+		end
+	end
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d ~= hp then
+			d.Anchored = false
+			local w = Instance.new("Weld")
+			w.Name = "DropWeld"
+			w.C0 = hp.CFrame:ToObjectSpace(d.CFrame)
+			w.Part0, w.Part1 = hp, d
+			w.Parent = d
+		end
+	end
 	hp.Anchored = true
 	model.PrimaryPart = hp
 	return model, hp, grip
@@ -132,39 +150,51 @@ local R15 = {
 	RH = "RightHip", RK = "RightKnee", RA = "RightAnkle", LH = "LeftHip", LK = "LeftKnee", LA = "LeftAnkle",
 }
 local R6 = { Root = "RootJoint", Neck = "Neck", RS = "Right Shoulder", LS = "Left Shoulder", RH = "Right Hip", LH = "Left Hip" }
+-- v20: joints are found by the two parts they connect, not by name: avatars spawned with Roblox's Avatar Joint Upgrade have
+-- AnimationConstraints whose names and parents may differ from the old Motor6Ds
+local PAIR = {
+	["HumanoidRootPart>LowerTorso"] = "Root", ["LowerTorso>UpperTorso"] = "Waist", ["UpperTorso>Head"] = "Neck",
+	["UpperTorso>RightUpperArm"] = "RS", ["RightUpperArm>RightLowerArm"] = "RE", ["RightLowerArm>RightHand"] = "RW",
+	["UpperTorso>LeftUpperArm"] = "LS", ["LeftUpperArm>LeftLowerArm"] = "LE", ["LeftLowerArm>LeftHand"] = "LW",
+	["LowerTorso>RightUpperLeg"] = "RH", ["RightUpperLeg>RightLowerLeg"] = "RK", ["RightLowerLeg>RightFoot"] = "RA",
+	["LowerTorso>LeftUpperLeg"] = "LH", ["LeftUpperLeg>LeftLowerLeg"] = "LK", ["LeftLowerLeg>LeftFoot"] = "LA",
+	["HumanoidRootPart>Torso"] = "Root", ["Torso>Head"] = "Neck", ["Torso>Right Arm"] = "RS", ["Torso>Left Arm"] = "LS",
+	["Torso>Right Leg"] = "RH", ["Torso>Left Leg"] = "LH",
+}
 local LOWER = { Root = true, RH = true, RK = true, RA = true, LH = true, LK = true, LA = true }
 
 local function getRig(char: Model, root: BasePart): any
 	local r15 = char:FindFirstChild("UpperTorso") ~= nil
 	local names = if r15 then R15 else R6
-	local byName = {}
-	for _, limb in ipairs(char:GetChildren()) do
-		if limb:IsA("BasePart") then
-			for _, d in ipairs(limb:GetChildren()) do
-				if d:IsA("Motor6D") or d.ClassName == "AnimationConstraint" then
-					byName[d.Name] = d
-				end
+	local byRole = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		local p0, p1, c0, c1
+		if d:IsA("Motor6D") then
+			p0, p1, c0, c1 = d.Part0, d.Part1, d.C0, d.C1
+		elseif d.ClassName == "AnimationConstraint" then
+			local a0, a1 = d.Attachment0, d.Attachment1
+			if a0 and a1 then
+				p0, p1, c0, c1 = a0.Parent, a1.Parent, a0.CFrame, a1.CFrame
 			end
+		end
+		local key = p0 and p1 and PAIR[p0.Name .. ">" .. p1.Name]
+		if key and p0:IsDescendantOf(char) and not (byRole[key] and byRole[key].motor) then
+			byRole[key] = { inst = d, c0 = c0, c1 = c1, motor = d:IsA("Motor6D") }
 		end
 	end
 	local rig = { r15 = r15, root = root, J = {} :: { [string]: any } }
 	for key, name in pairs(names) do
-		local d = byName[name]
-		if not d then
-			return nil
+		local f = byRole[key]
+		if not f then
+			return nil, name
 		end
-		local c0, c1
-		if d:IsA("Motor6D") then
-			c0, c1 = d.C0, d.C1
-		else
-			c0, c1 = d.Attachment0.CFrame, d.Attachment1.CFrame
-		end
+		local d, c0, c1 = f.inst, f.c0, f.c1
 		rig.J[key] = { inst = d, c0 = c0, c1 = c1, c1i = c1:Inverse(), c0ri = c0.Rotation:Inverse(), c1r = c1.Rotation, lower = LOWER[key] }
 	end
 	-- same grip offsets as Roblox's RightGrip weld
 	local hand = char:FindFirstChild(if r15 then "RightHand" else "Right Arm")
 	if not hand then
-		return nil
+		return nil, "hand"
 	end
 	rig.hand = hand
 	rig.handC0 = CF(0, -1, 0) * ANG(-math.pi / 2, 0, 0)
@@ -965,7 +995,7 @@ local function step(s: any)
 			s.char:PivotTo(s.rootCF)
 		end
 	end
-	s.t = os.clock() - s.t0
+	s.t = (os.clock() - s.t0) / (if s.phase == "leave" then 1 else PACE)
 	if s.phase == "show" then
 		stepShow(s)
 	elseif s.phase == "leave" then
@@ -1015,8 +1045,12 @@ local function stepAll()
 end
 
 local function newSession(char: Model, hum: Humanoid, root: BasePart, remote: boolean): any
-	local rig = getRig(char, root)
+	local rig, missing = getRig(char, root)
 	if not rig then
+		if not remote and os.clock() - lastWarn > 5 then
+			lastWarn = os.clock()
+			warn("[GunDrop] avatar joint not found:", missing, "- playing the simple drop")
+		end
 		return nil
 	end
 	local folder = Instance.new("Folder")
@@ -1053,7 +1087,83 @@ local function takeOver(old: any, s: any)
 end
 
 function GunDrop.Phase(): string?
-	return mine and mine.phase
+	return mine and mine.phase or simple and simple.phase
+end
+
+----------------------------------------------------------------------------
+-- v20 SIMPLE DROP: for avatars whose joints we cannot pose (custom rigs). The gun falls out of the sky next to the player's
+-- right hand, bounces with its weight and settles; the character itself stays as it is.
+----------------------------------------------------------------------------
+local simple: any = nil
+local function endSimple(finished: boolean)
+	local s = simple
+	if not s then
+		return
+	end
+	simple = nil
+	s.conn:Disconnect()
+	whistle(s, 0)
+	pcall(hideTool, s, false)
+	if s.gun == cached then
+		s.gun.model.Parent = nil
+	else
+		s.gun.model:Destroy()
+	end
+	s.folder:Destroy()
+	if finished and s.onDone then
+		task.defer(s.onDone, s.token)
+	end
+end
+
+local function startSimple(o: any, index: number): number
+	endSimple(false)
+	token += 1
+	local folder = Instance.new("Folder")
+	folder.Name = "ClientGunDrop"
+	folder.Parent = workspace
+	o.char:PivotTo(o.rootCF)
+	local cam = workspace.CurrentCamera
+	local s = { char = o.char, root = o.root, rootCF = o.rootCF, folder = folder, phase = "show", t = 0, t0 = os.clock(), token = token,
+		onDone = o.onDone, prof = profileFor(index, "full"), gun = gunFor(index, true), index = index,
+		camFrom = cam and cam.CFrame, fovFrom = cam and cam.FieldOfView or 70 } :: any
+	s.gun.handle.Anchored = true
+	s.gun.handle.CFrame = CF(0, -500, 0)
+	s.gun.model.Parent = folder
+	simple = s
+	local low = 1 - 0.3 * s.prof.w
+	s.conn = RunService.PreSimulation:Connect(function()
+		s.t = (os.clock() - s.t0) / PACE
+		local t, prof = s.t, s.prof
+		if t >= prof.T or not s.char.Parent or not s.root.Parent then
+			endSimple(true)
+			return
+		end
+		pcall(hideTool, s, true)
+		local home = s.rootCF * CF(1.25, 0.75, -1.5) -- in front of the right shoulder, barrel down the lane
+		if t < prof.fall then
+			return
+		elseif t < prof.catch then
+			local k = (t - prof.fall) / (prof.catch - prof.fall)
+			s.gun.handle.CFrame = home * CF(0, prof.height * (1 - k * k), 0) * ANG((1 - k) * math.pi * 2 * prof.turns, 0, 0)
+			whistle(s, 0.3 + 0.7 * k, 1.5 - 0.7 * k)
+			return
+		end
+		if not s.landed then
+			s.landed = true
+			whistle(s, 0)
+			sound(s, "drop_catch", 1.25 * low)
+			sound(s, "drop_stomp", 1.3 * low, 0.35 + 0.65 * prof.w)
+		end
+		if t >= prof.slap and not s.ready then
+			s.ready = true
+			sound(s, "drop_slap", low)
+			sound(s, "drop_ready")
+		end
+		local a = t - prof.catch
+		local swing = math.exp(-a * 7) * sin(a * 16)
+		s.gun.handle.CFrame = home * CF(0, -(0.5 + 0.6 * prof.w) * swing, 0) * ANG(-rad(26) * swing, 0, 0)
+	end)
+	return token
 end
 
 -- begin the show for our own character. Returns a token (passed to onDone when the scope may open) or nil
@@ -1069,7 +1179,7 @@ function GunDrop.Start(o: any): number?
 		if old then
 			release(old)
 		end
-		return nil
+		return startSimple(o, index)
 	end
 	takeOver(old, s)
 	mine = s -- (before release: it stops the step when nobody is left)
@@ -1107,6 +1217,9 @@ end
 
 -- throw the gun back into the sky. The mode is over: the character can walk, only the upper body plays
 function GunDrop.Leave(char: Model, hum: Humanoid, root: BasePart, other: any?)
+	if not other then
+		endSimple(false)
+	end
 	local old = other or mine
 	if not old or old.char ~= char or old.phase == "leave" then
 		return
@@ -1151,6 +1264,7 @@ function GunDrop.Leave(char: Model, hum: Humanoid, root: BasePart, other: any?)
 end
 
 function GunDrop.Cancel()
+	endSimple(false)
 	if mine then
 		release(mine)
 	end
@@ -1160,7 +1274,7 @@ end
 -- camera of the show: beside the player, follows the gun down, dips with the weight, leans in at the end
 ----------------------------------------------------------------------------
 function GunDrop.Camera(): (CFrame?, number)
-	local s = mine
+	local s = mine or simple
 	if not s or s.phase == "leave" then
 		return nil, 70
 	end
@@ -1259,7 +1373,7 @@ function GunDrop.Init(o: any)
 	end
 end
 
-GunDrop._test = { profileFor = profileFor, sample = sample, solve = solve, getRig = getRig, AIM = AIM, others = others,
+GunDrop._test = { gunFor = gunFor, profileFor = profileFor, sample = sample, solve = solve, getRig = getRig, AIM = AIM, others = others,
 	mine = function() return mine end, bound = function() return stepConn ~= nil end }
 
 return GunDrop

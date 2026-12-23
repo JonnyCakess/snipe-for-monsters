@@ -102,12 +102,12 @@ local function show(label, dt, opts)
 			if d / dt > maxStep then maxStep, stepWho = d / dt, string.format('%s at %.2f', who, FAKE_T - t0) end
 		end
 		prev = snap
-		check(FAKE_T - t0 < 1.5, label .. " ends")
-		if FAKE_T - t0 > 1.5 then break end
+		check(FAKE_T - t0 < 2.1, label .. " ends")
+		if FAKE_T - t0 > 2.1 then break end
 	end
 	local len = FAKE_T - t0
 	check(MC.GetMode() == "snipe", label .. " scope opens, got " .. MC.GetMode())
-	check(len <= 1.2 + 2 * dt + 0.02, string.format("%s too long: %.2f", label, len))
+	check(len <= 1.2 * 1.3 + 2 * dt + 0.02, string.format("%s too long: %.2f", label, len))
 	check(maxGrip < 1e-3, string.format("%s drift hand / grip %.5f", label, maxGrip))
 	check(heldFrames > 0 or dt > 0.2, label .. " held")
 	if dt < 0.05 then check(footSink < 0.06 * (opts.scale or 1), string.format("%s feet off the strip %.3f at %.2f", label, footSink, footAt)) end
@@ -153,7 +153,7 @@ for _, kind in ipairs({ "R15", "R6" }) do
 		local t0 = FAKE_T
 		local len, maxStep, who, prof = show(label, 1 / 60)
 		table.insert(lens, string.format("%.2f", len))
-		check(len > 0.9 and len < 1.24, string.format("%s length %.2f", label, len))
+		check(len > 1.17 and len < 1.24 * 1.3, string.format("%s length %.2f", label, len))
 		check(prof and prof.kind == "full", label .. " full version for a new gun")
 		check(maxStep < 130, string.format("%s pops: %.0f studs/s at %s", label, maxStep, who))
 		for _, n in ipairs({ "drop_whoosh", "drop_catch", "drop_stomp", "drop_slap", "drop_ready" }) do
@@ -203,11 +203,11 @@ for _, dt in ipairs({ 1 / 240, 1 / 144, 1 / 30, 1 / 12, 0.3 }) do
 		X.mine()
 		RUN(26, 0.25) -- (past the short window)
 		local len = show(string.format("dt %.4f gun %d", dt, g), dt)
-		check(len < 1.2 + 2 * dt + 0.02, "length")
+		check(len < 1.2 * 1.3 + 2 * dt + 0.02, "length")
 		FRAME(1 / 60)
 		check(X.mine() and X.mine().phase == "aim", "aim at any dt")
 		leave()
-		RUN(1.4)
+		RUN(1.4 * 1.3)
 		settled("dt")
 	end
 end
@@ -234,28 +234,28 @@ spawnMe("R15", 5)
 RUN(30, 0.25)
 local a = show("first", 1 / 60)
 leave()
-RUN(1.3)
+RUN(1.3 * 1.3)
 local b = show("again", 1 / 60)
-check(b < 0.65 and a > 0.95, string.format("short version %.2f after %.2f", b, a))
+check(b < 0.65 * 1.3 and a > 0.95 * 1.3, string.format("short version %.2f after %.2f", b, a))
 leave()
-RUN(1.3)
+RUN(1.3 * 1.3)
 GUN = 6
 GIVE(LOCAL_PLAYER, char, 6)
 local c = show("new gun", 1 / 60)
 check(c > 0.95, "full version for the new gun")
 leave()
-RUN(1.3)
+RUN(1.3 * 1.3)
 RUN(26, 0.25)
 check(show("later", 1 / 60) > 0.95, "full version later")
 leave()
-RUN(1.3)
+RUN(1.3 * 1.3)
 
 -- 5. on / off 100 times, leaving at a different moment each time (also while the last throw still plays) -----------------------
 for _, kind in ipairs({ "R15", "R6" }) do
 	spawnMe(kind, 16)
 	show("warm", 1 / 60)
 	leave()
-	RUN(1.4)
+	RUN(1.4 * 1.3)
 	local ref = settled("warm " .. kind)
 	local live0 = LIVE
 	for i = 1, 100 do
@@ -272,7 +272,7 @@ for _, kind in ipairs({ "R15", "R6" }) do
 		for _ = 1, (i * 5) % 9 do FRAME(1 / 60) end
 	end
 	rawset(char, "_walk", 0)
-	RUN(1.5)
+	RUN(1.5 * 1.3)
 	local now = settled("100x " .. kind)
 	local grew = LIVE - live0
 	check(grew < 80, "leak: " .. grew .. " instances after 100 visits") -- (the cached gun may differ in part count)
@@ -300,13 +300,13 @@ for i, at in ipairs({ 0.05, 0.3, 0.5, 0.7, 0.9 }) do
 		elseif what == "respawn" then
 			spawnMe("R15", 9)
 			settled(label)
-			RUN(1.2)
+			RUN(1.2 * 1.3)
 			check(show(label .. " next", 1 / 60) > 0.5, label .. " works for the new character")
 			leave()
 			RUN(0.7)
 		elseif what == "teleport" then
 			root.CFrame = root.CFrame + Vector3.new(40, 0, 0)
-			RUN(1.3)
+			RUN(1.3 * 1.3)
 			check(MC.GetMode() ~= "drop", label .. " finished")
 			if MC.GetMode() ~= "base" then leave() end
 			RUN(0.7)
@@ -318,7 +318,7 @@ for i, at in ipairs({ 0.05, 0.3, 0.5, 0.7, 0.9 }) do
 			local h = copyHandle()
 			check(h and math.abs(h.Size.Z - 3.5) < 0.2, label .. " copy is the new gun")
 			if X.mine().motor then check(dist(h.CFrame, handGrip() * X.mine().motor.Transform * GRIP[20]:Inverse()) < 1e-3, label .. " new gun in the hand") end
-			RUN(1.3)
+			RUN(1.3 * 1.3)
 			check(MC.GetMode() == "snipe", label .. " scope")
 			check(char.Blaster:GetAttribute("GunIndex") == 20, label .. " new gun")
 			leave()
@@ -326,7 +326,7 @@ for i, at in ipairs({ 0.05, 0.3, 0.5, 0.7, 0.9 }) do
 			settled(label)
 		elseif what == "toolgone" then
 			hum:UnequipTools()
-			RUN(1.3)
+			RUN(1.3 * 1.3)
 			check(MC.GetMode() == "snipe", label .. " scope")
 			leave()
 			RUN(0.7)
@@ -365,7 +365,7 @@ for _, scale in ipairs({ 0.7, 1.35 }) do
 	RUN(26, 0.25)
 	show("scale " .. scale, 1 / 60, { scale = scale })
 	leave()
-	RUN(1.3)
+	RUN(1.3 * 1.3)
 end
 spawnMe("R15", 3)
 RUN(26, 0.25)
@@ -375,9 +375,9 @@ for _, p in pairs(rawget(char, "_parts")) do p.LocalTransparencyModifier = 1 end
 while MC.GetMode() == "base" do cam.CFrame = root.CFrame * CFrame.new(0, 1.5, 0) FRAME(1 / 60) end
 RUN(0.3)
 check(part("Head").LocalTransparencyModifier == 0 and (cam.CFrame.p - part("Head").CFrame.p).Magnitude > 3, "first person: camera outside, body visible")
-RUN(1.2)
+RUN(1.2 * 1.3)
 leave()
-RUN(1.3)
+RUN(1.3 * 1.3)
 ANIMATE_ON = false -- a joint without any animation keeps our Transform unless we put the old one back
 local ref = snapshot()
 show("frozen", 1 / 60)
@@ -404,7 +404,7 @@ for _, g in ipairs({ 2, 10, 18 }) do
 	end
 	check(worst < 2.2, string.format("camera step %.2f studs in one frame", worst))
 	leave()
-	RUN(1.3)
+	RUN(1.3 * 1.3)
 end
 
 -- 9. other players: Tool on the strip = short show, hold, throw; nothing for people off the strip / tier OFF / far away ----------------
@@ -432,7 +432,7 @@ do
 		check(s and s.phase == "show" and s.prof.kind == "remote", kind .. " other player's show")
 		RUN(0.3)
 		check(ch.Blaster.Handle.LocalTransparencyModifier == 1, "their real gun hidden")
-		RUN(0.4)
+		RUN(0.65)
 		check(s.phase == "aim" and ch.Blaster.Handle.LocalTransparencyModifier == 0 and #dropFolder():GetChildren() == 0, "they aim with their real gun")
 		check(r.Anchored ~= true, "their root is not touched")
 		h:UnequipTools()
@@ -462,15 +462,62 @@ do
 end
 -- 10. broken GunDrop: the scope still opens
 spawnMe("R15", 4)
-RUN(1.2)
+RUN(1.2 * 1.3)
 part("RightShoulder")
 rawget(char, "_parts").RightUpperArm.RightShoulder:Destroy()
 toStrip()
 while MC.GetMode() == "base" do FRAME(1 / 60) end
-RUN(0.1)
-check(MC.GetMode() == "snipe", "a character without a shoulder joint goes straight to the scope")
+-- v20: a rig we cannot pose still gets a gun out of the sky (simple drop)
+RUN(0.35)
+local h1 = copyHandle()
+check(MC.GetMode() == "drop" and h1 ~= nil and h1.Position.Y > root.Position.Y + 2, "simple drop: gun in the sky")
+RUN(0.6)
+local h2 = copyHandle()
+check(h2 ~= nil and (h2.Position - root.Position).Magnitude < 4, "simple drop: gun at the player")
+check(h2 and #h2.Parent:GetDescendants() > 1, "simple drop: whole gun")
+RUN(1)
+check(MC.GetMode() == "snipe" and not dropFolder(), "simple drop: scope opens, copy gone")
 leave()
-check((WARNS or 0) == 0, "no warnings, got " .. tostring(WARNS))
+RUN(0.7)
+-- cancelled half way
+toStrip()
+while MC.GetMode() == "base" do FRAME(1 / 60) end
+RUN(0.3)
+leave()
+check(MC.GetMode() == "base" and not dropFolder(), "simple drop: cancel cleans up")
+check((WARNS or 0) <= 2, "only the joint warning, got " .. tostring(WARNS))
+-- v20: joints under other names, AnimationConstraint style (Avatar Joint Upgrade)
+do
+	spawnMe("R15", 7)
+	for _, d in ipairs(char:GetDescendants()) do
+		if d.ClassName == "Motor6D" then
+			local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+			a0.CFrame, a1.CFrame = d.C0, d.C1
+			a0.Parent, a1.Parent = d.Part0, d.Part1
+			local c = Instance.new("AnimationConstraint")
+			c.Name, c.Attachment0, c.Attachment1, c.Transform = "Joint", a0, a1, CFrame.new()
+			c.Parent = d.Part1
+		end
+	end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d.ClassName == "Motor6D" then d:Destroy() end
+	end
+	local rig, missing = X.getRig(char, root)
+	check(rig ~= nil, "upgraded avatar rig found, missing " .. tostring(missing))
+	local n = 0
+	for _, j in pairs(rig and rig.J or {}) do n += 1 end
+	check(n == 15, "all 15 joints, got " .. n)
+end
+-- v20: the copy is held by fixed welds with the offsets of the built gun
+do
+	local g = X.gunFor(9, true)
+	local welds, bad = 0, 0
+	for _, d in ipairs(g.model:GetDescendants()) do
+		if d.ClassName == "WeldConstraint" then bad += 1 end
+		if d.ClassName == "Weld" then welds += 1 end
+	end
+	check(welds > 0 and bad == 0, "fixed welds only: " .. welds .. "/" .. bad)
+end
 check(#TASK_ERRORS == 0, "no task errors")
 print("GUNDROP CHECKS " .. N .. "  FAILS " .. FAILS)
 if FAILS > 0 then error("gun drop tests failed") end
