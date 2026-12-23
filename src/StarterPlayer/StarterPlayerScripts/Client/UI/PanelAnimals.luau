@@ -17,7 +17,7 @@ local Z = 4
 
 local function petKey(p: any): string
 	if type(p) ~= "table" then return "-" end
-	return tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m)
+	return tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m) .. ":" .. tostring(p.x) -- (x: egg monsters grow)
 end
 
 local function penList(snap: any): { any }

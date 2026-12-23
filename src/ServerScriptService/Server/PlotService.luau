@@ -1090,7 +1090,7 @@ function PlotService.RenderPen(plotIndex: number, pen: { any }?, cap: number?)
 		local pet = if i <= c then list[i] else nil
 		local key: string? = nil
 		if type(pet) == "table" and pet.s and pet.z and pet.m and Config.Species[pet.s] and Config.Sizes[pet.z] and Config.Mutations[pet.m] then
-			key = tostring(pet.id) .. ":" .. pet.s .. ":" .. pet.z .. ":" .. pet.m .. ":" .. tostring(pet.b)
+			key = tostring(pet.id) .. ":" .. pet.s .. ":" .. pet.z .. ":" .. pet.m .. ":" .. tostring(pet.b) .. ":" .. tostring(pet.x)
 		end
 		local cur = plot.penSlots[i]
 		if cur and cur.key ~= key then

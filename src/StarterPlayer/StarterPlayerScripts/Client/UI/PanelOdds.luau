@@ -135,7 +135,7 @@ function M.Odds(content: Frame, snap: any, c: any, api: any)
 		tiers("SIZE", Config.Sizes, o.sizes, nil, sizeColor, "Chance")
 		tiers("MUTATION", Config.Mutations, o.mutations, nil, mutColor, "Chance")
 		if arg == "Scaled" then
-			note("It always earns more than your best monster: +" .. Config.Eggs.Scaled.beat[1] .. "% or more.")
+			note("It always earns more than your best monster: +" .. Config.Eggs.Scaled.beat[1] .. "% or more. Catch a better one and it grows with you!")
 		end
 	else
 		local set = diceSet(snap)

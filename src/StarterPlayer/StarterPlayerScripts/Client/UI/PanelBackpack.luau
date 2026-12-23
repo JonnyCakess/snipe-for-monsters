@@ -78,7 +78,7 @@ function M.BackpackSig(snap: any): string
 	local parts = {}
 	for _, e in ipairs(owned(snap)) do
 		local p = e.p
-		table.insert(parts, table.concat({ tostring(p.id), tostring(p.s), tostring(p.z), tostring(p.m), if e.pen then "p" else "b" }, ":"))
+		table.insert(parts, table.concat({ tostring(p.id), tostring(p.s), tostring(p.z), tostring(p.m), tostring(p.x), if e.pen then "p" else "b" }, ":"))
 	end
 	return table.concat(parts, ",")
 end

@@ -183,6 +183,51 @@ local function addCash(d, n: number)
 	d.cash = math.clamp(d.cash + n, 0, MAX_NUMBER)
 end
 
+-- v20.5: monsters out of a Monster Egg (pet.b percent) keep up: they always earn at least b% more than the player's best monster
+-- that did not come out of such an egg (pen + bag). Only ever upwards, so selling the best one takes nothing away.
+-- Egg monsters are left out of "best": otherwise two of them would push each other up for ever.
+local function keepUp(d): boolean
+	local best, eggs = 0, {}
+	local function look(p)
+		if type(p) ~= "table" then return end
+		if p.b then table.insert(eggs, p) else best = math.max(best, Config.PetIncome(p)) end
+	end
+	for i = 1, d.cap do look(d.pen[i]) end
+	for _, p in ipairs(d.bag) do look(p) end
+	local changed = false
+	for _, p in ipairs(eggs) do
+		local want = best * (1 + p.b / 100)
+		local x = math.max(1, tonumber(p.x) or 1)
+		local natural = Config.PetIncome(p) / x
+		if natural > 0 and natural * x < want * 0.9995 then
+			p.x = math.floor((want / natural) * 1000 + 0.999) / 1000
+			changed = true
+		end
+	end
+	return changed
+end
+
+-- eggs hatched before v20.4 only have the boost: find the percent that fits it best (at least the smallest one)
+local function nameOldEggs(d)
+	local best, old = 0, {}
+	local function look(p)
+		if type(p) ~= "table" or p.b then return end
+		if (tonumber(p.x) or 1) > 1 then table.insert(old, p) else best = math.max(best, Config.PetIncome(p)) end
+	end
+	for i = 1, d.cap do look(d.pen[i]) end
+	for _, p in ipairs(d.bag) do look(p) end
+	local beat = EGGS.Scaled and EGGS.Scaled.beat
+	if not beat or #beat == 0 then return end
+	for _, p in ipairs(old) do
+		local pct = if best > 0 then (Config.PetIncome(p) / best - 1) * 100 else 0
+		local fit = beat[1]
+		for _, v in ipairs(beat) do
+			if pct >= v * 0.98 then fit = v end
+		end
+		p.b = fit
+	end
+end
+
 local function copyPet(p)
 	return { id = p.id, s = p.s, z = p.z, m = p.m, x = p.x, b = p.b }
 end
@@ -1108,6 +1153,8 @@ local function onJoin(player: Player)
 	end))
 	Hold.Watch(st)
 
+	nameOldEggs(data)
+	keepUp(data)
 	-- plot visuals (eggs first: pets start clear of them)
 	renderEggs(st)
 	renderPen(st)
@@ -1265,6 +1312,12 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		local price = Config.SellPrice(out)
 		addCash(d, price)
 		if where == "sold" then soldFor = price end
+	end
+	if keepUp(d) then -- a new best monster: the egg monsters grow with it
+		renderPen(st)
+		task.delay(showSeconds(z, m, source == "shoot", force and force.dice or 0) + 1, function()
+			if P[player] == st then notify(player, "YOUR EGG MONSTERS GOT STRONGER!", GOLD) end
+		end)
 	end
 	-- a catch that waits in the backpack although it earns more than something in the pen (the card tells the player)
 	local better = false
@@ -2555,6 +2608,7 @@ function Admin.GivePet(player: Player, s: number, z: number, m: number, n: numbe
 		d.bestOdds = odds
 		d.bestCatch = string.upper(name)
 	end
+	if keepUp(d) then toPen = true end
 	if toPen then renderPen(st) end
 	if completedBiomes(d) > doneBefore then
 		notify(player, "INDEX COMPLETE! +" .. math.floor(Config.IndexBonus * 100 + 0.5) .. "% CASH!", GOLD)
@@ -2669,5 +2723,7 @@ function Admin.GetServerLuck(): (number, number, boolean)
 	end
 	return 1, 0, false
 end
+
+GameService._test = { keepUp = keepUp, nameOldEggs = nameOldEggs }
 
 return GameService

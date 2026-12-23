@@ -250,7 +250,7 @@ local function refresh(snap: any)
 	end
 	for _, p in ipairs(bag) do
 		if #items >= MAXPETS then break end
-		table.insert(items, { sig = tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m), pet = p })
+		table.insert(items, { sig = tostring(p.id) .. ":" .. tostring(p.s) .. ":" .. tostring(p.z) .. ":" .. tostring(p.m) .. ":" .. tostring(p.x), pet = p })
 	end
 	for _, it in ipairs(items) do table.insert(sigParts, it.sig) end
 	local sig = table.concat(sigParts, ",")

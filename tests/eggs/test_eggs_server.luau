@@ -135,6 +135,43 @@ do -- v20.4: the percent is kept on the monster and shown
 	check(Config.EggBonus({ s = 1, z = 1, m = 1 }) == nil and Config.EggBonus({ b = "x" }) == nil, "no percent on other monsters")
 end
 
+do -- v20.5: egg monsters keep up with the best caught one
+	local K = GS._test
+	local function inv(bag, pen) return { cap = 3, bag = bag, pen = pen or { false, false, false } } end
+	local weak, mid, top = { id = 1, s = 1, z = 1, m = 1 }, { id = 2, s = 20, z = 1, m = 1 }, { id = 3, s = 60, z = 3, m = 2 }
+	local I = Config.PetIncome
+	local egg, egg2 = { id = 9, s = 1, z = 2, m = 1, b = 50 }, { id = 10, s = 2, z = 2, m = 1, b = 500 }
+	local dd = inv({ weak, egg }, { egg2, false, false })
+	K.keepUp(dd)
+	dd.pen[2] = mid
+	check(K.keepUp(dd), "keepUp: changes for a better catch")
+	check(math.abs(I(egg) / I(mid) - 1.5) < 0.002 and math.abs(I(egg2) / I(mid) - 6) < 0.01, "keepUp: +50% and +500% of the best catch")
+	check(not K.keepUp(dd), "keepUp: settles, egg monsters do not push each other")
+	local before = I(egg)
+	table.insert(dd.bag, top) K.keepUp(dd)
+	check(math.abs(I(egg) / I(top) - 1.5) < 0.002 and I(egg) > before, "keepUp: grows again")
+	before = I(egg) table.remove(dd.bag) K.keepUp(dd)
+	check(I(egg) == before, "keepUp: never shrinks when the best one is sold")
+	check(I(mid) == I({ s = 20, z = 1, m = 1 }) and mid.x == nil, "keepUp: caught monsters untouched")
+	local only = inv({ { id = 1, s = 1, z = 2, m = 1, b = 10 } }) K.keepUp(only)
+	check(only.bag[1].x == nil, "keepUp: nothing to compare with")
+	-- an egg monster from before v20.4: 10 % above the best catch
+	local old = { id = 5, s = 1, z = 2, m = 1 } old.x = I(mid) * 1.1 / I(old)
+	local dd2 = inv({ mid, old }) K.nameOldEggs(dd2)
+	check(old.b == Config.Eggs.Scaled.beat[1], "old egg monster gets its percent: " .. tostring(old.b))
+	local old2 = { id = 6, s = 1, z = 2, m = 1 } old2.x = I(mid) * 3.6 / I(old2)
+	K.nameOldEggs(inv({ mid, old2 })) check(old2.b == 250, "old +250%: " .. tostring(old2.b))
+	-- through the real game: a better monster arrives, saves and lists agree
+	local rd = data(a)
+	local e0 for i = 1, rd.cap do if rd.pen[i] and rd.pen[i].b then e0 = rd.pen[i] end end
+	if e0 then
+		local was = I(e0)
+		table.insert(rd.bag, { id = 99999, s = #Config.Species, z = 1, m = 1 })
+		check(K.keepUp(rd) and I(e0) > was, "real inventory grows")
+		table.remove(rd.bag)
+	end
+end
+
 -- 6. full pen + backpack: refused before the egg is used
 local d = data(a)
 act(a, "PlaceEgg", "Scaled")
