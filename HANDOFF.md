@@ -35,7 +35,8 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - v20 (Dec 23): BACKPACK button and window (UI/PanelBackpack.luau); HOLD shows a monster in both hands to everyone (Server/HoldService.luau rules,
   player attribute SFM_Hold, Client/HoldPet.luau draws it; H puts away / takes out). Only for show, never saved. tests/hold. Not tried in Roblox yet.
 - v20.2 (Dec 23): the free chest is a DAILY CHEST (once a day, resets with the daily quests, sign shows the countdown); eggs are first in the Robux shop.
-  Simulated effect of the daily chest: last zone about 37 h of active play instead of 27 h for a steady player (user told, may want it balanced).
+  v20.3: the chest gives 30 min of 2x + 1 Lucky Snipe. The user chose this and to leave the game speed as it is.
+  Simulated effect of the daily chest: last zone about 37 h of active play instead of 27 h for a steady player (before the bigger reward; user told, fine with it).
 - User prefers the Shop button red. Not checked in Roblox: v19 UI motion and touch, egg sequence, frame rate, zones 13 to 18 on their floors.
 - Monster models: species id = 8 x (zone - 1) + 1..8; every 8th is the zone boss. Bosses done for all 18 zones.
   All 18 zones are done.

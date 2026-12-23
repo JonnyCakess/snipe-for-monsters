@@ -1631,11 +1631,13 @@ function Actions.Chest(st)
 		return false, "Daily chest opened! Next one in " .. chestWait(d, now) .. "."
 	end
 	d.boostEnd = math.max(now, d.boostEnd) + Config.ChestBoostSeconds
+	d.luckyCharges += Config.ChestLucky
 	d.chestAt = nextQuestReset() -- once a day, new together with the daily quests
 	st.chestReady, st.chestWait = false, chestWait(d, now)
 	Guide.Did(d, "chest")
 	plotCall("SetChestReady", st.plot, false, st.chestWait)
-	return true, "DAILY CHEST! 2X CASH & RANGE for " .. math.floor(Config.ChestBoostSeconds / 60) .. " minutes!"
+	return true, "DAILY CHEST! 2X CASH & RANGE for " .. math.floor(Config.ChestBoostSeconds / 60) .. " minutes + " .. Config.ChestLucky
+		.. " LUCKY SNIPE" .. (if Config.ChestLucky == 1 then "" else "S") .. "!"
 end
 
 function Actions.Code(st, text)

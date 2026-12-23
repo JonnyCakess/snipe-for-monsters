@@ -30,7 +30,8 @@ Config.ScopeTravel = {
 	autoBack = 14,      -- ... and stops this many studs before that biome's first row, so the whole biome is in view
 }
 Config.WildRespawn = 2.5
-Config.ChestBoostSeconds = 600
+Config.ChestBoostSeconds = 1800 -- v20.3: daily chest = 30 minutes of 2x ...
+Config.ChestLucky = 1           -- ... and this many Lucky Snipes
 Config.ChestCooldown = 86400 -- v20.2: the free chest opens once a day; it resets together with the daily quests
 Config.IndexBonus = 0.15    -- +15% cash per completed biome
 Config.OfflineRate = 0.5

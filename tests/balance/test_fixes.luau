@@ -237,7 +237,10 @@ do
 	d.bag = { pet(8) }
 	check(text() == G.steps.chest.text, "guide: one step at a time")
 	local n0 = obj().n
+	local lucky0 = d.luckyCharges
 	check(act(p, "Chest").ok, "chest opens")
+	check(d.luckyCharges == lucky0 + 1, "chest: one lucky snipe")
+	check(d.boostEnd >= os.time() + 1795 and d.boostEnd <= os.time() + 1800, "chest: 30 minutes of 2x")
 	do -- v20.2: once a day, together with the daily quests
 		local r = act(p, "Chest")
 		check(not r.ok and string.find(r.msg, "Next one in ", 1, true) ~= nil, "chest: only once, says when: " .. tostring(r.msg))
@@ -245,7 +248,7 @@ do
 		check(d.chestAt > os.time() and d.chestAt <= os.time() + 86400, "chest: within a day")
 		local boost = d.boostEnd
 		act(p, "Chest")
-		check(d.boostEnd == boost, "chest: no second boost")
+		check(d.boostEnd == boost and d.luckyCharges == lucky0 + 1, "chest: no second boost or snipe")
 		local at = d.chestAt
 		d.chestAt = os.time() - 1 -- the next day
 		check(act(p, "Chest").ok, "chest: opens the next day")
