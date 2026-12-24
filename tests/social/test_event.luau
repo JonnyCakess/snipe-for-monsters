@@ -41,6 +41,8 @@ print("event monsters shot: " .. ne .. " of " .. nn .. ", candy " .. d.ev.candy)
 check(ne > nn * 0.07 and ne < nn * 0.27, "about one in six") check(d.ev.candy >= nn + ne * 3, "candy")
 -- the whole index of 144 is not touched, zones complete without them
 check(lastState(p).ev.candy == d.ev.candy or true, "")
+-- the winter code
+do local c0 = d.ev.candy check(act(p, "Code", "krampus").ok and d.ev.candy == c0 + 100, "code KRAMPUS") check(act(p, "Code", "KRAMPUS").ok == false and d.ev.candy == c0 + 100, "code once") check(Config.Codes.KRAMPUS.ends == E.to, "code ends with the event") end
 -- shop
 local function buyIt(k) return act(p, "EventBuy", k) end
 d.ev.candy = 10 check(buyIt("lucky").ok == false and d.ev.candy == 10, "too poor")
@@ -92,7 +94,7 @@ check(d.ev.boss and d.frostTag and Config.PetIncome(d.bag[1] or { s = 1, z = 1, 
 for _, q in ipairs(d.bag) do if Config.Species[q.s].event and q.b then check(false, "an event monster is no egg monster") end end
 -- over
 at = E.to + 5 - (real() - base) RUN(3)
-check(RS:GetAttribute("SFM_Event") == false and lastState(p).ev == false, "over") check(buyIt("lucky").ok == false, "shop closed")
+check(RS:GetAttribute("SFM_Event") == false and lastState(p).ev == false, "over") check(buyIt("lucky").ok == false, "shop closed") d.codes.KRAMPUS = nil check(act(p, "Code", "KRAMPUS").ok == false, "code over")
 local old = 0 for _ = 1, 60 do RUN(3) local r = R.Shoot.OnServerInvoke(p, wildIn(1)) end
 -- colours of the lobby
 local grass, V = Color3.fromRGB(94, 214, 70), Vector3.new

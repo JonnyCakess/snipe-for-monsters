@@ -281,6 +281,10 @@ function Event.Init()
 			task.delay(3, function() api.Notify(player, "+" .. n .. " CANDY CANES!", ICE) end)
 		end
 	end)
+	GameService.On("Candy", function(player: Player, n: number) -- codes
+		local st = api.State(player)
+		if st then addCandy(st, n) end
+	end)
 	GameService.On("EventBoss", function(player: Player)
 		local st = api.State(player)
 		if not st then return end

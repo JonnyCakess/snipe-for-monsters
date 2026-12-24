@@ -11,6 +11,7 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - Tests: tests/social/test_event.luau. After adding species run `tests/perf/run.sh --dims`.
 - v25.1 (Dec 23, tested by Claude in his Studio: snow, Krampus fight, shop, import all work): he has imported the winter pack; the merge source is now `models/saved/SnipeForMonsters_v25.rbxlx.gz` (M 750), NOT v21. Fixed: an exact hit on a monster lost the shot (castCenter asked a RaycastResult for .boss; tests/hit/test_cast.py), ZoneDress clamp error in zone 2, aim up to 45 degrees. Monster Egg in the event shop: 2500 candy, one a day (item.daily, ev.last). Glossy cards + 3D items in PanelEvent (Look.Jelly / Look.Picture), used by PanelRewards too. Event monsters get no crown.
 - [SHOP CHECK] in his Studio showed Cash Pack 18 instead of 20 and Cash Pile 44 instead of 48 on Roblox (perhaps more): told him, prices are his.
+- v25.2: code KRAMPUS = 100 candy canes, ends with the event.
 - Next event: new Config.Event id + dates, append new species, change EventService.Dress.
 
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)

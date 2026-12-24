@@ -1765,6 +1765,7 @@ function Actions.Code(st, text)
 	if c.cash then addCash(d, math.max(c.cash, math.floor(baseIncome(d) * cashMul(d) * (c.seconds or 0)))) end
 	if c.lucky then d.luckyCharges += c.lucky end
 	if c.boost then d.boostEnd = math.max(os.time(), d.boostEnd) + c.boost end
+	if c.candy then fireHook("Candy", st.player, c.candy) end -- v25.2: EventService
 	return true, "Code redeemed: " .. Config.Codes[code].desc .. "!"
 end
 

@@ -192,6 +192,7 @@ Config.Codes = {
 	BOSSFIGHT = { desc = "2 Lucky Snipes", lucky = 2 },
 	SPOOKY = { desc = "2X boost for 15 minutes", boost = 900 },
 	WELCOME = { desc = "a Lucky Snipe + 2X boost for 10 minutes", lucky = 1, boost = 600 },
+	KRAMPUS = { desc = "100 candy canes", candy = 100, ends = 1799643600 }, -- v25.2 winter event, stops with it (= Config.Event.to)
 }
 
 -- v24 LOGIN STREAK (Server/RewardService.luau): seven days, a missed day starts again at day 1
