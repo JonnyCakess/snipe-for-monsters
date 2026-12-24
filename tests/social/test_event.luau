@@ -44,15 +44,21 @@ check(lastState(p).ev.candy == d.ev.candy or true, "")
 -- shop
 local function buyIt(k) return act(p, "EventBuy", k) end
 d.ev.candy = 10 check(buyIt("lucky").ok == false and d.ev.candy == 10, "too poor")
-d.ev.candy = 10000
-local l = d.luckyCharges check(buyIt("lucky").ok and d.luckyCharges == l + 1 and d.ev.candy == 10000 - 60, "lucky")
+d.ev.candy = 20000
+local l = d.luckyCharges check(buyIt("lucky").ok and d.luckyCharges == l + 1 and d.ev.candy == 20000 - 60, "lucky")
 check(buyIt("boost").ok and d.boostEnd >= os.time() + 890, "boost")
 check(buyIt("tag").ok and d.frostTag and buyIt("tag").ok == false, "tag once")
-local eg = d.eggs.Scaled or 0 for i = 1, 3 do check(buyIt("egg").ok, "egg " .. i) end check(d.eggs.Scaled == eg + 3 and buyIt("egg").ok == false, "3 eggs at most")
+local eg, pc = d.eggs.Scaled or 0, d.ev.candy
+check(buyIt("egg").ok and d.eggs.Scaled == eg + 1 and d.ev.candy == pc - 2500, "egg costs 2500") check(buyIt("egg").ok == false and d.ev.candy == pc - 2500, "one egg a day")
+RUN(1) check(lastState(p).ev.buys.egg == 1, "shown as bought today")
+at += 86400 RUN(3) check(lastState(p).ev.buys.egg == 0, "back the next day") check(buyIt("egg").ok and d.eggs.Scaled == eg + 2, "egg on day two") check(buyIt("egg").ok == false, "again only one")
+check(DS.Sanitize({ ev = d.ev }).ev.last.egg == d.ev.last.egg, "the day is saved")
 table.clear(d.bag) for i = 1, 5 do local c = d.ev.candy local r = buyIt("gift") if not r.ok then check(false, "gift " .. tostring(r.msg)) end end
 check(buyIt("gift").ok == false and d.ev.buys.gift == 5, "5 gifts at most")
 check(buyIt("nope").ok == false and buyIt(nil).ok == false and buyIt({}).ok == false, "nonsense")
 -- Krampus
+while Boss.Active() do RUN(1.2) R.BossHit.OnServerInvoke(p) end RUN(6) d.ev.boss = false
+for i = #d.bag, 1, -1 do if d.bag[i].s == 150 then table.remove(d.bag, i) end end for i = 1, d.cap do if d.pen[i] and d.pen[i].s == 150 then d.pen[i] = false end end
 Boss.Start(nil, true)
 check(string.match(RS:GetAttribute("SFM_Boss"), "^19:") ~= nil, "boss 19 = Krampus")
 local c0, bw = d.ev.candy, d.bossWeek

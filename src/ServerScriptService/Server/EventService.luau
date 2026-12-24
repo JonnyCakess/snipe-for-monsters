@@ -23,7 +23,7 @@ local STUDS = Enum.SurfaceType.Studs
 ----------------------------------------------------------------------------
 local function profile(d): any
 	if d.ev.id ~= E.id then
-		d.ev = { id = E.id, candy = 0, buys = {}, boss = false, year = d.ev.year }
+		d.ev = { id = E.id, candy = 0, buys = {}, last = {}, boss = false, year = d.ev.year }
 	end
 	return d.ev
 end
@@ -58,6 +58,7 @@ local function buy(st, key)
 	local p = profile(d)
 	local n = p.buys[key] or 0
 	if item.max and n >= item.max then return false, "You already have " .. (if item.max == 1 then "it!" else "all of them!") end
+	if item.daily and p.last[key] == api.Day() then return false, "One a day! Come back tomorrow." end
 	if p.candy < item.price then return false, "Not enough candy canes!" end
 	local text
 	if item.kind == "lucky" then
@@ -81,6 +82,7 @@ local function buy(st, key)
 	end
 	p.candy -= item.price
 	p.buys[key] = n + 1
+	if item.daily then p.last[key] = api.Day() end
 	return true, "YOU GOT " .. text .. "!"
 end
 
@@ -231,9 +233,18 @@ function Event.YearTick(now: number)
 end
 
 ----------------------------------------------------------------------------
+local lastDay: any = nil
 local function tick()
 	local now = os.time()
 	local on = Config.EventOn(now)
+	local day = api.Day()
+	if day ~= lastDay then -- the daily items are back
+		lastDay = day
+		for _, p in ipairs(Players:GetPlayers()) do
+			local st = api.State(p)
+			if st then api.Dirty(st) end
+		end
+	end
 	if ReplicatedStorage:GetAttribute("SFM_Event") ~= on then
 		ReplicatedStorage:SetAttribute("SFM_Event", on)
 		for _, p in ipairs(Players:GetPlayers()) do
@@ -251,7 +262,11 @@ function Event.Init()
 	table.insert(GameService.SnapExtra, function(st, out)
 		if Config.EventOn(os.time()) then
 			local p = profile(st.data)
-			out.ev = { candy = p.candy, buys = table.clone(p.buys), boss = p.boss, tag = st.data.frostTag }
+			local buys = table.clone(p.buys)
+			for _, it in ipairs(E.shop) do -- a daily item: 1 = bought today
+				if it.daily then buys[it.key] = if p.last[it.key] == api.Day() then 1 else 0 end
+			end
+			out.ev = { candy = p.candy, buys = buys, boss = p.boss, tag = st.data.frostTag }
 		else
 			out.ev = false
 		end

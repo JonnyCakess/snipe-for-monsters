@@ -90,6 +90,12 @@ local TREES = { [1] = true, [2] = true, [3] = true, [4] = true, [7] = true, [12]
 local looks: { [number]: any } = {}
 
 -- folders per stretch of lane, so that Client/DetailLod can hide them piece by piece
+-- clamp that takes the middle when there is no room (lo > hi is an error in math.clamp and stopped a whole zone)
+local function within(v: number, lo: number, hi: number): number
+	local m = (lo + hi) / 2
+	return math.clamp(v, math.min(lo, m), math.max(hi, m))
+end
+
 local function bins(folder: Instance, side: number, info: any, half: number)
 	local made: { [string]: Instance } = {}
 	return function(kind: string, z: number): Instance
@@ -177,8 +183,8 @@ local function dressSide(folder: Instance, b: number, side: number, info: any, c
 				if kind ~= "S" and tier <= 4 then
 					local g = GROUND[b]
 					local pw, pd = math.min(best.za - best.zb - 0.6, hw * 2.5), math.min(depth - 0.8, hd * 2.6)
-					local px = best.x0 + side * math.clamp(math.abs(x - best.x0), pd / 2 + 0.4, depth - pd / 2 - 0.3)
-					local pz = math.clamp(bz, best.zb + pw / 2 + 0.3, best.za - pw / 2 - 0.3)
+					local px = best.x0 + side * within(math.abs(x - best.x0), pd / 2 + 0.4, depth - pd / 2 - 0.3)
+					local pz = within(bz, best.zb + pw / 2 + 0.3, best.za - pw / 2 - 0.3)
 					local pf = bin("F", bz)
 					slab(pf, px, best.top + 0.1, pz, pd * 0.72, pw, PropKit.Step(b, g[1]))
 					slab(pf, px, best.top + 0.16, pz - pw * 0.08, pd, pw * 0.62, PropKit.Step(b, g[1]))

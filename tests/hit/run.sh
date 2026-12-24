@@ -15,3 +15,5 @@ open('/tmp/sfm_hit.luau','w').write('local HitEasy = '+easy+'\nlocal WildRendere
  + s[i:j] + open(sys.argv[1]+'/test_hit.luau').read())
 P
 "${LUAU:-/tmp/luau/luau}" /tmp/sfm_hit.luau
+
+python3 "$D/test_cast.py"

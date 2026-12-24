@@ -110,7 +110,7 @@ local GREY = Color3.fromRGB(220, 220, 220)
 -- v6: yaw/pitch are OFFSETS from straight down the lane (-Z, level)
 local YAW_MAX = math.rad(65)
 local PITCH_MIN = math.rad(-60)
-local PITCH_MAX = math.rad(15)
+local PITCH_MAX = math.rad(45) -- v25.1 (user: "let me aim more up"; it was 15)
 local START_PITCH = math.rad(-3)
 local LANE_DIR = Vector3.new(0, 0, -1) -- v7: everyone faces straight down the lane while sniping
 local TAP_PX = 10
@@ -743,7 +743,9 @@ local function castCenter(cam: Camera)
 	local vp = cam.ViewportSize
 	local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
 	rayParams.FilterDescendantsInstances = { WildRenderer.GetFolder() }
-	local res: any = workspace:Raycast(ray.Origin, ray.Direction * RAY_LEN, rayParams)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * RAY_LEN, rayParams)
+	-- v25.1: a plain table. Asking a real RaycastResult for .boss is an error (it swallowed shots that hit a monster exactly)
+	local res: any = if hit then { Instance = hit.Instance, Position = hit.Position } else nil
 	-- v20.6: no exact hit, but close enough to a monster counts too (the red rim uses the same test, so what lights up is hit)
 	local easy = Config.HitEasy
 	-- v24.1: a monster of a zone he cannot reach yet never takes the shot while one he can catch is under the crosshair too

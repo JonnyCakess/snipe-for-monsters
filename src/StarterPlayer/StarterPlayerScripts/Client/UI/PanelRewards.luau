@@ -4,7 +4,7 @@ local Theme = require(script.Parent:WaitForChild("Theme"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Art = require(script.Parent:WaitForChild("ShopArt"))
 local Gloss = require(script.Parent:WaitForChild("Gloss"))
-local Widgets = require(script.Parent:WaitForChild("Widgets"))
+local Look = require(script.Parent:WaitForChild("PanelEvent")) -- v25.1: the same glossy cards and 3D items
 
 local Config = Kit.Config
 
@@ -17,20 +17,6 @@ local function words(r: any): string
 	if r.kind == "boost" then return "2x " .. r.seconds // 60 .. " min" end
 	if r.kind == "lucky" then return r.n .. " Lucky" end
 	return Config.Eggs[r.egg].name
-end
-
-local function picture(parent: Instance, r: any, size: number, pos: UDim2, z: number)
-	if r.kind == "boost" then
-		local a = Art.Canvas(parent, size, pos, MID, z, "Boost")
-		Art.Target(a, 42, 44, 74, z, size)
-		Art.X2(a, 66, 74, 66, z + 10, size)
-	elseif r.kind == "egg" then
-		Art.Egg(parent, size, pos, MID, z, r.egg)
-	elseif r.kind == "lucky" then
-		Widgets.Icon("clover", parent, UDim2.fromOffset(size * 0.95, size * 0.88), pos, MID, z)
-	else
-		Art.ProductIcon(parent, "Money", 2, size, pos, z)
-	end
 end
 
 local function tick(parent: Instance, size: number, pos: UDim2, z: number)
@@ -61,10 +47,11 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 	local btnH = 58
 	local n = #Config.Streak
 	local gap = 8
-	local cols = if cw < 620 then 4 else n -- portrait phone: two rows, day 7 takes the last two places
+	local cols = if cw < 620 or not group then 4 else n -- two rows: day 7 takes the last two places
 	local tw = math.floor((cw - gap * (cols - 1)) / cols)
 	local rows = math.ceil(n / cols)
 	local top = 36
+	local anim = Art.Animator(content)
 	local th = math.floor(math.clamp((ch - top - btnH - 24 - (if group then groupH + 12 else 0) - gap * (rows - 1)) / rows, 96, 210))
 
 	Theme.Text({ Name = "Hint", Text = "Come back every day!", Size = UDim2.new(1, 0, 0, 28), Position = UDim2.new(0.5, 0, 0, 2), AnchorPoint = Vector2.new(0.5, 0), Max = 25, Stroke = 3,
@@ -74,16 +61,16 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 		local now = i == s.day and s.ready
 		local wide = cols == 4 and i == n
 		local w = if wide then tw * 2 + gap else tw
-		local t = Gloss.Tile({ Parent = content, Name = "Day" .. i, Color = Gloss.Palette(if i == n then "gold" elseif now then "green" elseif done then "indigo" else "blue"),
-			Size = UDim2.fromOffset(w, th), Position = UDim2.fromOffset(((i - 1) % cols) * (tw + gap), top + ((i - 1) // cols) * (th + gap)), Radius = 18, ZIndex = Z })
-		if now then t:SetSelected(true) end
-		local ink = t.Pal and t.Pal.ink or Gloss.Ink("blue")
+		local t, pal = Look.Jelly(content, "Day" .. i, if i == n then "gold" elseif now then "green" elseif done then "indigo" else ({ cash = "cyan", boost = "red", lucky = "purple" })[r.kind] or "blue", w, th,
+			((i - 1) % cols) * (tw + gap), top + ((i - 1) // cols) * (th + gap), anim, i, done)
+		if now then Theme.Stroke(t, 4, Color3.new(1, 1, 1), true) end
+		local ink = pal.ink
 		Theme.Text({ Name = "Day", Text = "DAY " .. i, Size = UDim2.new(1, -6, 0, 26), Position = UDim2.new(0.5, 0, 0, 6), AnchorPoint = Vector2.new(0.5, 0), Max = 22, Stroke = 2.6, StrokeColor = ink,
-			ZIndex = Z + 6, Parent = t.Holder })
-		picture(t.Holder, r, math.min(w - 10, th - 66), UDim2.new(0.5, 0, 0.5, 2), Z + 2)
+			ZIndex = Z + 6, Parent = t })
+		Look.Picture(t, r, math.min(w - 16, th - 62), UDim2.new(0.5, 0, 0.5, 0), Z + 4, t)
 		Theme.Text({ Name = "What", Text = words(r), Size = UDim2.new(1, -6, 0, 26), Position = UDim2.new(0.5, 0, 1, -7), AnchorPoint = Vector2.new(0.5, 1), Max = math.max(18, fs), Stroke = 2.4,
-			StrokeColor = ink, ZIndex = Z + 40, Parent = t.Holder })
-		if done then tick(t.Holder, math.min(46, tw * 0.55), UDim2.fromScale(0.5, 0.5), Z + 44) end
+			StrokeColor = ink, ZIndex = Z + 40, Parent = t })
+		if done then tick(t, math.min(46, tw * 0.55), UDim2.fromScale(0.5, 0.5), Z + 44) end
 	end
 
 	local y = top + rows * (th + gap) + 6
@@ -111,7 +98,7 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 	if group then
 		local g = Gloss.Card({ Parent = content, Name = "Group", Size = UDim2.fromOffset(cw, groupH), Position = UDim2.fromOffset(0, ch - groupH - 2), Fill = "purple", Color = "purple", ZIndex = Z })
 		local ink = Gloss.Ink("purple")
-		Widgets.Icon("gift", g.Holder, UDim2.fromOffset(78, 74), UDim2.fromOffset(58, groupH / 2), MID, Z + 3)
+		Look.Picture(g.Holder, { kind = "monster" }, 84, UDim2.fromOffset(58, groupH / 2), Z + 3, g.Holder)
 		local bw = math.min(190, cw * 0.32)
 		local tx = 108
 		Theme.Text({ Name = "Title", Text = "Join our group!", Size = UDim2.new(1, -tx - bw - 28, 0, 36), Position = UDim2.fromOffset(tx, 18), XAlign = "Left", Max = 30, Stroke = 3, StrokeColor = ink,

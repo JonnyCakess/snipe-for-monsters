@@ -8,6 +8,8 @@ local Thumbs = require(script.Parent:WaitForChild("Thumbs"))
 local Widgets = require(script.Parent:WaitForChild("Widgets"))
 
 local Config = Kit.Config
+local Shop3D: any = nil
+pcall(function() Shop3D = require(script.Parent:WaitForChild("Shop3D", 5) :: any) end)
 
 local M = {}
 local Z = 4
@@ -23,6 +25,11 @@ function M.Cane(parent: Instance, size: number, pos: UDim2, z: number)
 			local f = Theme.New("Frame", { BackgroundColor3 = if pass == 1 then Color3.fromRGB(70, 8, 24) elseif i % 2 == 1 then Color3.fromRGB(238, 44, 62) else Color3.new(1, 1, 1), BorderSizePixel = 0,
 				AnchorPoint = MID, Position = UDim2.fromScale(p[1], p[2]), Size = UDim2.fromScale(0.2 + g, 0.2 + g), ZIndex = z + pass, Parent = a })
 			Theme.Corner(f, UDim.new(0.4, 0))
+			if pass == 2 and i > 1 then -- wet shine
+				local w = Theme.New("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = if i % 2 == 1 then 0.35 else 0.1, BorderSizePixel = 0, AnchorPoint = MID,
+					Position = UDim2.fromScale(0.3, 0.32), Size = UDim2.fromScale(0.26, 0.4), ZIndex = z + 3, Parent = f })
+				Theme.Corner(w, UDim.new(0.5, 0))
+			end
 		end
 	end
 	return a
@@ -42,23 +49,58 @@ function M.EventSig(snap: any): string
 	return table.concat(t, "|")
 end
 
-local function picture(parent: Instance, it: any, size: number, pos: UDim2, z: number)
+-- one colour per item (green is only for buying), and its 3D model from the Robux shop
+local HUE = { lucky = "gold", boost = "red", tag = "blue", monster = "pink", egg = "purple" }
+local KEY3D = { lucky = "Lucky1", boost = "x2Range", monster = "Gift", cash = "Money2" }
+
+local function flat(parent: Instance, it: any, size: number, pos: UDim2, z: number): GuiObject
 	if it.kind == "lucky" then
-		Widgets.Icon("clover", parent, UDim2.fromOffset(size * 0.95, size * 0.88), pos, MID, z)
+		return Widgets.Icon("clover", parent, UDim2.fromOffset(size * 0.95, size * 0.88), pos, MID, z)
 	elseif it.kind == "boost" then
 		local a = Art.Canvas(parent, size, pos, MID, z, "Boost")
 		Art.Target(a, 42, 44, 74, z, size)
 		Art.X2(a, 66, 74, 66, z + 10, size)
+		return a
+	elseif it.kind == "cash" then
+		return Art.ProductIcon(parent, "Money", 2, size, pos, z)
 	elseif it.kind == "egg" then
-		Art.Egg(parent, size, pos, MID, z, it.egg)
-	elseif it.kind == "monster" then
-		Widgets.Icon("gift", parent, UDim2.fromOffset(size * 0.92, size * 0.9), pos, MID, z)
-	else
-		local def = Config.TagById[it.tag]
-		local pill = Gloss.Pill({ Parent = parent, Name = "Tag", AnchorPoint = MID, Position = pos, Size = UDim2.fromOffset(size * 1.06, size * 0.34), Text = def.text, Max = size * 0.19, Color = "cyan", ZIndex = z })
-		local _ = pill
+		return Art.Egg(parent, size, pos, MID, z, it.egg)
 	end
+	return Widgets.Icon("gift", parent, UDim2.fromOffset(size * 0.92, size * 0.9), pos, MID, z)
 end
+
+local function picture(parent: Instance, it: any, size: number, pos: UDim2, z: number, hover: GuiObject)
+	if it.kind == "tag" then -- the name tag with snow on it
+		local w, h = size * 1.12, size * 0.4
+		local pill = Gloss.Pill({ Parent = parent, Name = "Tag", AnchorPoint = MID, Position = pos, Size = UDim2.fromOffset(w, h), Text = Config.TagById[it.tag].text, Max = size * 0.2, Color = "cyan", ZIndex = z })
+		for _, q in ipairs({ { 0.2, 0.26, 0.3 }, { 0.4, 0.3, 0.38 }, { 0.62, 0.3, 0.32 }, { 0.81, 0.22, 0.26 } }) do
+			local f = Theme.New("Frame", { Name = "Snow", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AnchorPoint = MID, Position = UDim2.new(q[1], 0, 0, 0), Size = UDim2.fromOffset(w * q[2], h * q[3]), ZIndex = z + 8, Parent = pill.Holder })
+			Theme.Corner(f, UDim.new(0.5, 0))
+			Theme.New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 226, 255)), Parent = f })
+		end
+		return
+	end
+	local key = if it.kind == "egg" then it.egg else KEY3D[it.kind]
+	if Shop3D and key and pcall(Shop3D.Mount, { Parent = parent, Key = key, Size = UDim2.fromOffset(size * 1.12, size * 1.12), Position = pos, AnchorPoint = MID, ZIndex = z, Hover = hover,
+		Fallback = function() return flat(parent, it, size, pos, z) end }) then
+		return
+	end
+	flat(parent, it, size, pos, z)
+end
+
+-- glossy jelly card: body with rays and rim (ShopArt), a big soft shine over the upper half and a small window reflection
+local function jelly(content: Frame, name: string, color: any, w: number, h: number, x: number, y: number, anim: any, i: number, dim: boolean?): (Frame, any)
+	local body, _, _, pal = Art.CardShell(content, UDim2.fromOffset(w, h), UDim2.fromOffset(x, y), Z, { Name = name, Color = color, Radius = 18, Lip = 6, Anim = anim, Phase = i * 23, RayAlpha = if dim then 0.86 else 0.66,
+		GlowAlpha = if dim then 0.93 else 0.84 })
+	local shine = Art.Gloss(body, Z + 2, UDim.new(0, 15), 0.4, if dim then 0.45 else 0.25)
+	shine.Position, shine.Size = UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0.4, 0)
+	local g = Theme.New("Frame", { Name = "Glint", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.1, BorderSizePixel = 0, AnchorPoint = MID, Position = UDim2.fromOffset(17, 13), Size = UDim2.fromOffset(15, 6), Rotation = -24,
+		ZIndex = Z + 3, Parent = body })
+	Theme.Corner(g, UDim.new(0.5, 0))
+	return body, pal
+end
+
+M.Jelly, M.Picture = jelly, picture -- (the Rewards window uses them too)
 
 function M.Event(content: Frame, snap: any, c: any, api: any)
 	local E = Config.Event
@@ -68,13 +110,13 @@ function M.Event(content: Frame, snap: any, c: any, api: any)
 	local idx = snap.idx or {}
 	local gap = 8
 	local tall = cw < 620
+	local anim = Art.Animator(content)
 
 	-- candy + time
 	local bal = Gloss.Pill({ Parent = content, Name = "Candy", Size = UDim2.fromOffset(170, 38), Position = UDim2.fromOffset(24, 2), Text = Kit.Commas(ev.candy or 0), Max = 27, Color = "red", ZIndex = Z })
 	M.Cane(bal.Holder, 50, UDim2.new(0, 2, 0.5, 0), Z + 8)
-	local time = Theme.Text({ Name = "Time", Text = "", Size = UDim2.new(1, -220, 0, 34), Position = UDim2.new(1, -4, 0, 4), AnchorPoint = Vector2.new(1, 0), XAlign = "Right", Max = 24, Stroke = 3,
-		Color = Theme.GoldText, ZIndex = Z + 2, Parent = content })
-	local function clock() time.Text = "Ends in " .. M.TimeLeft(math.max(0, E.to - Kit.Now())) end
+	local time = Gloss.Pill({ Parent = content, Name = "Time", Size = UDim2.fromOffset(if tall then 158 else 200, 36), Position = UDim2.new(1, -3, 0, 3), AnchorPoint = Vector2.new(1, 0), Text = "Ends in", Max = if tall then 18 else 21, Color = "indigo", ZIndex = Z })
+	local function clock() time:SetText("Ends in " .. M.TimeLeft(math.max(0, E.to - Kit.Now()))) end
 	clock()
 	api.Live(clock)
 
@@ -92,13 +134,12 @@ function M.Event(content: Frame, snap: any, c: any, api: any)
 		local s = E.first + i - 1
 		local sp = Config.Species[s]
 		local has = idx[Config.IdxKey(s)] ~= nil
-		local pal = Gloss.CellPalette(Kit.RarityColor(sp.rarity), if has then "caught" else "missing")
-		local t = Gloss.Tile({ Parent = content, Name = "M" .. i, Color = pal, Size = UDim2.fromOffset(tw, mh), Radius = 16, ZIndex = Z,
-			Position = UDim2.fromOffset(((i - 1) % cols) * (tw + gap), top + ((i - 1) // cols) * (mh + gap)) })
+		local pal = Gloss.CellPalette(Kit.RarityColor(sp.rarity), "caught")
+		local t = jelly(content, "M" .. i, if s == E.boss then Color3.fromRGB(214, 40, 58) else pal.mid, tw, mh, ((i - 1) % cols) * (tw + gap), top + ((i - 1) // cols) * (mh + gap), anim, i, not has)
 		local d = math.min(tw, mh - 16)
-		Thumbs.Make({ Parent = t.Holder, s = s, m = 1, silhouette = if has then nil else pal.ink, Size = UDim2.fromOffset(d, d), Position = UDim2.new(0.5, 0, 0.5, -11), AnchorPoint = MID, ZIndex = Z + 1 })
+		Thumbs.Make({ Parent = t, s = s, m = 1, silhouette = if has then nil elseif s == E.boss then Color3.fromRGB(70, 6, 18) else pal.ink, Size = UDim2.fromOffset(d, d), Position = UDim2.new(0.5, 0, 0.5, -11), AnchorPoint = MID, ZIndex = Z + 5 })
 		Theme.Text({ Name = "Name", Text = if s == E.boss and not has then "BOSS" else sp.name, Size = UDim2.new(1, -6, 0, 23), Position = UDim2.new(0.5, 0, 1, -6), AnchorPoint = Vector2.new(0.5, 1), Max = 19, Stroke = 2.4,
-			StrokeColor = pal.ink, ZIndex = Z + 30, Parent = t.Holder })
+			StrokeColor = pal.ink, ZIndex = Z + 30, Parent = t })
 	end
 
 	-- shop
@@ -107,20 +148,20 @@ function M.Event(content: Frame, snap: any, c: any, api: any)
 	local sh = math.floor((ch - y0 - 2 - gap * (sRows - 1)) / sRows)
 	for i, it in ipairs(E.shop) do
 		local got = buys[it.key] or 0
-		local out = it.max ~= nil and got >= it.max
+		local top1 = if it.daily then 1 else it.max -- (daily: the server sends 1 = bought today)
+		local out = top1 ~= nil and got >= top1
 		local can = not out and (ev.candy or 0) >= it.price
-		local card = Gloss.Tile({ Parent = content, Name = "Shop_" .. it.key, Color = Gloss.Palette("blue"), Size = UDim2.fromOffset(sw, sh), Radius = 18, ZIndex = Z,
-			Position = UDim2.fromOffset(((i - 1) % sCols) * (sw + gap), y0 + ((i - 1) // sCols) * (sh + gap)) })
-		local ink = Gloss.Ink("blue")
+		local card, pal = jelly(content, "Shop_" .. it.key, HUE[it.kind] or "blue", sw, sh, ((i - 1) % sCols) * (sw + gap), y0 + ((i - 1) // sCols) * (sh + gap), anim, i)
+		local ink = pal.ink
 		Theme.Text({ Name = "Name", Text = it.name, Size = UDim2.new(1, -8, 0, 25), Position = UDim2.new(0.5, 0, 0, 6), AnchorPoint = Vector2.new(0.5, 0), Max = 21, Stroke = 2.5, StrokeColor = ink,
-			ZIndex = Z + 24, Parent = card.Holder })
+			ZIndex = Z + 24, Parent = card })
 		local bh = 44
-		picture(card.Holder, it, math.max(40, math.min(sw - 24, sh - bh - (if it.max then 62 else 46))), UDim2.new(0.5, 0, 0, 33 + (sh - bh - 46 - (if it.max then 16 else 0)) / 2), Z + 2)
-		if it.max then
-			Theme.Text({ Name = "Left", Text = got .. "/" .. it.max, Size = UDim2.new(1, -8, 0, 17), Position = UDim2.new(0.5, 0, 1, -bh - 11), AnchorPoint = Vector2.new(0.5, 1), Max = 16, Stroke = 2, StrokeColor = ink,
-				Color = Theme.GoldText, ZIndex = Z + 24, Parent = card.Holder })
+		picture(card, it, math.max(40, math.min(sw - 24, sh - bh - (if top1 then 62 else 46))), UDim2.new(0.5, 0, 0, 33 + (sh - bh - 46 - (if top1 then 16 else 0)) / 2), Z + 4, card)
+		if top1 then
+			Theme.Text({ Name = "Left", Text = if it.daily then "1 A DAY" else got .. "/" .. it.max, Size = UDim2.new(1, -8, 0, 17), Position = UDim2.new(0.5, 0, 1, -bh - 11), AnchorPoint = Vector2.new(0.5, 1), Max = 16, Stroke = 2, StrokeColor = ink,
+				Color = Theme.GoldText, ZIndex = Z + 24, Parent = card })
 		end
-		local b = Gloss.BubbleButton({ Parent = card.Holder, Name = "Buy", Color = if out then "grey" elseif can then "buy" else "red", Text = if out then "GOT IT" else "    " .. it.price, Max = 22,
+		local b = Gloss.BubbleButton({ Parent = card, Name = "Buy", Color = if out then "grey" elseif can then "buy" else "red", Text = if out then (if it.daily then "TOMORROW" else "GOT IT") else (if it.price >= 1000 then "       " else "    ") .. Kit.Commas(it.price), Max = 22,
 			Size = UDim2.new(1, -14, 0, bh - 4), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -9), ZIndex = Z + 24, OnClick = function()
 				if out then return end
 				if not can then

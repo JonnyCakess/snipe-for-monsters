@@ -346,7 +346,7 @@ local function buildVoxel(s: number, m: number?): Model
 		return rngState / 2147483647
 	end
 
-	local crowned = rarity >= 5
+	local crowned = rarity >= 5 and not sp.event -- v25.1: the event monsters wear hats and antlers, a crown floated above them
 	local bigCrown = rarity >= 12
 	local hasAura = rarity >= 6
 	local isSecret = rarity == 7

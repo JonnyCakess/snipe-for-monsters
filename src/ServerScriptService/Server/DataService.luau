@@ -175,7 +175,7 @@ function DataService.Default()
 		streakBest = 0,
 		groupGift = false, -- v24: the gift for joining the group was given
 		likeAsked = false, -- v24: the "like and favorite" card was shown
-		ev = { id = "", candy = 0, buys = {}, boss = false, year = 0 }, -- v25: season event (EventService)
+		ev = { id = "", candy = 0, buys = {}, last = {}, boss = false, year = 0 }, -- v25: season event (EventService)
 		frostTag = false, -- v25: bought the FROSTBITTEN tag (kept for good)
 		fun = 0, -- v23: last step sent to the onboarding funnel (FunnelService)
 		firstJoin = os.time(), -- v11 (used by the automatic OG tag, Config.OGCutoff)
@@ -380,10 +380,12 @@ function DataService.Sanitize(raw: any)
 	d.groupGift = raw.groupGift == true
 	d.frostTag = raw.frostTag == true
 	if type(raw.ev) == "table" then -- v25
-		d.ev = { id = if type(raw.ev.id) == "string" then raw.ev.id else "", candy = int(raw.ev.candy, 0, 0, 1e9), buys = {}, boss = raw.ev.boss == true, year = int(raw.ev.year, 0, 0, 1e11) }
+		d.ev = { id = if type(raw.ev.id) == "string" then raw.ev.id else "", candy = int(raw.ev.candy, 0, 0, 1e9), buys = {}, last = {}, boss = raw.ev.boss == true, year = int(raw.ev.year, 0, 0, 1e11) }
 		for _, it in ipairs(Config.Event.shop) do
 			local n = if type(raw.ev.buys) == "table" then int(raw.ev.buys[it.key], 0, 0, 1e6) else 0
 			if n > 0 then d.ev.buys[it.key] = n end
+			local l = if type(raw.ev.last) == "table" then int(raw.ev.last[it.key], 0, 0, 1e9) else 0
+			if l > 0 then d.ev.last[it.key] = l end
 		end
 	end
 	d.likeAsked = raw.likeAsked == true

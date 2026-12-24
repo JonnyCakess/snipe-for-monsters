@@ -449,7 +449,7 @@ Config.Event = {
 		{ key = "boost", name = "2x 15 min",    kind = "boost",   seconds = 900, price = 80 },
 		{ key = "tag",   name = "Name Tag",     kind = "tag",     tag = "FROST", price = 250, max = 1 },
 		{ key = "gift",  name = "Frozen Gift",  kind = "monster", z = 3, m = 6, price = 500, max = 5 }, -- a random event monster, Large and Frost
-		{ key = "egg",   name = "Monster Egg",  kind = "egg",     egg = "Scaled", price = 800, max = 3 },
+		{ key = "egg",   name = "Monster Egg",  kind = "egg",     egg = "Scaled", price = 2500, daily = true }, -- user: a grind, one a day
 	},
 }
 for i, e in ipairs(Config.Event.monsters) do
