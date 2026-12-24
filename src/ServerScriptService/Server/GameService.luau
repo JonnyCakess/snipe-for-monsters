@@ -230,7 +230,7 @@ local function nameOldEggs(d)
 	local best, old = 0, {}
 	local function look(p)
 		if type(p) ~= "table" or p.b then return end
-		if (tonumber(p.x) or 1) > 1 then table.insert(old, p) else best = math.max(best, Config.PetIncome(p)) end
+		if (tonumber(p.x) or 1) > 1 and not (Config.Species[p.s] and (Config.Species[p.s] :: any).event) then table.insert(old, p) else best = math.max(best, Config.PetIncome(p)) end
 	end
 	for i = 1, d.cap do look(d.pen[i]) end
 	for _, p in ipairs(d.bag) do look(p) end
@@ -1007,7 +1007,10 @@ end
 -- (initial herd only, so it starts spread over the whole walk cycle instead of all inside the tunnels)
 local function newWild(b: number, t0Back: number?)
 	local s
-	if type(Config.RollSpecies) == "function" then
+	if Config.EventOn(os.time()) and herdRng:NextNumber() < Config.Event.chance then -- v25
+		s = Config.RollEventSpecies(herdRng)
+	end
+	if not s and type(Config.RollSpecies) == "function" then
 		local ok, res = pcall(Config.RollSpecies, b, herdRng)
 		if ok and type(res) == "number" and Config.Species[res] then
 			s = res
@@ -1314,6 +1317,7 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 
 	local pet = { id = d.nid, s = s, z = z, m = m } :: any
 	d.nid += 1
+	if (Config.Species[s] :: any).event then pet.x = math.floor(Config.EventX(s, b) * 1000 + 0.5) / 1000 end -- v25: worth its zone
 	-- v9 Monster Egg: guarantee at least `force.beat` income (boost via pet.x when the roll falls short)
 	if force and type(force.beat) == "number" and force.beat > 0 then
 		local base = Config.PetIncome(pet)
@@ -1498,6 +1502,7 @@ local function onShoot(player: Player, wildId: any)
 	res.dice = dice
 	res.diceType = types[1]
 	res.luckyCharges = d.luckyCharges
+	fireHook("Caught", player, w.s, w.b)
 	return res
 end
 
@@ -2518,6 +2523,9 @@ GameService.Api = {
 	Notify = notify,
 	Income = function(d): number return baseIncome(d) * cashMul(d) end,
 	Hook = fireHook,
+	Gift = function(st, s: number, b: number, force: any): any -- a monster without a shot (into the pen or the backpack)
+		return deliverCatch(st, s, b, 1, false, "gift", force)
+	end,
 	Day = questDayNow, -- the game day (turns with the daily quests)
 }
 GameService.Actions = Actions -- v24: services may add their own
@@ -2667,7 +2675,8 @@ function Admin.GivePet(player: Player, s: number, z: number, m: number, n: numbe
 	local doneBefore = completedBiomes(d)
 	local name = Config.FullName({ s = s, z = z, m = m })
 	for _ = 1, n do
-		local pet = { id = d.nid, s = s, z = z, m = m }
+		local pet = { id = d.nid, s = s, z = z, m = m } :: any
+		if (Config.Species[s] :: any).event then pet.x = math.floor(Config.EventX(s, math.max(1, unlockedCount(d.range))) * 1000 + 0.5) / 1000 end
 		if #d.bag < Config.BagMax then
 			table.insert(d.bag, pet)
 		else

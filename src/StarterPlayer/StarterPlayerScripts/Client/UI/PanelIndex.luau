@@ -45,7 +45,7 @@ end
 
 function M.IndexSig(snap: any, _c: any): string
 	local parts = { tostring(Kit.Unlocked(snap)) }
-	for s = 1, #Config.Species do
+	for s = 1, #Config.Biomes * Config.SpeciesPerBiome do
 		table.insert(parts, if Kit.Caught(snap, s) then "1" else "0")
 	end
 	for b = 1, #Config.Biomes do -- (v23 trophies)
@@ -84,7 +84,7 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 	end
 	if not state.sel or not Config.Species[state.sel] then
 		-- first caught monster, else the first of the current biome
-		for s = 1, #Config.Species do
+		for s = 1, #Config.Biomes * Config.SpeciesPerBiome do
 			if Kit.Caught(snap, s) then
 				state.sel = s
 				break

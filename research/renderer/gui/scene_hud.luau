@@ -38,7 +38,7 @@ SNAP = {
 	luckyCharges = if mode == "walk" or mode == "event" then 0 else 3, lucky = 4, luckyN = if mode == "event" then 200 else 20, luckyOn = mode ~= "far", cap = 10, pen = {}, idx = {},
 	bag = if mode == "event" then { pet(6, 1), pet(12, 5), pet(21, 3), pet(30, 2), pet(39, 4), pet(48, 1), pet(47, 6) } else { pet(2, 1), pet(6, 3) },
 	eggs = if mode == "event" then { Scaled = 3, Rainbow = 1 } else {}, eggSlots = {}, objective = { text = "Train to 25 range!", target = "train", n = 3 },
-	nextEvent = { id = "Blizzard", at = now + 209 }, seen = true, quests = {},
+	nextEvent = { id = "Blizzard", at = now + 209 }, seen = true, quests = {}, ev = { candy = 512, buys = {} },
 }
 if mode == "event" then SNAP.event = { id = "Blizzard", name = "BLIZZARD", endsAt = now + 192 } SNAP.objective = { text = "PEN FULL! OPEN PETS, PRESS EQUIP BEST!", target = "pets", n = 5 } end
 if mode == "train" then SNAP.train2xEnd = now + 272 end

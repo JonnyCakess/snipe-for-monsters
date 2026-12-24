@@ -13,6 +13,7 @@ local PanelBackpack = require(script.Parent:WaitForChild("PanelBackpack"))
 local PanelIndex = require(script.Parent:WaitForChild("PanelIndex"))
 local PanelQuests = require(script.Parent:WaitForChild("PanelQuests"))
 local PanelRobux = require(script.Parent:WaitForChild("PanelRobux"))
+local PanelEvent = require(script.Parent:WaitForChild("PanelEvent"))
 local PanelRewards = require(script.Parent:WaitForChild("PanelRewards"))
 local PanelOdds = require(script.Parent:WaitForChild("PanelOdds"))
 local PanelAdmin = require(script.Parent:WaitForChild("PanelAdmin"))
@@ -38,6 +39,7 @@ local REG: { [string]: any } = {
 	Pet = { title = "Your Monster", header = "cyan", size = "pet", build = PanelAnimals.Pet, sig = PanelAnimals.PetSig },
 	Index = { title = "Monster Index", header = "blue", size = "big", build = PanelIndex.Index, sig = PanelIndex.IndexSig },
 	Quests = { title = "Daily Quests", header = "orange", size = "quests", build = PanelQuests.Quests, sig = PanelQuests.QuestsSig },
+	Event = { title = Config.Event.name, header = "cyan", icon = "gift", size = "mid", build = PanelEvent.Event, sig = PanelEvent.EventSig }, -- v25
 	Rewards = { title = "Rewards", header = "gold", icon = "gift", size = "mid", build = PanelRewards.Rewards, sig = PanelRewards.RewardsSig }, -- v24
 	Lucky = { title = "Lucky Snipe", header = "gold", size = "lucky", build = PanelQuests.Lucky, sig = PanelQuests.LuckySig },
 	-- exact odds of a paid random item / luck boost (arg "Scaled" | "Rainbow" | "Die2".."Die5" | "Lucky" | "x2Luck"), opened by the shop's ODDS buttons
@@ -57,6 +59,7 @@ local ALIAS: { [string]: string } = {
 	index = "Index",
 	quests = "Quests", quest = "Quests", bounty = "Quests", bountyhunter = "Quests", daily = "Quests", dailyquests = "Quests",
 	lucky = "Lucky", luckysnipe = "Lucky", details = "Lucky",
+	event = "Event", winter = "Event",
 	rewards = "Rewards", reward = "Rewards", streak = "Rewards", dailyrewards = "Rewards", group = "Rewards",
 	help = "Help",
 	admin = "Admin", adminpanel = "Admin",

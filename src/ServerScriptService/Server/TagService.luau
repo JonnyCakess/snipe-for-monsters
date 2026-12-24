@@ -332,6 +332,13 @@ local function checkOG(player: Player)
 	end
 end
 
+local function checkFrost(player: Player) -- v25: bought in the winter event shop
+	local d = GameService.GetData(player)
+	if d and d.frostTag then setAuto(player, "FROST", true) end
+end
+GameService.On("FrostTag", checkFrost)
+GameService.On("Loaded", checkFrost)
+
 local function vipPass(key: any): boolean
 	if key == "VIP" then return true end
 	local list = Config.VipTagPasses
@@ -349,6 +356,7 @@ local function onJoin(player: Player)
 	end)
 	task.spawn(loadFor, player)
 	if GameService.Admin and GameService.Admin.IsLoaded(player) then
+		checkFrost(player)
 		checkOG(player) -- profile loaded before TagService started
 	end
 	apply(player)

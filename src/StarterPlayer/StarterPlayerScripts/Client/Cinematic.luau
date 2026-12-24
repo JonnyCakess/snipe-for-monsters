@@ -873,7 +873,7 @@ local function motherSpecies(s: number): number
 	local b = sp and sp.biome
 	local list = {}
 	for i, x in ipairs(Config.Species) do
-		if x.biome == b and i ~= s then
+		if x.biome == b and i ~= s and not x.event then
 			table.insert(list, i)
 		end
 	end

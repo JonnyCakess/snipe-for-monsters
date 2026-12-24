@@ -27,7 +27,7 @@ def check(ok, text):
 
 if '--dims' in sys.argv:
     out = bundle(D + '/dims.luau', 'dims')
-    rows = re.findall(r'^DIM (\d+) (\S+) (\S+) (\S+) (.*)$', out, re.M); assert len(rows) == 144
+    rows = re.findall(r'^DIM (\d+) (\S+) (\S+) (\S+) (.*)$', out, re.M); assert len(rows) == 150
     open(SIZES, 'w', encoding='utf-8').write('-- Written by tests/perf/run.sh --dims, don\'t edit: size of each block monster { height, width, depth, shape key }.\n'
         '-- Used by MonsterBuilder.VoxelDims to size the 3D meshes without building the block model first.\nreturn {\n'
         + ''.join('\t[%s] = { %s, %s, %s, "%s" },\n' % r for r in rows) + '}\n')

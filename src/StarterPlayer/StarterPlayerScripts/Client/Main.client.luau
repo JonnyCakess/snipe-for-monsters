@@ -53,6 +53,7 @@ init("PenEggs", load("PenEggs")) -- v14: bought eggs standing in the pens
 init("HunterMark", load("HunterMark")) -- v9e: red "!" over the Monster Hunter while a quest reward is waiting
 init("HoldPet", load("HoldPet")) -- v20: monsters held in the hands (everybody sees them)
 init("Tutorial", load("Tutorial")) -- v21: the moving tutorial (trail, hands, check marks) over the server's steps
+init("Winter", load("Winter")) -- v25: snow and fireworks
 init("BossShow", load("BossShow")) -- v23: the weekly boss over the lane
 init("TagDisplay", load("TagDisplay")) -- v11: player tags above heads + before names in chat
 init("PenLod", load("PenLod")) -- v16: far pen monsters are cheap

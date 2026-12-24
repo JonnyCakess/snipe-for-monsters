@@ -423,6 +423,57 @@ for b, biome in ipairs(Config.Biomes) do
 	end
 end
 
+----------------------------------------------------------------------------
+-- v25 SEASON EVENT (Server/EventService.luau, Client/Winter.luau, UI/PanelEvent.luau). Its monsters are species 145+: in no zone
+-- and not in the 144 of the Index. They belong to every zone: caught in zone b they earn `like` x the zone's monster in `slot`
+-- (stored as pet.x, see Config.EventX). NEVER remove or reorder them once players have some; the next event adds its own behind.
+----------------------------------------------------------------------------
+Config.Event = {
+	id = "winter26", name = "Nightmare Winter", short = "WINTER",
+	from = 1798002000, -- Dec 23, 2026 00:00 New York
+	to = 1799643600,   -- Jan 11, 2027 00:00 New York
+	newYear = 1798779600, -- Jan 1, 2027 00:00 New York
+	first = 145, count = 6, boss = 150,
+	chance = 0.16,     -- part of the monsters in the lane that are event monsters
+	monsters = {
+		{ name = "Snowfang",    rarity = 3, color = "dcecff", slot = 4, like = 1.2, weight = 40, feat = { body = 0, eyes = 3, top = 1, extra = 1, legs = 1, pattern = 2 } },
+		{ name = "Gingerghoul", rarity = 4, color = "a8602a", slot = 5, like = 1.2, weight = 25, feat = { body = 1, eyes = 0, top = 0, extra = 3, legs = 0, pattern = 0 } },
+		{ name = "Giftmaw",     rarity = 4, color = "7a2bd0", slot = 5, like = 1.5, weight = 20, feat = { body = 0, eyes = 2, top = 3, extra = 0, legs = 0, pattern = 1 } },
+		{ name = "Deadnose",    rarity = 5, color = "6b4a33", slot = 6, like = 1.3, weight = 10, feat = { body = 4, eyes = 3, top = 2, extra = 1, legs = 1, pattern = 0 } },
+		{ name = "Crackjaw",    rarity = 6, color = "1d3fa8", slot = 7, like = 1.3, weight = 5, feat = { body = 1, eyes = 3, top = 4, extra = 0, legs = 0, pattern = 3 } },
+		{ name = "Krampus",     rarity = 7, color = "8c1a22", slot = 8, like = 1.5, weight = 0, feat = { body = 0, eyes = 3, top = 2, extra = 5, legs = 0, pattern = 2 } }, -- only from beating the boss
+	},
+	candy = 1, candyOf = { 3, 5, 6, 10, 20, 0 }, candyBoss = 25, -- every catch / + for an event monster / Krampus
+	shop = {
+		{ key = "lucky", name = "Lucky Snipe",  kind = "lucky",   n = 1, price = 60 },
+		{ key = "boost", name = "2x 15 min",    kind = "boost",   seconds = 900, price = 80 },
+		{ key = "tag",   name = "Name Tag",     kind = "tag",     tag = "FROST", price = 250, max = 1 },
+		{ key = "gift",  name = "Frozen Gift",  kind = "monster", z = 3, m = 6, price = 500, max = 5 }, -- a random event monster, Large and Frost
+		{ key = "egg",   name = "Monster Egg",  kind = "egg",     egg = "Scaled", price = 800, max = 3 },
+	},
+}
+for i, e in ipairs(Config.Event.monsters) do
+	local c = hex(e.color)
+	table.insert(Config.Species, { name = e.name, biome = 1, slot = i, rarity = e.rarity, color = c, color2 = c:Lerp(Color3.new(0, 0, 0), 0.25), event = true,
+		income = 1, feat = e.feat } :: any)
+end
+function Config.EventOn(t: number): boolean return t >= Config.Event.from and t < Config.Event.to end
+-- income factor (pet.x) of event monster s caught in zone b
+function Config.EventX(s: number, b: number): number
+	local e = Config.Event.monsters[s - Config.Event.first + 1]
+	return math.max(1, Config.Species[(b - 1) * Config.SpeciesPerBiome + e.slot].income * e.like / Config.Species[s].income)
+end
+function Config.RollEventSpecies(rng: Random?): number
+	local total = 0
+	for _, e in ipairs(Config.Event.monsters) do total += e.weight end
+	local x = (if rng then rng:NextNumber() else math.random()) * total
+	for i, e in ipairs(Config.Event.monsters) do
+		x -= e.weight
+		if x < 0 then return Config.Event.first + i - 1 end
+	end
+	return Config.Event.first
+end
+
 -- total spawn weight of each biome (for odds)
 Config.BiomeWeight = {}
 for b, biome in ipairs(Config.Biomes) do
@@ -575,6 +626,7 @@ function Config.SnipeSpot(i: number): (Vector3, Vector3)
 	return stand, cam
 end
 Config.SnipeSpotRadius = 4.5
+Config.PlotSeams = { -222, -148, -74, 0, 74, 148, 222 } -- v25: x of the fences between the plots (PlotPitch 74)
 -- v7d: where a player is put back on their plot (= PlotService.SpawnCFrame): plot-local (4, RimY + 3.5, 66), facing the lane.
 function Config.PlotSpawnCFrame(i: number): CFrame
 	return Config.PlotOrigin(i) * CFrame.new(0, Layout.RimY + 3.5, -6) -- v9c: front of the plot, facing the lane
@@ -751,7 +803,8 @@ Config.Boss = {
 -- weeks start on Monday 00:00 UTC (Sunday evening in America); week 0 = Dec 21, 2026
 function Config.BossWeek(t: number): number return (t - 345600) // 604800 - 2972 end
 function Config.BossOfWeek(week: number): number return week % #Config.Biomes + 1 end
-function Config.BossSpecies(b: number): number return b * Config.SpeciesPerBiome end
+-- boss 19 = the event boss
+function Config.BossSpecies(b: number): number return if b > #Config.Biomes then Config.Event.boss else b * Config.SpeciesPerBiome end
 function Config.TrophyCount(t: any): number
 	local n = 0
 	for b = 1, #Config.Biomes do
@@ -916,6 +969,7 @@ Config.Tags = {
 	{ id = "CREATOR", text = "CREATOR", colors = { hex("e59bff"), hex("ff3fa4") }, chat = hex("f07cff"), priority = 60 },
 	{ id = "TESTER",  text = "TESTER",  colors = { hex("8fb8ff"), hex("2f5fe0") }, chat = hex("7fa8ff"), priority = 40 },
 	{ id = "OG",      text = "OG",      colors = { hex("fff3a0"), hex("e8a10c") }, chat = hex("ffd34a"), priority = 30 },
+	{ id = "FROST",   text = "FROSTBITTEN", colors = { hex("e6faff"), hex("4fb8ff") }, chat = hex("9fe2ff"), priority = 25 }, -- v25 winter event shop
 	{ id = "VIP",     text = "VIP",     colors = { hex("9dff6a"), hex("1fa83a") }, chat = hex("6dff5a"), priority = 20 },
 }
 

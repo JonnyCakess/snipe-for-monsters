@@ -22,10 +22,10 @@ def cam(eye, look):
     return list(eye) + list(r) + list(u) + list(-fw)
 ims = []
 for b in bosses:
-    ground = re.findall(r'ground = "([0-9a-f]{6})"', cfg)[b - 1]
+    ground = (re.findall(r'ground = "([0-9a-f]{6})"', cfg)[:18] + ['e2effa'])[b - 1]
     col = {'top': tuple(int(ground[q:q + 2], 16) / 255 for q in (0, 2, 4)), 'STONE': (74 / 255, 78 / 255, 104 / 255), 'STONE2': (52 / 255, 54 / 255, 78 / 255)}
     X = [['%f,%f,%f,1,0,0,0,1,0,0,0,1' % (P[0] + c[3], P[1] + c[4], P[2] + c[5]), '%f,%f,%f' % tuple(c[:3]), '%f,%f,%f' % col[c[6]], '0'] for c in slabs]
-    sp = b * 8
+    sp = 150 if b > 18 else b * 8
     h = float(re.search(r'\[%d\] = \{ ([\d.]+)' % sp, open(D + '/../../src/ReplicatedStorage/Shared/VoxelSizes.luau').read()).group(1))
     for name, c, fov in (('aim', cam((0, 13, -3), (0, P[1] + H / 2 - 3, P[2])), 62), ('lobby', cam((-20, 24, 40), (0, 26, -80)), 70)):
         fr = dict(name=name, cf=c, fov=fov, body=(-18, 15, 26) if name == 'lobby' else None, yaw=math.pi, walk=0, bg='', X=X, M=[[sp, '%f,%f,%f' % tuple(P), os.environ.get('YAW', '180'), H / h]], G=['{"id":1,"c":"ScreenGui","p":{}}'])

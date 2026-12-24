@@ -30,7 +30,7 @@ print(string.format("a wild sleeps %.0f %% of the time", slept / n * 100))
 
 -- 2. stored block sizes = measured ones
 local bad = 0
-for s = 1, 144 do
+for s = 1, 150 do
   local a = MB.VoxelDims(s)
   local vs = MOD("VoxelSizes")[s]
   if not vs or vs[4] ~= MB.ShapeKey(s) then bad += 1 end
@@ -51,13 +51,13 @@ check(bad == 0, bad .. " stored sizes are out of date: run tests/perf/run.sh --d
 -- 3. packs with a far version: import, build, swap
 local function mp(name, cf, par) local p = Instance.new("MeshPart") p.Name, p.Size, p.CFrame, p.TextureID = name, Vector3.new(4, 5, 3), cf, "tex" p.LocalTransparencyModifier = 0 p.CastShadow = true p.Parent = par return p end
 local Q = CFrame.new(5, 6, 7) * CFrame.Angles(0.4, 1.2, 0)
-for s = 1, 144 do
+for s = 1, 150 do
   local nm = string.format("SFM_M_S%03d_x", s)
   mp(nm, Q * CFrame.new(0, 2.5, 0), workspace)
   mp(nm .. "_LO", Q * CFrame.new(0, 2.5, 0.1), workspace)
   mp(nm .. "_MO", Q, workspace) mp(nm .. "_MF", Q * CFrame.new(0, 0, -1), workspace) mp(nm .. "_MU", Q * CFrame.new(0, 1, 0), workspace)
 end
-check(MOD("ModelImport").Adopt() == 144, "144 imported")
+check(MOD("ModelImport").Adopt() == 150, "150 imported")
 local a8 = MESHFOLDER:FindFirstChild("S008_x")
 check(a8 and #a8:GetChildren() == 2 and a8:FindFirstChild("Far") ~= nil, "far version filed with its monster")
 for m = 1, 6 do

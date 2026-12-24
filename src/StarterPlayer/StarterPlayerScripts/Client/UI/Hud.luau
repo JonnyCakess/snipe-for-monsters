@@ -426,6 +426,17 @@ local function buildRewards(hud)
 	E.rewardsBadge = bd.Holder
 end
 
+-- v25: the running event: its name and the candy canes
+local function buildEvent(hud)
+	E.event = Gloss.BubbleButton({ Name = "Event", Parent = hud, Color = "cyan", Text = Config.Event.short, Max = 20, Radius = 14, Size = UDim2.fromOffset(122, INVITE_H), AnchorPoint = Vector2.new(1, 0),
+		Glint = false, ZIndex = 3, Visible = false, OnClick = function() ctx.OpenPanel("Event") end })
+	E.eventCandy = Gloss.Pill({ Name = "Candy", Parent = E.event.Holder, Text = "0", Size = UDim2.fromOffset(76, 23), Max = 17, Color = "red", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 8, 1, -3), ZIndex = 9 })
+	require(script.Parent:WaitForChild("PanelEvent")).Cane(E.eventCandy.Holder, 32, UDim2.new(0, 0, 0.5, 0), 18)
+end
+local function eventShown(): boolean
+	return mode == "base" and not cine and not topHidden() and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true) and E.eventOn == true
+end
+
 local function inviteShown(): boolean
 	return mode == "base" and not cine and not topHidden() and not (ctx.IsBusy ~= nil and ctx.IsBusy() == true)
 end
@@ -804,6 +815,7 @@ function Hud.Init(c)
 	buildBottomRight(hud)
 	buildInvite(hud)
 	buildRewards(hud)
+	buildEvent(hud)
 	buildTrain2x(hud)
 	buildControls(hud)
 	Hotbar.Init(c, hud)
@@ -844,6 +856,7 @@ function Hud.SetTopHidden(on: boolean, key: string?)
 	if E.invite then
 		E.invite.Holder.Visible = inviteShown()
 		E.rewards.Holder.Visible = inviteShown()
+		E.event.Holder.Visible = eventShown()
 	end
 end
 
@@ -902,6 +915,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	E.invite.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128) else UDim2.new(1, -cardW - 14, 0, 10)
 	E.bossPill.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10) else UDim2.new(1, -cardW - 14, 0, 10 + INVITE_H + 9)
 	E.rewards.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10 + WEATHER_H + 12) else UDim2.new(1, -cardW - 14 - 150 - 10, 0, 10)
+	E.event.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + 2 * INVITE_H + 10 + WEATHER_H + 22) else UDim2.new(1, -cardW - 14 - 200 - 12, 0, 10 + INVITE_H + 9)
 	E.rewards.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	E.invite.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	Hotbar.Layout(W, H, H - 6)
@@ -996,6 +1010,7 @@ local function applyVisibility()
 	E.bossPill.Holder.Visible = not snipe and (E.bossPill.FitText or "") ~= ""
 	E.invite.Holder.Visible = inviteShown()
 	E.rewards.Holder.Visible = inviteShown()
+	E.event.Holder.Visible = eventShown()
 	if not base then E.t2Line.Holder.Visible = false end
 	if not train or cine then
 		if t2Shown or E.t2.Visible then Hud._t2PopOut(true) end
@@ -1351,7 +1366,7 @@ function Hud.Step(dt: number, modal: boolean?)
 		local pct = math.ceil((tonumber(ReplicatedStorage:GetAttribute("SFM_BossHp")) or 0) / math.max(1, tonumber(full) :: number) * 100)
 		bt, bc = "BOSS FIGHT! " .. pct .. "%", "red"
 	elseif at > now then
-		bt = (if snap.bossDone then "BOSS IN " else "NEW BOSS IN ") .. Theme.Clock(at - now)
+		bt = (if ReplicatedStorage:GetAttribute("SFM_BossEvent") == true then string.upper(Config.Species[Config.Event.boss].name) .. " IN " elseif snap.bossDone then "BOSS IN " else "NEW BOSS IN ") .. Theme.Clock(at - now)
 	end
 	fitPill(E.bossPill, bt, WEATHER_H + 2, WEATHER_TEXT + 1)
 	if bc ~= E.bossColor then
@@ -1371,6 +1386,14 @@ function Hud.Step(dt: number, modal: boolean?)
 	end
 	E.invite.Holder.Visible = inviteShown()
 	E.rewards.Holder.Visible = inviteShown()
+	E.eventOn = type(snap.ev) == "table" and (tonumber(snap.tutorial) or 5) >= 2
+	E.event.Holder.Visible = eventShown()
+	local ca = if type(snap.ev) == "table" then Config.Format(tonumber(snap.ev.candy) or 0) else "0"
+	if ca ~= E.candyText then
+		if E.candyText and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.eventCandy.Holder, 1.25) end
+		E.candyText = ca
+		E.eventCandy:SetText(ca)
+	end
 	-- (not during the tutorial: one thing at a time)
 	local wait = type(snap.streak) == "table" and snap.streak.ready == true and (tonumber(snap.tutorial) or 5) >= 5
 	if wait ~= E.rewardsWait then

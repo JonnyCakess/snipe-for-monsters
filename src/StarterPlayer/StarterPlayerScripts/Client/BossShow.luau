@@ -266,7 +266,7 @@ local function start(p: any)
 	c.hp = tonumber(ReplicatedStorage:GetAttribute("SFM_BossHp")) or c.max
 	if c.endsAt - Store.ServerNow() < B.seconds - 5 then c.t0 -= 5 end -- joined in the middle: it already stands there
 	c.landed = os.clock() - c.t0 > DROP
-	c.rock = buildRock(folder, Config.Biomes[c.boss])
+	c.rock = buildRock(folder, Config.Biomes[c.boss] or { ground = "e2effa" })
 	c.model, c.h, c.w = buildMonster(folder, Config.BossSpecies(c.boss))
 	local ok, err = pcall(buildSign, c)
 	if not ok then warn("[BossShow] sign: " .. tostring(err)) end

@@ -36,10 +36,16 @@ local function name(b: number): string
 	return Config.Species[Config.BossSpecies(b)].name
 end
 
+-- v25: every second fight is the event boss while an event runs
+local function isEvent(at: number): boolean
+	return Config.EventOn(at) and ((at - B.offset) // B.every) % 2 == 1
+end
+
 local function publish()
 	ReplicatedStorage:SetAttribute("SFM_BossHp", if fight then fight.hp else 0)
 	ReplicatedStorage:SetAttribute("SFM_Boss", if fight then string.format("%d:%d:%d:%d", fight.boss, fight.n, fight.endsAt, fight.max) else "")
 	ReplicatedStorage:SetAttribute("SFM_BossAt", nextAt)
+	ReplicatedStorage:SetAttribute("SFM_BossEvent", isEvent(nextAt))
 end
 
 local function schedule(now: number)
@@ -71,6 +77,15 @@ local function win(f)
 		local st = api.State(p)
 		if st and (f.hits[p.UserId] or 0) >= B.minHits then
 			local ok, err = pcall(function()
+				if f.boss > #Config.Biomes then -- the event boss: cash + EventService (candy, the boss itself the first time)
+					local c = math.max(B.cashMin, math.floor(api.Income(st.data) * B.cashSeconds))
+					st.data.bossWins += 1
+					api.AddCash(st.data, c)
+					api.Dirty(st)
+					task.delay(2.2, function() api.Notify(p, "BOSS REWARD: " .. Config.Money(c) .. "!", GOLD) end)
+					api.Hook("EventBoss", p)
+					return
+				end
 				local cash, first, trophy = Boss.Reward(st.data, f.boss, f.week, api.Income(st.data))
 				api.AddCash(st.data, cash)
 				api.Dirty(st)
@@ -87,14 +102,14 @@ local function win(f)
 	end
 end
 
-function Boss.Start(now: number?): boolean
+function Boss.Start(now: number?, event: boolean?): boolean
 	local t = now or os.time()
 	local n = #Players:GetPlayers()
 	if fight or n == 0 then return false end
 	fights += 1
 	local week = Config.BossWeek(t)
 	local hp = B.hp * n
-	fight = { n = fights, boss = Config.BossOfWeek(week), week = week, hp = hp, max = hp, endsAt = t + B.seconds, hits = {}, dmg = {} }
+	fight = { n = fights, boss = if event then #Config.Biomes + 1 else Config.BossOfWeek(week), week = week, hp = hp, max = hp, endsAt = t + B.seconds, hits = {}, dmg = {} }
 	publish()
 	announce("BOSS FIGHT! " .. string.upper(name(fight.boss)) .. " IS HERE! SHOOT IT TOGETHER!", RED)
 	return true
@@ -113,11 +128,12 @@ function Boss.Tick(now: number)
 	end
 	if nextAt - now <= 60 and nextAt > now and not warned and not fight then
 		warned = true
-		if #Players:GetPlayers() > 0 then announce("BOSS FIGHT IN 1 MINUTE! GO TO THE YELLOW LINE!", RED) end
+		if #Players:GetPlayers() > 0 then announce((if isEvent(nextAt) then string.upper(name(#Config.Biomes + 1)) .. " COMES" else "BOSS FIGHT") .. " IN 1 MINUTE! GO TO THE YELLOW LINE!", RED) end
 	end
 	if now >= nextAt then
+		local ev = isEvent(nextAt)
 		schedule(now)
-		if not Boss.Start(now) then publish() end
+		if not Boss.Start(now, ev) then publish() end
 	end
 end
 

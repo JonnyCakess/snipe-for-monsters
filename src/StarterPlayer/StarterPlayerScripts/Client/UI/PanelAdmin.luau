@@ -928,7 +928,7 @@ local function buildGive(body: Frame, cw: number)
 				end
 			else
 				for s, sp in ipairs(Config.Species) do
-					local bn = Config.Biomes[sp.biome] and Config.Biomes[sp.biome].name or ""
+					local bn = if (sp :: any).event then "Event" else Config.Biomes[sp.biome] and Config.Biomes[sp.biome].name or ""
 					if string.find(string.lower(sp.name), q, 1, true) or string.find(string.lower(bn), q, 1, true) then
 						table.insert(out, s)
 						if #out >= 16 then break end
@@ -985,7 +985,7 @@ local function buildGive(body: Frame, cw: number)
 			Max = 24, Stroke = 3, StrokeColor = INK, ZIndex = Z + 10, Parent = pv })
 		Theme.ApplyMutation(nm, pet.m)
 		local rar = Kit.Rarity(sp.rarity)
-		local rl = Theme.Text({ Text = string.upper(tostring(rar.name)) .. "  ·  " .. string.upper(Config.Biomes[sp.biome] and Config.Biomes[sp.biome].name or ""),
+		local rl = Theme.Text({ Text = string.upper(tostring(rar.name)) .. "  ·  " .. string.upper(if (sp :: any).event then "Event" else Config.Biomes[sp.biome] and Config.Biomes[sp.biome].name or ""),
 			Size = UDim2.new(1, -110, 0, 20), Position = UDim2.fromOffset(100, 39), XAlign = "Left", Max = 16 + TS, Stroke = 2.5, ZIndex = Z + 10, Parent = pv })
 		rl.TextColor3 = prar.hi
 		local okO, odds = pcall(Config.Odds, pet)
@@ -1426,12 +1426,12 @@ local function buildServer(body: Frame, cw: number)
 		local ev = type(info().events) == "table" and info().events or {}
 		local list = if type(ev.list) == "table" and #ev.list > 0 then ev.list else ((Config.Events and Config.Events.list) or {})
 		local items = {}
-		local evCols = { GoldenSun = COL.gold, Blizzard = COL.blue, WeeklyBoss = COL.red }
+		local evCols = { GoldenSun = COL.gold, Blizzard = COL.blue, WeeklyBoss = COL.red, EventBoss = COL.red, EventCandy = COL.pink }
 		for _, e in ipairs(list) do
 			local id = tostring(e.id)
 			local nm = string.upper(tostring(e.name or id))
 			table.insert(items, { "START " .. nm, true, function()
-				confirm("START " .. nm .. "?", if id == "WeeklyBoss" then "This week's boss comes to this server now. It is a real fight with real rewards." else "Starts the " .. nm .. " weather event now for this server (replaces a running one).", "START", evCols[id] or COL.gold, function()
+				confirm("START " .. nm .. "?", if id == "EventBoss" then "The event boss comes to this server now." elseif id == "EventCandy" then "1000 candy canes for yourself, to try the event shop." elseif id == "WeeklyBoss" then "This week's boss comes to this server now. It is a real fight with real rewards." else "Starts the " .. nm .. " weather event now for this server (replaces a running one).", "START", evCols[id] or COL.gold, function()
 					run("Event", { id = id })
 				end)
 			end, evCols[id] or COL.gold, true })

@@ -34,7 +34,7 @@ end
 GameService.Init()
 
 -- v23: weekly boss, friend bonus, "where do players quit" (each on its own: one that fails does not stop the others)
-for _, name in ipairs({ "FriendService", "FunnelService", "BossService", "RewardService" }) do
+for _, name in ipairs({ "FriendService", "FunnelService", "BossService", "RewardService", "EventService" }) do
 	local okS, errS = pcall(function()
 		require(Server:WaitForChild(name)).Init()
 	end)

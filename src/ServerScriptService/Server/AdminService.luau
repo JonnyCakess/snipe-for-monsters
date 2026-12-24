@@ -340,6 +340,10 @@ function Commands.Info(admin: Player, _args)
 	end
 	local events = GameService.Admin.EventInfo()
 	table.insert(events.list, { id = "WeeklyBoss", name = "BOSS FIGHT", seconds = Config.Boss.seconds }) -- v23
+	if Config.EventOn(os.time()) then -- v25
+		table.insert(events.list, { id = "EventBoss", name = string.upper(Config.Species[Config.Event.boss].name) .. " FIGHT", seconds = Config.Boss.seconds })
+		table.insert(events.list, { id = "EventCandy", name = "+1000 CANDY", seconds = 0 })
+	end
 	local m, e, g = GameService.Admin.GetServerLuck()
 	local logCopy = table.clone(recentLog)
 	return true, nil, {
@@ -528,9 +532,15 @@ function Commands.Event(admin: Player, args)
 		return ok, if ok then "Weather event ended." else "No weather event is running."
 	end
 	if type(id) ~= "string" or #id > 40 then return false, "Pick an event." end
-	if id == "WeeklyBoss" then -- v23
+	if id == "EventCandy" and Config.EventOn(os.time()) then -- v25: for the admin who presses it
+		local st = GameService.Api.State(admin)
+		if not st then return false, "Not loaded." end
+		require(script.Parent:WaitForChild("EventService", 5) :: any).AddCandy(st, 1000)
+		return true, "+1000 candy canes for you."
+	end
+	if id == "WeeklyBoss" or (id == "EventBoss" and Config.EventOn(os.time())) then -- v23
 		local okB, started = pcall(function()
-			return require(script.Parent:WaitForChild("BossService", 5) :: any).Start()
+			return require(script.Parent:WaitForChild("BossService", 5) :: any).Start(nil, id == "EventBoss")
 		end)
 		if okB and started then log(admin, "BOSS FIGHT started") end
 		return okB and started == true, if okB and started then "The boss is here!" else "A boss fight is already running."

@@ -3,6 +3,14 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v25 WINTER EVENT "Nightmare Winter" (Dec 23 2026 - Jan 11 2027 New York time)
+- All numbers in `Config.Event` (dates, monsters, candy, shop). Species 145-150 (event = true) are appended behind the 144: never reorder or remove them. They are not in the Index; pet.x (Config.EventX) makes them worth the zone they were caught in.
+- `Server/EventService.luau` (candy in d.ev, Action EventBuy, snowy lobby Dress on/off, New Year), `Client/Winter.luau` (snow, fireworks), `UI/PanelEvent.luau`, WINTER button in Hud. Every second boss fight is Krampus (fight.boss = 19, attribute SFM_BossEvent); first win gives the Krampus monster.
+- Admin events: KRAMPUS FIGHT, +1000 CANDY. Name tag FROSTBITTEN (Config.Tags FROST, d.frostTag). No candy cane gun skin was made.
+- Meshes: `models/packs/SFM_winter_monsters.glb`. The user must import it once in Studio (File > Import 3D). Until then the six are brick models. The merge source v21 does NOT hold them: after he imports, get his saved file and use it as the new merge source, or a new build loses them.
+- Tests: tests/social/test_event.luau. After adding species run `tests/perf/run.sh --dims`.
+- Next event: new Config.Event id + dates, append new species, change EventService.Dress.
+
 ## START HERE in a new chat (written Dec 23, 2026, 10:40 ET)
 Latest file sent to the user: **v24.1** (aim fix) on top of v24 (rewards window: login streak + group gift, badges, like card, 4 more codes, GIFT button hidden; v23 = weekly boss, friends, quit tracking). Pushed. Nothing is half-built and no builder is running.
 Setup of a fresh workspace:

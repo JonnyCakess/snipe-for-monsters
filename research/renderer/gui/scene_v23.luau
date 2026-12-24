@@ -30,17 +30,25 @@ panelLayer.Size = UDim2.fromScale(1, 1)
 panelLayer.ZIndex = 5
 panelLayer.Parent = root
 
-if string.sub(SCENE.snap, 1, 7) == "rewards" or SCENE.snap == "like" then
+if string.sub(SCENE.snap, 1, 7) == "rewards" or SCENE.snap == "like" or SCENE.snap == "winter" then
 	SNAP = { streak = { day = if SCENE.snap == "rewards" then 4 else 7, ready = SCENE.snap == "rewards" }, group = { id = 1, done = SCENE.snap == "rewardsdone" }, questsReset = os.time() + 5 * 3600 + 700 }
 	local api = setmetatable({}, { __index = function() return function() end end })
 	if SCENE.snap == "like" then
 		require(UI:FindFirstChild("LikeCard")).Show({ topInset = 64 / s }, panelLayer)
+	elseif SCENE.snap == "winter" then
+		SNAP.idx = {} for _, x in ipairs({ 145, 146, 148 }) do SNAP.idx[Config.IdxKey(x)] = 1 end
+		SNAP.ev = { candy = 512, buys = { tag = 1, gift = 2 }, boss = false }
+		local w, h = math.min(W - 24, 700), math.max(300, if portrait then math.min(H - 220, 900) else math.min(H - 30, 520))
+		local c: any = { name = "Event", w = w, h = h, cw = w - 24, ch = h - (Kit.HEADER_H + 18), live = {}, firstBuild = true, alive = true }
+		c.win = Kit.Window(panelLayer, { title = Config.Event.name, header = "cyan", icon = "gift", w = w, h = h, onClose = function() end })
+		require(UI:FindFirstChild("PanelEvent")).Event(c.win.Content, SNAP, c, api)
 	else
 		local w, h = math.min(W - 24, 700), math.max(300, if portrait then math.min(H - 220, 900) else math.min(H - 30, 520))
 		local c: any = { name = "Rewards", w = w, h = h, cw = w - 24, ch = h - (Kit.HEADER_H + 18), live = {}, firstBuild = true, alive = true }
 		c.win = Kit.Window(panelLayer, { title = "Rewards", header = "gold", icon = "gift", w = w, h = h, onClose = function() end })
 		require(UI:FindFirstChild("PanelRewards")).Rewards(c.win.Content, SNAP, c, api)
 	end
+	for _ = 1, 12 do game:GetService("RunService").RenderStepped:Fire(1 / 60) end
 	gui_dump(screen, '{"scroll":0,"vw":' .. SCENE.vw .. ',"vh":' .. SCENE.vh .. "}")
 	return
 end
