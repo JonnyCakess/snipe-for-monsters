@@ -166,7 +166,8 @@ do -- v20.5: egg monsters keep up with the best caught one
 	local e0 for i = 1, rd.cap do if rd.pen[i] and rd.pen[i].b then e0 = rd.pen[i] end end
 	if e0 then
 		local was = I(e0)
-		table.insert(rd.bag, { id = 99999, s = #Config.Species, z = 1, m = 1 })
+		local best = 1 for i in ipairs(Config.Species) do if I({ id = 0, s = i, z = 1, m = 1 }) > I({ id = 0, s = best, z = 1, m = 1 }) then best = i end end -- (the last ones in the list are egg and event monsters)
+		table.insert(rd.bag, { id = 99999, s = best, z = 1, m = 1 })
 		check(K.keepUp(rd) and I(e0) > was, "real inventory grows")
 		table.remove(rd.bag)
 	end

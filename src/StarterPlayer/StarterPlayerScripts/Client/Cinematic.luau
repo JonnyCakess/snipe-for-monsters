@@ -319,11 +319,11 @@ local function eggFx(): any
 		phone = uis.TouchEnabled and not uis.MouseEnabled
 	end)
 	if tier == "OFF" then
-		return { over = 0.5, shake = 0, chips = 0, calm = calm }
+		return { over = 0.5, shake = 0, chips = 0, rays = 0, calm = calm }
 	elseif tier == "LITE" then
-		return { over = 1, shake = 0.5, chips = 3, calm = calm }
+		return { over = 1, shake = 0.5, chips = 3, rays = 8, calm = calm }
 	end
-	return { over = 1, shake = 1, chips = if phone then 6 else 10, calm = calm }
+	return { over = 1, shake = 1, chips = if phone then 6 else 10, rays = if phone then 10 else 14, calm = calm }
 end
 
 -- wild monsters that walk between the camera and the egg are hidden on this client while the show runs
@@ -1072,7 +1072,9 @@ local function stageReveal(result)
 		local h = show:RevealHeight()
 		local sp = Config.Species[s]
 		local pedTop = show:_pedTop(show:Now())
-		buildRays(h, pedTop, sp and sp.rarity)
+		if not show.rays then
+			buildRays(h, pedTop, sp and sp.rarity)
+		end
 		local mid, floorY = center + Vector3.new(0, pedTop + h * 0.5, 0), center.Y
 		task.delay(0.5, function() -- the monster has landed on the pedestal
 			if active and show then

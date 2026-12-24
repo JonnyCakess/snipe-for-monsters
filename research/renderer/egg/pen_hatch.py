@@ -37,10 +37,11 @@ PENEGGS = function()
     rarity = C.Species[SP].rarity, config = C, egg = EM.Build(KIND), mode = "nest", nestH = EM.NEST_H, yaw0 = math.pi, seed = 5 })
   local P = ES.PoopTotal("nest") local gap, fin = ES.HatchTiming(C.Species[SP].rarity)
   local ev = { { P, function(t) sh:Settle(t) end } }
-  for k = 1, 3 do table.insert(ev, { P + k * gap, function(t) sh:Crack(k, t) end }) end
-  local h = P + 3 * gap + fin
+  local plan = ES.GrowPlan(1) gap = 0.26
+  for k = 1, 3 do table.insert(ev, { P + plan.cracks[k], function(t) sh:Crack(k, t) end }) end
+  local h = P + plan.burst
   table.insert(ev, { h, function(t) sh:Hatch(t) end })
-  table.insert(ev, { h + 0.03, function(t) local m = MB.Build(SP, if KIND == "Rainbow" then 5 else 1) MB.Scale(m, C.Sizes[Z].scale) sh:Reveal(m, t) end })
+  table.insert(ev, { h + 0.1 + fin, function(t) local m = MB.Build(SP, if KIND == "Rainbow" then 5 else 1) MB.Scale(m, C.Sizes[Z].scale) sh:Reveal(m, t) end })
   local stop = if T > 10 then h + T - 10 else P + T * gap
   local t, i = 0, 1
   while t < stop do t = math.min(stop, t + 1 / 60) while ev[i] and ev[i][1] <= t do ev[i][2](t) i += 1 end sh:Step(t) end
@@ -50,7 +51,7 @@ PENEGGS = function()
 end
 '''
 i = B.index('local PS = MODS.PlotService\nlocal ok, err = pcall(PS.Init)')
-for nm, sc in [('start', '"Scaled", 1, 13, 5, -0.2'), ('cracks', '"Scaled", 1, 13, 5, 3.2'), ('burst', '"Rainbow", 2, 12, 5, 10.14'), ('reveal', '"Rainbow", 2, 12, 5, 11.6')]:
+for nm, sc in [('start', '"Scaled", 1, 13, 5, -0.2'), ('cracks', '"Scaled", 1, 13, 5, 5.6'), ('burst', '"Rainbow", 2, 12, 5, 10.7'), ('reveal', '"Rainbow", 2, 12, 5, 12.3')]:
     open('/tmp/pen_hatch.luau', 'w').write(B[:i] + hook % (es, sc) + B[i:])
     out = subprocess.run(['/tmp/luau/luau', '/tmp/pen_hatch.luau'], capture_output=True, text=True)
     open('/tmp/pen_hatch.txt', 'w').write(out.stdout)

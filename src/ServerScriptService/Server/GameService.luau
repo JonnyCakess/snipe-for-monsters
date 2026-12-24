@@ -1292,9 +1292,11 @@ end
 ----------------------------------------------------------------------------
 -- longest time from the answer of the server to the hatch on the catcher's screen: bullet camera, dice tray, egg show.
 -- EGG_SHOW[z] = plop + growth + cracks, the same times as EggShow.GrowPlan (Client; tests/egggrow compares them)
-local EGG_SHOW = { 2.55, 3.6, 4.4, 5.1, 5.76, 6.42, 7.12, 8.77 }
-local function showSeconds(z: number, m: number, shot: boolean, dice: number): number
-	local t = (EGG_SHOW[z] or 8.77) + (if m > 1 then 0.45 else 0) + 0.3
+local EGG_SHOW = { 3.05, 4.1, 4.9, 5.6, 6.26, 6.92, 7.62, 9.27 }
+local function showSeconds(s: number, z: number, m: number, shot: boolean, dice: number): number
+	local sp = Config.Species[s]
+	-- a rare or huge one is a ball of light first (EggShow.HatchTiming)
+	local t = (EGG_SHOW[z] or 9.27) + (if m > 1 then 0.45 else 0) + 0.4 + (if z >= 5 or (sp and sp.rarity >= 5) then 1.15 else 0)
 	return if shot then t + 1.5 + 1.4 + 0.67 * dice else t
 end
 
@@ -1371,7 +1373,7 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 	end
 	if keepUp(d) then -- a new best monster: the egg monsters grow with it
 		renderPen(st)
-		task.delay(showSeconds(z, m, source == "shoot", force and force.dice or 0) + 1, function()
+		task.delay(showSeconds(s, z, m, source == "shoot", force and force.dice or 0) + 1, function()
 			if P[player] == st then notify(player, "YOUR EGG MONSTERS GOT STRONGER!", GOLD) end
 		end)
 	end
@@ -1403,7 +1405,7 @@ deliverCatch = function(st, s: number, b: number, luck: number, isLucky: boolean
 		local text = player.DisplayName .. " caught " .. string.upper(Config.FullName(pet)) .. " (1 in " .. commas(odds) .. ")"
 		local color = (rar and rar.color) or GOLD
 		-- not before the catcher has seen the egg reach its size (it would give the result away)
-		task.delay(showSeconds(z, m, source == "shoot", force and force.dice or 0), function()
+		task.delay(showSeconds(s, z, m, source == "shoot", force and force.dice or 0), function()
 			AnnounceRemote:FireAllClients(text, color, "catch")
 		end)
 	end

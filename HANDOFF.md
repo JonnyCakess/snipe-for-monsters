@@ -3,6 +3,13 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v27 THE NEW HATCH (research/EGG_HATCH_VIDEOS.md)
+- `EggShow`: soft light rays (`_rayPose`, Beams, own part) from the settled egg to the end of the reveal; the egg rocks; 3 glowing cracks with a hop and light beams (`_leak`); swell, white hot (`_heat`), implosion, burst. Rarity >= 5 or z >= 5: ball of light for 1.15 s (`_coreStart` / `_corePose`), `EggShow.HatchTiming(rarity, z)` = seconds from burst to reveal. Camera leans in at the cracks, cuts under the white, face first for rare ones. `fx.rays` = 14 PC / 10 phone / 8 LITE / 0 OFF.
+- `UI/Dice.white` draws the white screen under the words. `Card` has no 2D rays any more when the monster is staged; `Vfx.Reveal` has no frame brackets.
+- `MonsterBuilder.BuildEgg`: 13 layers of 3 crossed blocks, the monster's own pattern (patches / stripes / half), horns, ears or spikes by feat.top. Part order never depends on the mutation.
+- Times: planTail gap 0.26 / burst 0.95 (quick 0.15 / 0.5, tap 0.14 / 0.5). `GameService.EGG_SHOW` and `showSeconds(s, ...)` follow (tests/egggrow compares).
+- Not yet seen in real Roblox by Claude. Pictures: `research/renderer/egg/grow_strip.py`.
+
 ## v26 MINI GAMES while training
 - GAMES button on the training screen (after the tutorial) -> window on the left (not a panel, the dummy keeps being shot): whack, run, memory, catch. `UI/MiniGames.luau`, rules + star scores + prizes in `Config.Mini`, server `MiniService.luau` (Actions MiniStart / MiniEnd; prize = 5/15/30/60 dummy hits by stars, never more than 2 hits a second, no prize when not training). Best scores in d.mini.
 - Pictures and bots: hud_shots.py --snaps mini-pick,mini-whack,mini-run,mini-memory,mini-catch,mini-done,mini-bots. Test: tests/social/test_mini.luau.

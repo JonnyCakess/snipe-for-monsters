@@ -1457,10 +1457,9 @@ function MonsterBuilder.Build(s: number, m: number?, far: boolean?): Model
 end
 
 ------------------------------------------------------------------------
--- Voxel egg (catch reveal): 10 stepped layers (two crossed blocks each) ~6 studs tall in the species
--- colour, a lower band in colour2 with a jagged edge, a top cap in the rarity colour and pixel speckles
--- (mutation palette when m > 1). PrimaryPart "Root" (invisible, anchored) at the bottom centre;
--- pivot = bottom centre. All parts anchored, CanCollide / CanQuery / CanTouch false. <= 40 parts.
+-- Voxel egg (catch reveal): 13 stepped layers ~6.5 studs tall in the species colour with the monster's own skin
+-- pattern in colour2 and a top cap in the rarity colour (mutation palette when m > 1). PrimaryPart "Root" (invisible, anchored) at the bottom centre;
+-- pivot = bottom centre. All parts anchored, CanCollide / CanQuery / CanTouch false. < 90 parts.
 ------------------------------------------------------------------------
 function MonsterBuilder.BuildEgg(s: number, m: number?): Model
 	local species = type(Config.Species) == "table" and Config.Species or {}
@@ -1473,11 +1472,12 @@ function MonsterBuilder.BuildEgg(s: number, m: number?): Model
 	local rarity = math.clamp(int(sp.rarity, 1), 1, 12)
 	local c1 = toColor(sp.color, Color3.fromHex("ffffff"))
 	local c2 = toColor(sp.color2, c1:Lerp(Color3.new(0, 0, 0), 0.5))
-	-- make the band readable even when colour2 is close to colour
-	local h1, s1, v1 = c1:ToHSV()
-	local h2, _, v2 = c2:ToHSV()
-	if math.abs(v1 - v2) < 0.25 and math.abs(h1 - h2) < 0.06 then
-		c2 = if v1 > 0.5 then Color3.fromHSV(h1, math.min(1, s1 + 0.15), v1 * 0.55) else c1:Lerp(WHITE, 0.6)
+	-- the pattern has to be readable from far: colour2 at least a third lighter or darker than colour
+	local h1, s1 = c1:ToHSV()
+	local l1 = 0.3 * c1.R + 0.59 * c1.G + 0.11 * c1.B
+	local l2 = 0.3 * c2.R + 0.59 * c2.G + 0.11 * c2.B
+	if math.abs(l1 - l2) < 0.3 then
+		c2 = if l1 > 0.42 then c2:Lerp(Color3.fromHSV(h1, math.min(1, s1 + 0.15), 0.12), 0.72) else c2:Lerp(WHITE, 0.55)
 	end
 	local c3 = rarityColor(rarity)
 	do
@@ -1530,84 +1530,92 @@ function MonsterBuilder.BuildEgg(s: number, m: number?): Model
 	local root = block("Root", Vector3.new(1, 0.2, 1), CFrame.new(0, 0.1, 0), WHITE, Enum.Material.Plastic, 1)
 	root.CastShadow = false
 
-	-- egg profile: radius per layer (10 layers x 0.62 = 6.2 studs), snapped to 0.3-stud voxel steps
-	local LAYERS, LH, R, C = 10, 0.62, 2.4, 0.42
+	-- v27: rounder egg. 13 layers of THREE crossed blocks (an eight-sided outline) that wear the monster's own skin:
+	-- pattern 1 = zigzag stripes, 2 / 3 = light belly half, else big patches all round. Horned monsters have a horned egg.
+	-- The number and order of the parts depend on the species only, never on the mutation (EggShow paints part by part).
+	local feat = if type(sp.feat) == "table" then sp.feat else {}
+	local pattern = int(feat.pattern, 0)
+	local LAYERS, LH, R, C = 13, 0.48, 2.42, 0.42
+	local ARM, MID = 0.46, 0.75 -- short side of the crossed blocks, side of the middle block (of the layer's width)
+	local BAND = if pattern == 2 or pattern == 3 then 5 else 3 -- layers 1..BAND in colour2
 	local radii = {}
-	local BAND = 3 -- layers 1..BAND in colour2
 	for i = 1, LAYERS do
 		local t = (i - 0.5) / LAYERS
 		local u = if t < C then (t - C) / C else (t - C) / (1 - C)
 		local r = R * math.sqrt(math.max(0, 1 - u * u * 0.9))
-		radii[i] = math.max(0.6, math.floor(r / 0.3 + 0.5) * 0.3)
+		radii[i] = math.max(0.6, math.floor(r / 0.1 + 0.5) * 0.1)
 		local y = (i - 0.5) * LH
 		local w = radii[i] * 2
 		local col, mat, tr = c1, mat1, tr1
-		if i <= BAND then
+		if i <= BAND or (pattern == 1 and (i == 6 or i == 9)) then
 			col, mat, tr = c2, mat2, tr2
 		elseif i == LAYERS then
 			col = c3
 		end
-		-- crossed blocks: the X-wide one a touch darker (side shading), the Z-deep one base colour
-		local a = block("Shell", Vector3.new(w, LH, w * 0.7), CFrame.new(0, y, 0), shade(col, -0.35), mat, tr)
-		local b = block("Shell", Vector3.new(w * 0.7, LH, w), CFrame.new(0, y, 0), col, mat, tr)
-		table.insert(hueParts, a)
-		table.insert(hueParts, b)
+		table.insert(hueParts, block("Shell", Vector3.new(w, LH, w * ARM), CFrame.new(0, y, 0), shade(col, -0.12), mat, tr))
+		table.insert(hueParts, block("Shell", Vector3.new(w * ARM, LH, w), CFrame.new(0, y, 0), col, mat, tr))
+		table.insert(hueParts, block("Shell", Vector3.new(w * MID, LH, w * MID), CFrame.new(0, y, 0), shade(col, -0.05), mat, tr))
 	end
-	-- cap on the top layer
-	local top = radii[LAYERS]
-	table.insert(hueParts, block("Cap", Vector3.new(top * 1.1, 0.35, top * 1.1), CFrame.new(0, LAYERS * LH + 0.17, 0), shade(c3, 0.4), mat1, tr1))
-	table.insert(hueParts, block("Cap", Vector3.new(top * 1.6, LH * 0.5, top * 1.6), CFrame.new(0, (LAYERS - 1) * LH - LH * 0.05, 0), c3, mat1, tr1))
+	table.insert(hueParts, block("Cap", Vector3.new(radii[LAYERS] * 1.15, 0.3, radii[LAYERS] * 1.15), CFrame.new(0, LAYERS * LH + 0.14, 0), shade(c3, 0.35), mat1, tr1))
 
-	-- point on the outline of the two crossed boxes of layer li, in direction th
-	local function surface(li: number, th: number): (Vector3, Vector3)
-		local r = radii[li]
-		local dir = Vector3.new(math.cos(th), 0, math.sin(th))
-		local cx, sz = math.max(math.abs(dir.X), 1e-3), math.max(math.abs(dir.Z), 1e-3)
-		local dist = math.max(math.min(r / cx, 0.7 * r / sz), math.min(0.7 * r / cx, r / sz))
-		return Vector3.new(dir.X * dist, 0, dir.Z * dist), dir
-	end
-	-- snap a direction to the face normal it hits (keeps patches flat on the voxel faces)
-	local function faceNormal(pos: Vector3, li: number): Vector3
-		local r = radii[li]
-		if math.abs(pos.X) >= r - 0.05 then
-			return Vector3.new(math.sign(pos.X), 0, 0)
-		elseif math.abs(pos.Z) >= r - 0.05 then
-			return Vector3.new(0, 0, math.sign(pos.Z))
-		elseif math.abs(pos.X) > math.abs(pos.Z) then
-			return Vector3.new(math.sign(pos.X), 0, 0)
-		end
-		return Vector3.new(0, 0, math.sign(pos.Z))
-	end
+	-- a block of skin on layer li at eighth k (0..7; even = a flat side, odd = a corner), h layers high
 	local seed = (si * 7919) % 1000
-	local function flat(name: string, li: number, th: number, w: number, h: number, yOff: number, color: Color3, mat: Enum.Material, tr: number)
-		local p = surface(li, th)
-		local n = faceNormal(p, li)
-		-- put it on the face plane of the block that owns that face
-		local r = radii[li]
-		local onX = math.abs(n.X) > 0.5
-		local plane = if onX then (if math.abs(p.Z) <= 0.7 * r then r else 0.7 * r) else (if math.abs(p.X) <= 0.7 * r then r else 0.7 * r)
-		local pos: Vector3
-		if onX then
-			pos = Vector3.new(n.X * (plane + 0.04), (li - 0.5) * LH + yOff, math.clamp(p.Z, -0.7 * r + w / 2, 0.7 * r - w / 2))
+	local function skin(name: string, li: number, k: number, w: number, h: number, yOff: number, color: Color3, mat: Enum.Material, tr: number)
+		local r = radii[math.clamp(li, 1, LAYERS)]
+		local a = (k % 8) * math.pi / 4
+		local sx, sz = math.sin(a), -math.cos(a)
+		local y = (li - 0.5) * LH + yOff
+		if k % 2 == 0 then
+			local x, z = math.floor(sx + 0.5), math.floor(sz + 0.5)
+			local ww = math.min(w, r * 2 * ARM + 0.08)
+			local d = r - 0.25 + 0.07
+			local size = if x ~= 0 then Vector3.new(0.5, h * LH, ww) else Vector3.new(ww, h * LH, 0.5)
+			table.insert(hueParts, block(name, size, CFrame.new(x * d, y, z * d), color, mat, tr))
 		else
-			pos = Vector3.new(math.clamp(p.X, -0.7 * r + w / 2, 0.7 * r - w / 2), (li - 0.5) * LH + yOff, n.Z * (plane + 0.04))
+			local s = math.min(w, r * MID)
+			local d = r * MID - s / 2 + 0.07
+			table.insert(hueParts, block(name, Vector3.new(s, h * LH, s), CFrame.new(math.sign(sx) * d, y, math.sign(sz) * d), color, mat, tr))
 		end
-		local size = if onX then Vector3.new(0.12, h, w) else Vector3.new(w, h, 0.12)
-		table.insert(hueParts, block(name, size, CFrame.new(pos), color, mat, tr))
 	end
-	-- jagged band edge: colour2 teeth on layer BAND+1, all around
-	for j = 0, 5 do
-		local th = j * math.pi / 3 + (seed % 7) * 0.05 + 0.2
-		flat("BandTooth", BAND + 1, th, 0.65, LH * 0.55, -LH * 0.22, c2, mat2, tr2)
+	-- jagged edges: teeth of colour2 up from the band, and both ways out of the stripes
+	for k = 0, 7 do
+		if k % 2 == 0 then
+			skin("BandTooth", BAND + 1, k, 1.1, 1, 0, c2, mat2, tr2)
+		end
+		if pattern == 1 then
+			skin("BandTooth", if k % 2 == 0 then 7 else 5, k, 0.9, 1, 0, c2, mat2, tr2)
+			skin("BandTooth", if k % 2 == 0 then 10 else 8, k, 0.8, 1, 0, c2, mat2, tr2)
+		end
 	end
-	-- colour2 / colour3 patches + darker / lighter pixel speckles on the middle layers
-	for j = 1, 10 do
-		local li = BAND + 2 + (seed + j * 5) % (LAYERS - BAND - 2)
-		local th = (seed * 0.37 + j * 2.4) % (2 * math.pi)
-		if j <= 4 then
-			flat("Patch", li, th, 0.9 + ((seed + j) % 3) * 0.3, LH * (1 + j % 2), 0, if j % 2 == 0 then c2 else shade(c3, 0.1), mat2, tr2)
-		else
-			flat("Speckle", li, th, 0.42, 0.42, (j % 3 - 1) * 0.12, shade(c1, if j % 3 == 0 then 0.8 else -0.9), mat1, tr1)
+	-- round patches (three rows: narrow, wide, narrow), placed so that every side of the turning egg shows one or two
+	if pattern ~= 1 then
+		local spots = if BAND == 3 then { { 0, 8 }, { 3, 6 }, { 5, 9 }, { 6, 6 }, { 1, 10 } } else { { 1, 9 }, { 4, 10 }, { 6, 8 } }
+		for j, q in ipairs(spots) do
+			local k, li = q[1] + seed % 8, q[2]
+			local w = if j % 2 == 1 then 1.7 else 1.35
+			local col = if j == 2 then shade(c2, 0.18) else c2
+			skin("Patch", li, k, w, 1, 0, col, mat2, tr2)
+			skin("Patch", li + 1, k, w * 0.8, 1, 0, col, mat2, tr2)
+			skin("Patch", li - 1, k, w * 0.62, 1, 0, col, mat2, tr2)
+		end
+	end
+	for j = 1, 5 do
+		skin("Speckle", BAND + 2 + (seed + j * 3) % (LAYERS - BAND - 4), seed + j * 3, 0.42, 0.8, (j % 3 - 1) * 0.1, shade(c1, if j % 2 == 0 then 0.55 else -0.4), mat1, tr1)
+	end
+	-- horns (top 2), a crest of spikes (4, 5) or two small ears
+	local top = int(feat.top, 0)
+	local bone = if pal then c3 elseif top == 2 then Color3.fromHex("efe4c8") else c2
+	if top == 4 or top == 5 then
+		for i = -1, 1 do
+			table.insert(hueParts, block("Crest", Vector3.new(0.4, 0.9 - 0.2 * math.abs(i), 0.55), CFrame.new(0, LAYERS * LH - 0.1 - 0.5 * math.abs(i), i * 0.85), bone, mat1, tr1))
+		end
+	elseif top >= 1 then
+		for _, x in ipairs({ -1, 1 }) do
+			table.insert(hueParts, block("Crest", Vector3.new(0.8, 0.6, 0.7), CFrame.new(x * 1.5, 5.05, 0), bone, mat1, tr1))
+			table.insert(hueParts, block("Crest", Vector3.new(0.58, 0.6, 0.52), CFrame.new(x * 1.85, 5.55, 0), shade(bone, -0.08), mat1, tr1))
+			if top == 2 then
+				table.insert(hueParts, block("Crest", Vector3.new(0.36, 0.55, 0.36), CFrame.new(x * 1.98, 6.05, 0), shade(bone, -0.3), mat1, tr1))
+			end
 		end
 	end
 
@@ -1621,11 +1629,11 @@ function MonsterBuilder.BuildEgg(s: number, m: number?): Model
 	end
 
 	local sparkleCol = if mut > 1 then mutationColor(mut) else c1:Lerp(WHITE, 0.5)
-	emitter("EggSparkles", hueParts[LAYERS] or root, ColorSequence.new(WHITE, sparkleCol), 6, {
+	emitter("EggSparkles", hueParts[LAYERS * 2] or root, ColorSequence.new(WHITE, sparkleCol), 6, {
 		speed = NumberRange.new(1, 2.5), spread = Vector2.new(180, 180), size = 0.6, accel = Vector3.zero,
 	})
 	if mut == 3 or mut == 6 then
-		light(hueParts[LAYERS] or root, mutationColor(mut), 10, 1)
+		light(hueParts[LAYERS * 2] or root, mutationColor(mut), 10, 1)
 	end
 
 	model.PrimaryPart = root

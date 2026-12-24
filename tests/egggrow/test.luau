@@ -2,7 +2,7 @@
 local P, F = 0, 0
 local function check(c, m) if c then P += 1 else F += 1 if F < 40 then print("FAIL: " .. m) end end end
 local PLOP = 1.3
-local TOTAL = { 2.55, 3.6, 4.4, 5.1, 5.76, 6.42, 7.12, 8.77 }
+local TOTAL = { 3.05, 4.1, 4.9, 5.6, 6.26, 6.92, 7.62, 9.27 } -- plop to burst (o.time = to the burst, o.reveal = to the monster)
 local HIT = { 0, 0.65, 1.45, 2.15, 2.81, 3.47, 4.17, 5.02 }
 local function plain(s) return (string.gsub(s, "<[^>]+>", "")) end
 local function num(s) return tonumber((string.gsub(string.match(s, "%[1 in ([%d,]+)%]") or "-1", ",", ""))) end
@@ -91,6 +91,17 @@ local function run(o, acts, dt)
 		out.strokes = math.max(out.strokes, Vfx.Stats().stroke)
 	end
 	out.time = os.clock() - T0
+	-- the clock of the growth ends at the burst; the monster comes HatchTiming later (a rare or huge one is a ball of light first)
+	for _, q in ipairs(STAGES) do if q.n == "hatch" then
+		local late, sp = os.clock() - q.t, Config.Species[RESULT.pet.s]
+		out.time = q.t - T0
+		if not o.noStage and not o.noShow and not o.tapped then
+			local want = EggShow.HatchTiming(sp.rarity, z)
+			check(math.abs(late - want) < 0.06, tag .. ": monster " .. late .. " s after the burst, want " .. want)
+			check(ROLL:FindFirstChild("HatchWhite") ~= nil, tag .. ": the white is there")
+		end
+		check(late < 1.4, tag .. ": never waits long")
+	end end
 	check(DONE and PLAYERR == nil, tag .. ": finished " .. tostring(PLAYERR))
 	-- the end state is right, however it was reached
 	local sh = SHOW()
@@ -113,7 +124,7 @@ local ALL = { PLAN = function()
 		for i, h in ipairs(p.hits) do check(h.k == i + 1 and h.s == EggShow.Scales[h.k] and math.abs(h.s / Config.Sizes[h.k].scale - 1) < 0.071, "egg scale near Config.Sizes") end
 		local quick = q and z <= 4
 		if not quick then check(math.abs(PLOP + p.burst - TOTAL[z] - (if m > 1 then 0.45 else 0)) < 0.02, "total time z" .. z .. " " .. PLOP + p.burst) end
-		if quick and m == 1 then check(math.abs(EggShow.PoopTotal("drop", true) + p.burst - ({ 1.2, 2.1, 2.6, 3.0 })[z]) < 0.05, "quick total z" .. z) end
+		if quick and m == 1 then check(math.abs(EggShow.PoopTotal("drop", true) + p.burst - ({ 1.4, 2.3, 2.8, 3.2 })[z]) < 0.05, "quick total z" .. z) end
 		-- peaks and rests climb, for every overshoot setting; exact at the first crack
 		for _, over in ipairs({ 1, 0.5, 0 }) do
 			local lastPeak, lastLow = 0, 0
@@ -180,7 +191,7 @@ end, MORE = function()
 	local o = run({ z = 3, odds = 55, tag = "odd odds" }) check(o.text == "[1 in 55]", o.text) finish()
 	-- quest egg, quick run, no 3D scene
 	o = run({ z = 4, egg = true, tag = "quest" }) check(math.abs(o.time - TOTAL[4]) < 0.06, "quest egg " .. o.time) finish()
-	o = run({ z = 4, quick = true, tag = "quick" }) check(math.abs(o.time - 3) < 0.08 and #o.flashes == 1, "quick " .. o.time .. " " .. #o.flashes) finish()
+	o = run({ z = 4, quick = true, tag = "quick" }) check(math.abs(o.time - 3.2) < 0.08 and #o.flashes == 1, "quick " .. o.time .. " " .. #o.flashes) finish()
 	o = run({ z = 5, quick = true, tag = "no quick" }) check(math.abs(o.time - TOTAL[5]) < 0.06, "Massive is never quick") finish()
 	o = run({ z = 6, noStage = true, tag = "2D" }) check(o.word == "GIGANTIC" and num(o.text) == RESULT.odds, "2D egg") RUN(1) check(#ROLL:GetChildren() == 0, "2D cleaned up")
 	-- tiers and reduced motion
@@ -222,7 +233,7 @@ end, TAPS = function()
 		check(o.word == (if z > 1 then string.upper(Config.Sizes[z].name) else nil), tag .. ": word " .. tostring(o.word))
 		if o.crackS then check(math.abs(o.crackS / EggShow.Scales[z] - 1) < 0.03, tag .. ": scale at the crack " .. o.crackS) end
 		check(o.time < TOTAL[z] + 0.6, tag .. ": never slower")
-		if kind == 2 or kind == 3 then check(o.time < math.max(t1 + 1.0, 0) or o.time <= TOTAL[z] + 0.6 and t1 > TOTAL[z] - 1, tag .. ": over soon after the tap " .. o.time) end
+		if kind == 2 or kind == 3 then check(o.time < t1 + 1.2 or o.time <= TOTAL[z] + 0.6 and t1 > TOTAL[z] - 1, tag .. ": over soon after the tap " .. o.time) end
 		for k = 3, #o.flashes do check(o.flashes[k] - o.flashes[k - 2] > 0.66, tag .. ": at most 3 flashes a second") end
 		finish()
 	end

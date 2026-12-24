@@ -1246,16 +1246,10 @@ MUT.Rainbow = function(at, r, o)
 	start(sh)
 end
 
--- the body is too big for its frame: four brackets snap round it and get pushed apart; the floor cracks from Huge on
+-- a big one lands: the floor cracks from Huge on (v27: no frame brackets any more, the light rays carry the picture)
 local function sizeReveal(at: Vector3, r: number, z: number, ground: number?)
 	local names = { rgb(255, 255, 255), rgb(120, 230, 120), rgb(80, 170, 255), rgb(190, 110, 255), rgb(255, 176, 40), rgb(255, 96, 60), rgb(255, 50, 90), rgb(255, 80, 210) }
 	local col = names[clamp(z, 1, 8)]
-	local list = {}
-	local L = 0.34 + 0.02 * z
-	for _, s in ipairs({ { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } }) do
-		table.insert(list, { pts = { s[1] * (1 - L), s[2], s[1], s[2], s[1], s[2] * (1 - L) }, w = 0.1 + 0.012 * z, c = col })
-	end
-	paths("face", at, r * 1.02, list, { tin = 0.05, hold = 0.08, leave = 0.26, fly = 0.25 + 0.05 * z, back = -r * 0.8 })
 	if z >= 4 and ground then
 		local cr = {}
 		local n = clamp(z + 1, 5, 8)
@@ -1405,18 +1399,23 @@ function Vfx.EggPaint(pos: Vector3, r: number)
 	end)
 end
 
--- the hatch: a drawn burst as big as the egg, no white screen. o: color (rarity), colors (shell), level 0..3, ground
+-- the hatch: a drawn burst as big as the egg. o: color (rarity), colors (shell), level 0..3, ground,
+-- soft (v27: the egg show has its own light, only the ring on the floor and the speed lines are drawn)
 function Vfx.EggBurst(pos: Vector3, r: number, opts: any?)
 	pcall(function()
 		local o = opts or {}
 		local lv = clamp(tonumber(o.level) or 0, 0, 3)
 		local main = vivid(o.color)
 		local shell = o.colors and o.colors[1] or PAPER
-		star(pos, r * (1.75 + 0.15 * lv), main, { n = 11 + 2 * lv, core = PAPER, w = 0.46, hold = 0.1 + 0.02 * lv, leave = 0.26, back = -r * 0.2 })
+		if not o.soft then
+			star(pos, r * (1.75 + 0.15 * lv), main, { n = 11 + 2 * lv, core = PAPER, w = 0.46, hold = 0.1 + 0.02 * lv, leave = 0.26, back = -r * 0.2 })
+		end
 		if tier() == "OFF" then
 			return
 		end
-		arcs("face", pos, r * 1.7, ringArcs(4 + 2 * lv, main, vivid(shell), 0.16), { delay = 0.05, spin = 2.5, grow = 0.5, hold = 0.08, back = -r * 0.1 })
+		if not o.soft then
+			arcs("face", pos, r * 1.7, ringArcs(4 + 2 * lv, main, vivid(shell), 0.16), { delay = 0.05, spin = 2.5, grow = 0.5, hold = 0.08, back = -r * 0.1 })
+		end
 		if o.ground then
 			arcs("flat", V3(pos.X, o.ground + 0.3, pos.Z), r * 1.5, ringArcs(5, main, PAPER, 0.12), { delay = 0.04, spin = 1, grow = 0.9, hold = 0.06, leave = 0.3 })
 		end

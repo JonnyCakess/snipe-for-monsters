@@ -131,7 +131,8 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), ZIndex = 2, Parent = overlay })
 	local rays = {}
 	local tier = Gloss.Tier()
-	local nRays = if tier == "OFF" then 0 elseif huge then 12 else 9
+	-- (v27: a staged monster stands in front of the egg show's own light rays)
+	local nRays = if tier == "OFF" or staged then 0 elseif huge then 12 else 9
 	local rayLen = math.floor(math.max(W, H) * 1.1)
 	-- v13 (VFX colour language): Epic+ rays take the rarity colour ("withhold, then spend"); commons stay white.
 	-- The glow discs are only for the 2D card: with the monster staged in the world this overlay is IN FRONT of it, so

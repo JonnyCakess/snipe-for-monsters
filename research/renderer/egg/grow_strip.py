@@ -29,6 +29,7 @@ arg = '{ s = %d, z = %d, m = %d, luck = %d, egg = %s, quick = %s, tap = %s, time
 harness.bundle(D + '/grow_rec.luau', PID + 'rec.luau', 'VW, VH, TIER, CALM, ARG = %d, %d, %s, %s, %s' % (vw, vh, '"%s"' % a.tier if a.tier else 'nil', str(a.calm).lower(), arg))
 s = open(PID + 'rec.luau').read(); s = s.replace('HITPOS = Vector3.new(4, 0, -300)', 'HITPOS = Vector3.new(%s)' % a.pos); open(PID + 'rec.luau', 'w').write(s)
 r = subprocess.run(['/tmp/luau/luau', PID + 'rec.luau'], capture_output=True, text=True)
+open('/tmp/grow_last.txt','w').write(r.stdout + r.stderr)
 if r.returncode or 'WARN' in r.stdout or 'TASK ERROR' in r.stdout: print([l for l in r.stdout.splitlines() if 'WARN' in l or 'ERROR' in l][:4], r.stderr[-1500:])
 fl = lambda s: [float(x) for x in s.split(',')]
 frames, cur = [], None
@@ -46,7 +47,10 @@ def mk(cls, shape, cf, size, color, tr, mat, st=''):
     return p
 FLAT = 2 | 4
 def beam(t, eye):
-    P = [np.array(fl(x)) for x in t[:4]]; w0, w1 = float(t[4]), float(t[5]); col = fl(t[6]); al = 1 - float(t[7]); n = int(t[8]); pts = []
+    P = [np.array(fl(x)) for x in t[:4]]; w0, w1 = float(t[4]), float(t[5]); col = fl(t[6]); n = int(t[8]); pts = []
+    ks = [tuple(map(float, q.split(','))) for q in t[7].split(';')] if ',' in t[7] else [(0, float(t[7])), (1, float(t[7]))]
+    if len(ks) > 2: n = 12
+    alpha = lambda u: 1 - np.interp(u, [q[0] for q in ks], [q[1] for q in ks])
     for i in range(n + 1):
         u = i / n; v = 1 - u
         p = P[0] * v ** 3 + P[1] * 3 * v * v * u + P[2] * 3 * v * u * u + P[3] * u ** 3
@@ -56,6 +60,8 @@ def beam(t, eye):
         w = w0 + (w1 - w0) * u
         pts.append((p + s * w / 2, p - s * w / 2))
     for i in range(n):
+        al = alpha((i + .5) / n)
+        if al < .01: continue
         (a0, a1), (b0, b1) = pts[i], pts[i + 1]
         for tri in ((a0, b0, b1), (a0, b1, a1)):
             if np.dot(np.cross(tri[1] - tri[0], tri[2] - tri[0]), eye - tri[0]) < 0: tri = tri[::-1]

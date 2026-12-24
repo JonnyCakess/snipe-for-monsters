@@ -276,6 +276,18 @@ local function fxTier(): string
 	return if ok and type(t) == "string" then t else "FULL"
 end
 
+-- the white of the hatch: over the world, under the words (they stay readable). Lives on after the dice layer.
+local function white(parent: Instance, top: number, hold: number, out: number)
+	local f = New("Frame", { Name = "HatchWhite", BackgroundColor3 = Color3.fromRGB(255, 253, 246), BackgroundTransparency = 1 - top, BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 400, 1, 400), ZIndex = 0, Parent = parent })
+	task.delay(hold, function()
+		Theme.Tween(f, out, { BackgroundTransparency = 1 })
+	end)
+	task.delay(hold + out + 0.05, function()
+		f:Destroy()
+	end)
+end
+
 function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 	if type(result) ~= "table" then return end
 	local ctx = ctxArg or context
@@ -642,8 +654,31 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 			if reached < z then grow(z, now()) end
 			shown, to = finalOdds, finalOdds
 			oddsL.Text = "[1 in " .. numText(finalOdds) .. "]"
+			local sp = type(result.pet) == "table" and Config.Species[result.pet.s]
+			local wait1, core = 0.1, 0
+			if live and mod and mod.HatchTiming then
+				wait1, core = mod.HatchTiming(sp and sp.rarity, z)
+			end
+			if core > 0 then
+				white(parent, if calm then 0.2 else 0.6, 0.03, 0.22) -- a short blink, the big white comes with the monster
+			else
+				white(parent, if calm then 0.45 else 0.96, 0.12, 0.5)
+			end
 			stage(ctx, "hatch", result)
 			Theme.Sound("egg_hatch")
+			if live then
+				local t0 = os.clock()
+				skip = false
+				while layer.Parent and not live.dead and os.clock() - t0 < wait1 and not (skip and core > 0) do
+					if core > 0 and os.clock() - t0 >= core then
+						core = 0
+						white(parent, if calm then 0.45 else 0.96, 0.14, 0.5)
+						Theme.Sound("egg_burst", 1.1, 1.3)
+					end
+					RunService.RenderStepped:Wait()
+				end
+				if core > 0 and skip then white(parent, if calm then 0.45 else 0.96, 0.06, 0.4) end
+			end
 			if egg then
 				-- no 3D scene: eight ink-edged bars jump out of the 2D egg
 				local bars = {}

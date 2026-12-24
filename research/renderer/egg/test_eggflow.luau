@@ -166,7 +166,7 @@ check(jump < 4, "camera glides, no cut: " .. jump)
 check(POOP > 0.5 and POOP < 0.8, "short lead-in: " .. POOP)
 local eggPos = show.eggCF and show.eggCF.Position check(eggPos and (eggPos - EGG1).Magnitude < 1.2, "egg stands on its nest")
 press(1, 2) RUN(0.1) check(SV.calls == 1, "second egg blocked during the scene")
-local z8 = show.z RUN(4.7) check(show.k == 5 and z8 == 5, "grown to the server's size: " .. show.k) check(show.hatched and show.rev ~= nil, "hatched and revealed") check(BUILT == 5, "the rolled monster")
+local z8 = show.z RUN(6.2) check(show.k == 5 and z8 == 5, "grown to the server's size: " .. show.k) check(show.hatched and show.rev ~= nil, "hatched and revealed") check(BUILT == 5, "the rolled monster")
 check(table.concat(STAGES, " ") == "egg settle grow2 grow3 grow4 grow5 crack1 crack2 crack3 hatch reveal", "stages: " .. table.concat(STAGES, " "))
 RUN(3) idleOK("after opening") check((HRP.CFrame.Position - at0).Magnitude < 1e-3, "the player stays where they are")
 check(clientEggs() == 2 * 3, "only the two other eggs left (nest, egg, fx each): " .. clientEggs())
@@ -179,15 +179,15 @@ SV.fail = "error" press(1, 2) RUN(0.5) idleOK("server error") SV.fail = nil
 SKIP = true putEgg(1, 3, "Scaled") RUN(0.2) press(1, 3) RUN(0.3) check(EggShow.Current and EggShow.Current.hatched, "skip hatches at once") RUN(4) idleOK("skipped") SKIP = false
 
 -- a new egg placed in the same spot while the old one is still hatching keeps standing
-putEgg(1, 1, "Scaled") RUN(0.2) SV.delay = 0.1 press(1, 1) RUN(0.4) local new = putEgg(1, 1, "Rainbow", true) RUN(1) check(PenEggs._Recs[new] and not PenEggs._Recs[new].dead, "new egg in the same spot") RUN(7.5) idleOK("same spot") check(PenEggs._Recs[new] ~= nil, "still there")
+putEgg(1, 1, "Scaled") RUN(0.2) SV.delay = 0.1 press(1, 1) RUN(0.4) local new = putEgg(1, 1, "Rainbow", true) RUN(1) check(PenEggs._Recs[new] and not PenEggs._Recs[new].dead, "new egg in the same spot") RUN(9.5) idleOK("same spot") check(PenEggs._Recs[new] ~= nil, "still there")
 
 -- death during the scene, respawn
 press(1, 1) RUN(1) check(Cin.Active(), "scene runs") HUM.Health = 0 HUM.Died:Fire() RUN(0.1) check(not Cin.Active() and not MC.IsCinematic() and PLOTM[1]:FindFirstChild("PenMonsters") ~= nil, "death ends the scene")
-CHAR:Destroy() CHAR, HUM, HRP = makeChar(CFrame.new(EGG1 + Vector3.new(0, 3, -20))) LOCAL_PLAYER.Character = CHAR LOCAL_PLAYER.CharacterAdded:Fire(CHAR) cam.CameraSubject = HUM RUN(6) -- (Roblox itself moves the camera to the new character)
+CHAR:Destroy() CHAR, HUM, HRP = makeChar(CFrame.new(EGG1 + Vector3.new(0, 3, -20))) LOCAL_PLAYER.Character = CHAR LOCAL_PLAYER.CharacterAdded:Fire(CHAR) cam.CameraSubject = HUM RUN(8) -- (Roblox itself moves the camera to the new character)
  idleOK("after death")
 
 -- server never answers in time: unlocked after 12 s, a late answer still plays
-SV.delay = 15 press(1, 2) RUN(1) check(UI.IsBusy(), "waiting") RUN(11.5) check(not UI.IsBusy(), "unlocked after 12 s") RUN(3) check(Cin.Active(), "late answer plays") RUN(8) idleOK("late") SV.delay = 0.1
+SV.delay = 15 press(1, 2) RUN(1) check(UI.IsBusy(), "waiting") RUN(11.5) check(not UI.IsBusy(), "unlocked after 12 s") RUN(3) check(Cin.Active(), "late answer plays") RUN(10) idleOK("late") SV.delay = 0.1
 
 for _, k in ipairs({ "Scaled", "Rainbow" }) do for _, m in ipairs({ require(SHARED.EggModels).Build(k), require(SHARED.EggModels).BuildNest(k) }) do for _, p in ipairs(m:GetDescendants()) do
 	if p.Transparency < 0.99 and p.Material ~= Enum.Material.Neon then
