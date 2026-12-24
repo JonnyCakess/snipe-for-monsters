@@ -3,6 +3,9 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## TIKTOK TRAILER (Dec 23): `tools/trailer` (runs from /tmp/film)
+- film.c = fast software camera (1080x1920, about 1 s a frame), eng.py loads the real world dump (/tmp/dw.txt = research/renderer/bundle.py + EventService.Dress) and the .glb models, cut.py = the 13 shots (`cut.py still hook@1 ...` for test pictures, `cut.py go` renders one mp4 per shot, `cut.py go plot` one shot), audio.py = original beat + sounds (150 bpm, 0.4 s a beat), eggs.py = 3D eggs. Join with ffmpeg concat -c copy.
+
 ## v25 WINTER EVENT "Nightmare Winter" (Dec 23 2026 - Jan 11 2027 New York time)
 - All numbers in `Config.Event` (dates, monsters, candy, shop). Species 145-150 (event = true) are appended behind the 144: never reorder or remove them. They are not in the Index; pet.x (Config.EventX) makes them worth the zone they were caught in.
 - `Server/EventService.luau` (candy in d.ev, Action EventBuy, snowy lobby Dress on/off, New Year), `Client/Winter.luau` (snow, fireworks), `UI/PanelEvent.luau`, WINTER button in Hud. Every second boss fight is Krampus (fight.boss = 19, attribute SFM_BossEvent); first win gives the Krampus monster.
