@@ -475,6 +475,21 @@ function Config.RollEventSpecies(rng: Random?): number
 	return Config.Event.first
 end
 
+-- v26 MINI GAMES on the training screen (UI/MiniGames.luau, Server/MiniService.luau). stars = score for 1 / 2 / 3 stars,
+-- rate = most points a second a score may have (cheat guard), hits = prize in dummy hits for 0 / 1 / 2 / 3 stars.
+-- (auto training = 2.2 hits a second, so three stars in 30 s are worth about as much as the training itself)
+Config.Mini = {
+	minSeconds = 5, perSecond = 2, hits = { 5, 15, 30, 60 },
+	games = {
+		{ id = "whack",  name = "Whack-a-Monster", help = "Tap monsters, no bombs!", secs = 30, stars = { 14, 25, 35 }, rate = 2.5, color = "green" },
+		{ id = "run",    name = "Monster Run",     help = "Tap to jump!",            secs = 45, stars = { 8, 18, 30 },  rate = 1.3, color = "cyan" },
+		{ id = "memory", name = "Memory Match",    help = "Find the pairs!",         secs = 45, stars = { 4, 8, 13 },   rate = 1.5, color = "purple" },
+		{ id = "catch",  name = "Egg Catch",       help = "Catch eggs, no bombs!",   secs = 30, stars = { 15, 30, 43 }, rate = 5,   color = "gold" },
+	},
+}
+Config.MiniById = {} :: { [any]: any }
+for _, g in ipairs(Config.Mini.games) do Config.MiniById[g.id] = g end
+
 -- total spawn weight of each biome (for odds)
 Config.BiomeWeight = {}
 for b, biome in ipairs(Config.Biomes) do

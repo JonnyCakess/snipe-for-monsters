@@ -3,6 +3,10 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v26 MINI GAMES while training
+- GAMES button on the training screen (after the tutorial) -> window on the left (not a panel, the dummy keeps being shot): whack, run, memory, catch. `UI/MiniGames.luau`, rules + star scores + prizes in `Config.Mini`, server `MiniService.luau` (Actions MiniStart / MiniEnd; prize = 5/15/30/60 dummy hits by stars, never more than 2 hits a second, no prize when not training). Best scores in d.mini.
+- Pictures and bots: hud_shots.py --snaps mini-pick,mini-whack,mini-run,mini-memory,mini-catch,mini-done,mini-bots. Test: tests/social/test_mini.luau.
+
 ## TIKTOK TRAILER (Dec 23): `tools/trailer` (runs from /tmp/film)
 - film.c = fast software camera (1080x1920, about 1 s a frame), eng.py loads the real world dump (/tmp/dw.txt = research/renderer/bundle.py + EventService.Dress) and the .glb models, cut.py = the 13 shots (`cut.py still hook@1 ...` for test pictures, `cut.py go` renders one mp4 per shot, `cut.py go plot` one shot), audio.py = original beat + sounds (150 bpm, 0.4 s a beat), eggs.py = 3D eggs. Join with ffmpeg concat -c copy.
 

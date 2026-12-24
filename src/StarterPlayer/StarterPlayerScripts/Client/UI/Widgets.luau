@@ -626,6 +626,28 @@ Glyphs.egg = function(a, z)
 	gbox(e, Color3.fromHex("7ee36a"), 4, 15, 8, 6, ROUND, z + 1, false)
 	gbox(e, Color3.fromHex("4fc3ff"), 26, 24, 8, 6, ROUND, z + 1, false)
 end
+-- v26: gamepad (mini games)
+Glyphs.gamepad = function(a, z)
+	local ink = Color3.fromRGB(28, 20, 74)
+	local function f(x, y, w, h, c, zz, line)
+		local o = New("Frame", { BackgroundColor3 = c, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(w, h), ZIndex = z + zz, Parent = a })
+		Theme.Corner(o, UDim.new(0.5, 0))
+		if line then Theme.Stroke(o, line, ink, true) end
+		return o
+	end
+	local body = Color3.fromRGB(150, 92, 255)
+	f(0.2, 0.62, 0.34, 0.6, body, 1, 3).Rotation = 14
+	f(0.8, 0.62, 0.34, 0.6, body, 1, 3).Rotation = -14
+	f(0.5, 0.48, 0.92, 0.54, body, 2, 3)
+	f(0.5, 0.32, 0.7, 0.1, Color3.fromRGB(214, 184, 255), 3)
+	for _, r in ipairs({ { 0.27, 0.08 }, { 0.09, 0.26 } }) do
+		local d = f(0.28, 0.5, r[1], r[2], Color3.new(1, 1, 1), 4)
+		d:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0.25, 0)
+	end
+	f(0.66, 0.56, 0.15, 0.17, Color3.fromRGB(255, 86, 104), 4, 2)
+	f(0.81, 0.44, 0.15, 0.17, Color3.fromRGB(94, 226, 110), 4, 2)
+end
+
 Glyphs.star = function(a, z)
 	Theme.Text({ Text = "★", Size = UDim2.fromScale(1.1, 1.1), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 		Max = 60, Stroke = 2.5, Color = Theme.GoldText, ZIndex = z + 1, Parent = a })

@@ -2524,6 +2524,8 @@ GameService.Api = {
 	Notify = notify,
 	Income = function(d): number return baseIncome(d) * cashMul(d) end,
 	Hook = fireHook,
+	Range = function(st, r: number) applyRange(st, r) end, -- v26
+	RangeMul = rangeMul,
 	Gift = function(st, s: number, b: number, force: any): any -- a monster without a shot (into the pen or the backpack)
 		return deliverCatch(st, s, b, 1, false, "gift", force)
 	end,

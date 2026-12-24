@@ -22,6 +22,7 @@ local Widgets = require(script.Parent:WaitForChild("Widgets"))
 local Hotbar = require(script.Parent:WaitForChild("Hotbar"))
 local Kit = require(script.Parent:WaitForChild("PanelKit"))
 local Gloss = require(script.Parent:WaitForChild("Gloss"))
+local MiniGames = require(script.Parent:WaitForChild("MiniGames")) -- v26
 
 local New = Theme.New
 local Hud = {}
@@ -818,6 +819,11 @@ function Hud.Init(c)
 	buildEvent(hud)
 	buildTrain2x(hud)
 	buildControls(hud)
+	MiniGames.Init(c, hud, function(open: boolean) -- while a game is open its window has the side of the screen for itself
+		E.playing = open
+		Hud.SetMode(mode)
+		E.placeT2()
+	end)
 	Hotbar.Init(c, hud)
 	Hud.SetMode("base")
 	UserInputService.LastInputTypeChanged:Connect(function()
@@ -887,6 +893,20 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 
 	-- "+15 ⊕ / shot": top left, fully on-screen just BELOW the Roblox top-bar row (never under its buttons)
 	E.perShot.Holder.Position = UDim2.fromOffset(20, if portrait then E.topBottom + 10 else math.max(8, topInset + 6))
+
+	-- v26 mini games: button beside (portrait: under) the "/ shot" pill, window on the left below the Roblox buttons
+	local py = E.perShot.Holder.Position.Y.Offset
+	if portrait then
+		local y = E.topBottom + 100
+		MiniGames.Layout(20, py + 44, 10, y, W - 20, math.clamp(H - 98 - 66 - y, 300, 560))
+	else
+		local y = math.max(8, topInset + 2)
+		MiniGames.Layout(20, py + 44, 12, y, math.clamp(W * 0.38, 330, 420), math.min(500, H - y - 8))
+	end
+	E.placeT2 = function()
+		E.t2.Position = if portrait and E.playing then UDim2.new(1, -56, 0, E.topBottom + 40) else UDim2.fromScale(0.62, 0.4)
+	end
+	E.placeT2()
 
 	-- side buttons: vertically centred between the lucky card and the bottom-left rows
 	local midTop, midBot = math.max(topInset, 120) + 4, H - 80
@@ -1001,11 +1021,12 @@ local function applyVisibility()
 	local train = mode == "train"
 	E.top.Visible = train and not topHidden()
 	E.objective.Visible = objectiveShown()
-	E.perShot.Holder.Visible = train and not cine
+	local playing = train and E.playing == true
+	E.perShot.Holder.Visible = train and not cine and not playing
 	E.lucky.Visible = not snipe
-	E.left.Visible = not snipe
-	E.right.Visible = not snipe
-	E.bl.Visible = not snipe
+	E.left.Visible = not snipe and not playing
+	E.right.Visible = not snipe and not (playing and ctx.portrait)
+	E.bl.Visible = not snipe and not playing
 	E.weather.Holder.Visible = not snipe and (E.weather.FitText or "") ~= ""
 	E.bossPill.Holder.Visible = not snipe and (E.bossPill.FitText or "") ~= ""
 	E.invite.Holder.Visible = inviteShown()
@@ -1032,6 +1053,7 @@ function Hud.SetMode(m: string)
 	else
 		t2PopNext = nil
 	end
+	MiniGames.SetMode(m, cine)
 	E.snipe.Visible = m == "snipe" and not cine
 	E.leave.Holder.Visible = (m == "snipe" or m == "train" or m == "drop") and not cine -- "drop" = gun-drop intro (LEAVE cancels)
 	E.shoot.Holder.Visible = touch
@@ -1386,6 +1408,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	end
 	E.invite.Holder.Visible = inviteShown()
 	E.rewards.Holder.Visible = inviteShown()
+	MiniGames.SetAllowed((tonumber(snap.tutorial) or 5) >= 5 and Hud.Line == nil)
 	E.eventOn = type(snap.ev) == "table" and (tonumber(snap.tutorial) or 5) >= 2
 	E.event.Holder.Visible = eventShown()
 	local ca = if type(snap.ev) == "table" then Config.Format(tonumber(snap.ev.candy) or 0) else "0"

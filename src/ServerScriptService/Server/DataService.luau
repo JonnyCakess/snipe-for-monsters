@@ -173,6 +173,7 @@ function DataService.Default()
 		streak = 0, -- v24: last day of the login streak that was claimed (0..7) ...
 		streakDay = -1, -- ... and the game day it was claimed on
 		streakBest = 0,
+		mini = {}, -- v26: best score of each mini game
 		groupGift = false, -- v24: the gift for joining the group was given
 		likeAsked = false, -- v24: the "like and favorite" card was shown
 		ev = { id = "", candy = 0, buys = {}, last = {}, boss = false, year = 0 }, -- v25: season event (EventService)
@@ -378,6 +379,12 @@ function DataService.Sanitize(raw: any)
 	d.streakDay = int(raw.streakDay, -1, -1, 1e6)
 	d.streakBest = math.max(d.streak, int(raw.streakBest, 0, 0, #Config.Streak))
 	d.groupGift = raw.groupGift == true
+	if type(raw.mini) == "table" then
+		for _, g in ipairs(Config.Mini.games) do
+			local n = int(raw.mini[g.id], 0, 0, 1e6)
+			if n > 0 then d.mini[g.id] = n end
+		end
+	end
 	d.frostTag = raw.frostTag == true
 	if type(raw.ev) == "table" then -- v25
 		d.ev = { id = if type(raw.ev.id) == "string" then raw.ev.id else "", candy = int(raw.ev.candy, 0, 0, 1e9), buys = {}, last = {}, boss = raw.ev.boss == true, year = int(raw.ev.year, 0, 0, 1e11) }
