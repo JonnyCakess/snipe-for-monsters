@@ -3,6 +3,8 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## TIKTOK 3 "one run of the whole game" (Dec 25): real game screens in 9:16 (gun drop, shot, dice board, egg, training, 4 mini games, flight through 18 zones). tools/trailer/{cut3.py,audio3.py,dice.py,cut.sh}, research/renderer/guifilm/scene_mini.luau
+
 ## TIKTOK 2 "What is hiding in ZONE 18?" (Dec 24): `tools/trailer/cut2.py` + `audio2.py` (run from /tmp/film), hatch part = tools/anim/hatch/film.py --aspect 0.5625. Race through all zones, reveal at the end, 26 s.
 
 ## v28 BETTER ANIMATIONS (four animators, Dec 24; brief: tools/anim/TEAM.md)

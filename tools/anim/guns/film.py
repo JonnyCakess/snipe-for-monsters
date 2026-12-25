@@ -69,7 +69,7 @@ def beam(t,eye):
 FONT=ROOT+'/research/renderer/gui/FredokaOne-Regular.ttf'
 yy,xx=np.mgrid[0:OH,0:OW].astype(np.float32)
 def scope(im):
-    r=OH*.46; d=np.hypot(xx-OW/2,yy-OH/2); o=im.astype(np.float32)*np.clip(r-d,0,1)[...,None]; k=np.clip(1-abs(d-r-OH*.008)/(OH*.01),0,1)[...,None]; o=o*(1-k)+np.array([31,106,128])*k; o=o.astype(np.uint8); w=max(2,OH//90); g=OH//14
+    r=min(OW,OH)*.46; d=np.hypot(xx-OW/2,yy-OH/2); o=im.astype(np.float32)*np.clip(r-d,0,1)[...,None]; k=np.clip(1-abs(d-r-OH*.008)/(OH*.01),0,1)[...,None]; o=o*(1-k)+np.array([31,106,128])*k; o=o.astype(np.uint8); w=max(2,OH//90); g=OH//14
     cx,cy=OW//2,OH//2; r=int(r)
     for p,q in(((cx-r,cy),(cx-g,cy)),((cx+g,cy),(cx+r,cy)),((cx,cy-r),(cx,cy-g)),((cx,cy+g),(cx,cy+r))): cv2.line(o,p,q,(0,0,0),w)
     return o

@@ -1,0 +1,12 @@
+cd /tmp/tt; E="-r 30 -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -an"; G=/tmp/team/guns
+o(){ echo "[$1][1:v]overlay=(W-w)/2:$2-h/2,setsar=1,format=yuv420p[o]"; }
+ffmpeg -v error -y -i $G/V_drop.mp4 -i cA.png -filter_complex "[1:v]scale=iw*0.93:-1[k];[0:v]fps=30,tpad=stop_mode=clone:stop_duration=1,trim=0:2.4,setpts=PTS-STARTPTS[v];[v][k]overlay=(W-w)/2:1540-h/2,setsar=1,format=yuv420p[o]" -map "[o]" $E pA.mp4
+ffmpeg -v error -y -i $G/V_shot.mp4 -i cB.png -filter_complex "[0:v]trim=start=1.3:end=4.5,setpts=PTS-STARTPTS[v];$(o v 1640)" -map "[o]" $E pB.mp4
+ffmpeg -v error -y -framerate 24.5 -i dice/%03d.jpg -i cC.png -filter_complex "[0:v]fps=30,trim=0:2.4,setpts=PTS-STARTPTS[v];$(o v 480)" -map "[o]" $E pC.mp4
+ffmpeg -v error -y -i /tmp/team/hatch/tk2.mp4 -i cD.png -filter_complex "[0:v]split=4[a][b][c][d];[a]trim=start_frame=11:end_frame=110,setpts=(PTS-STARTPTS)/2.6,fps=30[a1];[b]trim=start_frame=110:end_frame=145,setpts=PTS-STARTPTS,fps=30[b1];[c]trim=start_frame=145:end_frame=176,setpts=(PTS-STARTPTS)/1.6,fps=30[c1];[d]trim=start_frame=176,setpts=PTS-STARTPTS,fps=30[d1];[a1][b1][c1][d1]concat=n=4:v=1,scale=1120:2150,crop=1080:1920,tpad=stop_mode=clone:stop_duration=1,trim=0:5.2,setpts=PTS-STARTPTS[v];$(o v 1640)" -map "[o]" $E pD.mp4
+ffmpeg -v error -y -i $G/V_train.mp4 -i cE.png -filter_complex "[0:v]trim=start=0.8:end=2.8,setpts=PTS-STARTPTS[v];$(o v 1640)" -map "[o]" $E pE.mp4
+ffmpeg -v error -y -i mini.mp4 -i cF.png -filter_complex "[0:v]split=4[a][b][c][d];[a]trim=0.3:1.5,setpts=PTS-STARTPTS[a1];[b]trim=1.8:3,setpts=PTS-STARTPTS[b1];[c]trim=3.3:4.5,setpts=PTS-STARTPTS[c1];[d]trim=4.8:6,setpts=PTS-STARTPTS[d1];[a1][b1][c1][d1]concat=n=4:v=1,fps=30,tpad=stop_mode=clone:stop_duration=1,trim=0:4.8,setpts=PTS-STARTPTS[v];$(o v 1700)" -map "[o]" $E pF.mp4
+F=/tmp/film; L="pA.mp4 pB.mp4 pC.mp4 pD.mp4 pE.mp4 pF.mp4 $F/s_fly.mp4 $F/s_boss3.mp4 $F/s_rich3.mp4 $F/s_end3.mp4"; I=""; X=""; C=""; n=0; for x in $L; do I="$I -i $x"; X="$X[$n:v]setsar=1,fps=30,format=yuv420p[v$n];"; C="$C[v$n]"; echo $x $(ffprobe -v error -show_entries format=duration -of csv=p=0 $x); n=$((n+1)); done
+ffmpeg -v error -y $I -i $F/a3.wav -filter_complex "$X$C concat=n=$n:v=1[o]" -map "[o]" -map $n:a -c:v libx264 -crf 20 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest -movflags +faststart /tmp/ship/Full_Game_TikTok.mp4
+ffprobe -v error -show_entries format=duration,size -of csv=p=0 /tmp/ship/Full_Game_TikTok.mp4
+ffmpeg -v error -y -i /tmp/ship/Full_Game_TikTok.mp4 -vf "fps=1.3,scale=170:-1,tile=11x4" -frames:v 1 /tmp/new.jpg

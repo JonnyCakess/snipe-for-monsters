@@ -216,7 +216,7 @@ def main():
     a.add_argument('--k',type=float,default=1); a.add_argument('--bg',default='/tmp/guifilm/bg.png'); a.add_argument('--mp4'); a.add_argument('--fps',type=int,default=30)
     a.add_argument('--from',dest='t0',type=float,default=0); a.add_argument('--to',dest='t1',type=float,default=1e9); a.add_argument('--cur',type=int,default=1); a.add_argument('--every',type=int,default=1); o=a.parse_args()
     W,H=int(o.vw*o.k),int(o.vh*o.k); tr=Tree(); bg=None
-    if os.path.exists(o.bg): bg=skia.Image.fromarray(np.array(Image.open(o.bg).convert('RGBA').resize((o.vw,o.vh),Image.LANCZOS)),colorType=skia.kRGBA_8888_ColorType)
+    if os.path.isfile(o.bg): bg=skia.Image.fromarray(np.array(Image.open(o.bg).convert('RGBA').resize((o.vw,o.vh),Image.LANCZOS)),colorType=skia.kRGBA_8888_ColorType)
     if o.out!='-': os.makedirs(o.out,exist_ok=True)
     ff=None
     if o.mp4: ff=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgba','-s','%dx%d'%(W,H),'-r',str(o.fps),'-i','-','-c:v','libx264','-crf','16','-preset','fast','-pix_fmt','yuv420p',o.mp4],stdin=subprocess.PIPE)
@@ -233,7 +233,9 @@ def main():
             fi+=1
             if (fi-1)%o.every: continue
             su=skia.Surface(W,H); cv=su.getCanvas(); cv.scale(o.k,o.k)
-            if bg: cv.drawImage(bg,0,0)
+            if os.path.isdir(o.bg):
+                fl_=sorted(os.listdir(o.bg)); cv.drawImage(skia.Image.fromarray(np.array(Image.open(o.bg+'/'+fl_[i%len(fl_)]).convert('RGBA').resize((o.vw,o.vh),Image.LANCZOS)),colorType=skia.kRGBA_8888_ColorType),0,0)
+            elif bg: cv.drawImage(bg,0,0)
             else: cv.clear(skia.Color4f(.35,.6,.4,1).toColor())
             sg=[k for k in tr.root.kids if k.cls=='ScreenGui']; sg.sort(key=lambda k:g(k,'DisplayOrder',0))
             for s in sg:
