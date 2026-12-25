@@ -16,8 +16,9 @@ local Popups = {}
 local ctx: any
 local layer: Frame? = nil
 local annLayer: Frame? = nil
-local queue: { { kind: string, index: number } } = {}
+local queue: { { kind: string, index: number, life: number? } } = {}
 local current: Frame? = nil
+local currentItem: any = nil -- what it shows: { kind, index, since }
 local annQueue: { any } = {}
 local annShowing = false
 local annY = 112
@@ -75,6 +76,13 @@ function Popups.Toast(holder: Instance, text: string, color: Color3?, W: number?
 	if not holder then return end
 	toastHolder = holder
 	placeToasts()
+	for _, o in ipairs(toastList) do -- the same words again: the one on screen jumps instead of a pile of them
+		if o.Words == text and o.Row.Parent == holder then
+			o.At = os.clock()
+			Theme.Punch(o.Holder, 0.1)
+			return o.Row
+		end
+	end
 	toastOrder += 1
 	local role, col = toastRole(color)
 	local H, tsz, left = 44, 22, 15 -- left = room for the icon that pokes out
@@ -91,14 +99,19 @@ function Popups.Toast(holder: Instance, text: string, color: Color3?, W: number?
 		local i = table.find(toastList, t)
 		if i then table.remove(toastList, i) end
 		t:Dismiss()
-		task.delay(0.2, function() f:Destroy() end)
+		if not Theme.Calm() then Theme.Tween(f, 0.16, { Size = UDim2.fromOffset(w, 0) }) end -- (the ones below close up)
+		task.delay(0.18, function() f:Destroy() end)
 	end
-	t.Leave = leave
+	t.Leave, t.Words, t.Row, t.At = leave, text, f, os.clock()
 	table.insert(toastList, t)
 	while #toastList > 3 do toastList[1].Leave() end
-	task.delay(2.6, function()
-		if f.Parent and table.find(toastList, t) then leave() end
-	end)
+	local life = if role == "error" then math.clamp(1 + #tostring(text) * 0.045, 1.6, 2.6) else 2.6 -- (a short "no" does not hang around)
+	local function timeUp()
+		if not f.Parent or not table.find(toastList, t) then return end
+		local more = life - (os.clock() - t.At)
+		if more > 0.05 then task.delay(more, timeUp) else leave() end
+	end
+	task.delay(life, timeUp)
 	return f
 end
 
@@ -159,36 +172,55 @@ local function modelPicture(parent: Instance, kind: string, index: number, z: nu
 	return view
 end
 
--- the one main button of a popup: a light sweep and a small hop every few seconds, only while it exists
-local function lively(b: any, hop: UIScale)
-	local function again()
-		if not b.Holder.Parent or not b.Holder:IsDescendantOf(game) then return end
-		if Gloss.Tier() == "FULL" then
-			b:Sweep()
-			hop.Scale = 1.05
-			Theme.Tween(hop, 0.4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		end
-		task.delay(3, again)
+-- shared by the popups at the top of the screen: they drop in from above, the picture lands on them a beat later, then they hold
+-- still; they leave the way they came. One at a time (Popups.Step, tuckAway).
+local function dropIn(f: Frame, tile: GuiObject, H: number)
+	Theme.Enter(f, { from = 0.7, dy = -(H + 50), feel = "window" })
+	if Theme.Reduced() then return end -- (faded in with the card)
+	Theme.Enter(tile, { from = 1.75, turn = 22, feel = { 4.2, 0.4 }, delay = 0.1 })
+	if not Theme.Calm() then
+		task.delay(0.2, function() -- it hits
+			if f.Parent then Theme.Punch(f, -0.05) end
+		end)
 	end
-	task.delay(0.8, again)
+end
+
+local function flyOut(f: Frame, H: number, done: (() -> ())?)
+	pcall(function() (f :: any).Interactable = false end)
+	local fin = done or function() f:Destroy() end
+	if Theme.Calm() then
+		if Theme.Reduced() then Theme.Fade(f, false, 0.12) end
+		task.delay(0.13, fin)
+		return
+	end
+	local at = Theme.Rest(f, "Position")
+	Theme.Tween(f, 0.24, { Position = at - UDim2.fromOffset(0, H + 60) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	task.delay(0.25, fin)
 end
 
 local function close(f: Frame)
 	if current ~= f then return end
-	current = nil
+	current, currentItem = nil, nil
 	placeToasts()
 	Theme.Sound("close")
 	if ctx.SetTopHidden then ctx.SetTopHidden(false, "unlock") end
-	Theme.Tween(Theme.ScaleOf(f), 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-	task.delay(0.2, function()
-		f:Destroy()
-	end)
+	flyOut(f, 140)
+end
+
+-- a window opens or a monster was caught while an unlock popup is up: it goes, and comes back later if there was no time to read it
+local function tuckAway()
+	local f, item = current, currentItem
+	if not f then return end
+	close(f)
+	if item and os.clock() - item.since < 3 then
+		table.insert(queue, 1, { kind = item.kind, index = item.index, life = 7 })
+	end
 end
 
 -- "NEW GUN UNLOCKED!": indigo card with a purple header, the real model in a tilted tile that breaks out of the card,
 -- its name, one big green BUY button with the price in it, thin gold bar that runs out.
 local LIFE = 12
-local function build(kind: string, index: number)
+local function build(kind: string, index: number, life: number?)
 	if not layer then return end
 	local isGun = kind == "gun"
 	local item = if isGun then C.Guns[index] else C.Dummies[index]
@@ -197,7 +229,7 @@ local function build(kind: string, index: number)
 	local W, Hh, HEAD, PIC = 392, 134, 38, 112
 	local f = New("Frame", { Name = "Unlock", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, if ctx.portrait then -80 else 6, 0, 8), Size = UDim2.fromOffset(W, Hh), ZIndex = Z, Parent = layer })
-	current = f
+	current, currentItem = f, { kind = kind, index = index, since = os.clock() }
 	placeToasts()
 	if ctx.SetTopHidden then ctx.SetTopHidden(true, "unlock") end
 	local card = Gloss.Card({ Name = "Body", Parent = f, Size = UDim2.fromScale(1, 1), H = Hh, ZIndex = Z, Color = "purple", Radius = 20 })
@@ -246,15 +278,17 @@ local function build(kind: string, index: number)
 	local left = New("Frame", { Name = "Timer", BackgroundColor3 = Color3.fromHex("ffd23a"), BorderSizePixel = 0,
 		Position = UDim2.new(0, x0, 1, -9), Size = UDim2.new(1, -x0 - 14, 0, 4), ZIndex = Z + 3, Parent = body })
 	Theme.Corner(left, UDim.new(1, 0))
-	Theme.Tween(left, LIFE, { Size = UDim2.new(0, 0, 0, 4) }, Enum.EasingStyle.Linear)
+	local T = life or LIFE
+	Theme.Tween(left, T, { Size = UDim2.new(0, 0, 0, 4) }, Enum.EasingStyle.Linear)
 
-	if Gloss.Tier() ~= "OFF" then
-		Theme.Pop(f, 0.35, 0.5)
-		Theme.Pop(tile.Holder, 0.6, 0.2) -- the picture lands a little after the card
-	end
-	lively(buy, Theme.ScaleOf(spot))
+	dropIn(f, tile.Holder, Hh)
+	if not Theme.Reduced() then Theme.Enter(spot, { from = 0.4, delay = 0.2 }) end -- the button comes last: that is what to press
+	Theme.Nudge(spot, 2.2, 4, function()
+		buy:Sweep()
+		return true
+	end)
 	Theme.Sound("reveal")
-	task.delay(LIFE, function()
+	task.delay(T, function()
 		if f.Parent then close(f) end
 	end)
 end
@@ -326,7 +360,7 @@ local function showSpawn(item)
 	l.TextWrapped = true
 	l.TextYAlignment = Enum.TextYAlignment.Top
 	pcall(function() (l :: any).Interactable = false end)
-	Theme.Pop(l, 0.3, 0.7)
+	Theme.Enter(l, { from = 0.5, dy = -16 })
 	Theme.Sound("announce")
 	task.delay(4, function()
 		Theme.Tween(l, 0.25, { TextTransparency = 1 })
@@ -361,13 +395,12 @@ local function showAdmin(item): boolean
 	f.Position = UDim2.new(0.5, 0, 0, y)
 	pcall(function() (f :: any).Interactable = false end)
 	f.Parent = annLayer
-	Theme.Pop(f, 0.4, 0.4)
+	Theme.Enter(f, { from = 0.6, dy = -120, feel = "window" })
 	Theme.Sound("announce")
 	task.delay(8, function()
 		if f.Parent then
-			Theme.Tween(Theme.ScaleOf(f), 0.22, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-			task.wait(0.24)
-			f:Destroy()
+			flyOut(f, 180)
+			task.wait(0.26)
 		end
 		annShowing = false
 	end)
@@ -385,21 +418,21 @@ local function showAnnounce(item)
 	end
 	annShowing = true
 	if ctx.HudTop then annY = ctx.HudTop() + 2 end
+	if current then annY = math.max(annY, 154) end -- (under the unlock popup, not on it)
 	local text = tostring(item.text)
 	local H = 42
 	local w = math.clamp(Theme.TextWidth(text, 23) + 84, 240, math.min((ctx.W or 1000) - 40, 640))
 	-- candy bar in the colour of the news, white text in that colour's own dark outline
-	local b = Gloss.Bubble({ Name = "Announce", Parent = annLayer, Size = UDim2.fromOffset(w, H), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, annY - 60),
+	local b = Gloss.Bubble({ Name = "Announce", Parent = annLayer, Size = UDim2.fromOffset(w, H), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, annY),
 		Color = item.color or "gold", Text = text, Max = 23, Radius = 16, Lip = 4, TextStroke = 3, ZIndex = 1 })
 	local f = b.Holder
 	pcall(function() (f :: any).Interactable = false end)
 	Theme.Sound("announce") -- server-wide banner (rare catch / weather event)
-	Theme.Tween(f, 0.35, { Position = UDim2.new(0.5, 0, 0, annY) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	Theme.Enter(f, { from = 0.6, dy = -(annY + 50), feel = "window" })
 	task.delay(0.5, function() Gloss.Sweep(b.Face, b.Radius, 2) end)
 	task.delay(4.6, function()
-		Theme.Tween(Theme.ScaleOf(f), 0.25, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-		task.wait(0.3)
-		f:Destroy()
+		Theme.Leave(f, 0.18, nil, 0, -20)
+		task.wait(0.2)
 		annShowing = false
 	end)
 end
@@ -439,7 +472,12 @@ function Popups.CaughtBanner(result: any, seconds: number?)
 	if not annLayer or type(result) ~= "table" then return end
 	local pet = result.pet
 	if type(pet) ~= "table" or not C.Species[pet.s] then return end
-	if caughtFrame then caughtFrame:Destroy() caughtFrame = nil end
+	tuckAway()
+	local old = caughtFrame
+	if old then -- the next one is here already: the old one makes room
+		caughtFrame = nil
+		flyOut(old, 110)
+	end
 	caughtToken += 1
 	local token = caughtToken
 	local W, H = math.min(440, (ctx.W or 1000) - 140), 96
@@ -479,35 +517,45 @@ function Popups.CaughtBanner(result: any, seconds: number?)
 		local ok, o = pcall(Config.Odds, pet)
 		odds = if ok then o else 1
 	end
-	row("Odds", "1 in " .. Theme.Commas(odds :: number), 63, 24, 21, 3)
+	local oddsL = row("Odds", "1 in " .. Theme.Commas(odds :: number), 63, 24, 21, 3)
 
-	Theme.Pop(f, 0.35, 0.4)
-	Theme.Pop(tile.Holder, 0.6, 0.2)
+	dropIn(f, tile.Holder, H)
+	if not Theme.Calm() then
+		for i, l in ipairs({ nameL, oddsL }) do -- who it is, then how rare: one after the other
+			Theme.Enter(l, { from = 0.55, feel = "part", delay = 0.12 + i * 0.09 })
+		end
+		task.delay(0.17, function() -- the picture hits the banner
+			if f.Parent then
+				Theme.Burst(tile.Holder, UDim2.fromScale(0.5, 0.5), 5, { main.Pal.mid, main.Pal.hi, Theme.White }, 12, 92)
+			end
+		end)
+	end
 	Theme.Sound("caught")
 	if ctx.SetTopHidden then ctx.SetTopHidden(true) end
 	task.delay(seconds or 4, function()
 		if token ~= caughtToken or not f.Parent then return end
-		Theme.Tween(Theme.ScaleOf(f), 0.2, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		flyOut(f, H)
 		task.wait(0.22)
 		if token == caughtToken then
 			if ctx.SetTopHidden then ctx.SetTopHidden(false) end
 			caughtFrame = nil
 			placeToasts()
 		end
-		f:Destroy()
 	end)
 end
 
 ----------------------------------------------------------------------------
 function Popups.Init(c: any, popupLayer: Frame, announceLayer: Frame)
 	ctx = c
+	ctx.TopBusy = function(): boolean return current ~= nil or caughtFrame ~= nil or #queue > 0 end -- (LikeCard waits for it)
 	layer = popupLayer
 	annLayer = announceLayer
 end
 
 -- call every frame. busy = a roll/card/panel is open (popups wait for it)
 function Popups.Step(busy: boolean)
-	if not annShowing and #annQueue > 0 then
+	-- (news waits while YOU CAUGHT is up; an announcement of the owner does not)
+	if not annShowing and #annQueue > 0 and (caughtFrame == nil or annQueue[1].kind == "admin") then
 		local item = table.remove(annQueue, 1)
 		local ok, err = pcall(showAnnounce, item)
 		if not ok then
@@ -515,12 +563,13 @@ function Popups.Step(busy: boolean)
 			warn("[UI] announce error", err)
 		end
 	end
-	if current or busy or #queue == 0 then return end
+	if current and busy then tuckAway() end
+	if current or busy or caughtFrame or #queue == 0 then return end
 	local item = table.remove(queue, 1)
 	if owned(item.kind, item.index) then return end
-	local ok, err = pcall(build, item.kind, item.index)
+	local ok, err = pcall(build, item.kind, item.index, item.life)
 	if not ok then
-		current = nil
+		current, currentItem = nil, nil
 		warn("[UI] unlock popup error", err)
 	end
 end

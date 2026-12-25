@@ -837,6 +837,21 @@ function Kit.LazyList(scroll: ScrollingFrame, viewH: number, pad: number, cross:
 		local px = if cross then scroll.AbsoluteCanvasSize.X else scroll.AbsoluteCanvasSize.Y
 		return if px > 0 and at > viewH then px / math.max(1, at - pad + 10) else Kit.Scale(scroll)
 	end
+	-- scroll to `y0`. The window is still growing when it is called and a CanvasPosition is in real pixels, so it is set again every
+	-- frame until the window has its size (or the player scrolls)
+	function list:Hold(y0: number)
+		if y0 <= 0 then return end
+		task.defer(function()
+			local mine: Vector2? = nil
+			for _ = 1, 30 do
+				task.wait()
+				if not scroll.Parent or (mine and (scroll.CanvasPosition - mine).Magnitude > 2) then return end
+				local px = y0 * list:Ratio()
+				scroll.CanvasPosition = if cross then Vector2.new(px, 0) else Vector2.new(0, px)
+				mine = scroll.CanvasPosition
+			end
+		end)
+	end
 	local function update(y: number)
 		for _, row in ipairs(rows) do
 			local on = row.y + row.h > y - viewH * 0.5 and row.y < y + viewH * 1.5
@@ -856,6 +871,8 @@ function Kit.LazyList(scroll: ScrollingFrame, viewH: number, pad: number, cross:
 		end
 	end
 	function list:Start(y0: number?)
+		list.At, list.View, list.Cross, list.Scroll = y0 or 0, viewH, cross ~= nil, scroll
+		Kit.Opened = list
 		update(y0 or 0)
 		scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 			update((if cross then scroll.CanvasPosition.X else scroll.CanvasPosition.Y) / list:Ratio())
@@ -911,8 +928,13 @@ function Kit.Ask(main: Frame, o: any)
 	if o.Make then o.Make(card, w, z + 6) end
 	Theme.Text({ Name = "Text", Text = o.Text, Size = UDim2.new(1, -28, 0, 42), Position = UDim2.new(0.5, 0, 0, 54 + pic), AnchorPoint = Vector2.new(0.5, 0), Max = 21, Stroke = 2.5,
 		Color = Theme.GoldText, ZIndex = z + 6, Parent = card })
+	local shut = false
 	local function close()
-		if dim.Parent then dim:Destroy() end
+		if shut then return end
+		shut = true
+		pcall(function() (dim :: any).Interactable = false end)
+		Theme.Tween(dim, 0.12, { BackgroundTransparency = 1 })
+		Theme.Leave(card, 0.13, function() dim:Destroy() end)
 	end
 	local bw = (w - 42) / 2
 	local no = Gloss.BubbleButton({ Parent = card, Name = "No", Color = "blue", Text = o.No or "KEEP", Max = 26, Size = UDim2.fromOffset(bw, 54), AnchorPoint = Vector2.new(0, 1),
@@ -924,7 +946,13 @@ function Kit.Ask(main: Frame, o: any)
 		end })
 	Gloss.Touch(no.Btn, nil, 54)
 	Gloss.Touch(yes.Btn, nil, 54)
-	Theme.Pop(card, 0.22, 0.75)
+	if not Theme.Calm() then
+		dim.BackgroundTransparency = 1
+		Theme.Tween(dim, 0.12, { BackgroundTransparency = 0.3 })
+	end
+	Theme.Enter(card, { from = 0.5, dy = 24 })
+	Theme.Enter(no.Holder, { from = 0.5, delay = 0.05 })
+	Theme.Enter(yes.Holder, { from = 0.5, delay = 0.09 })
 end
 
 function Kit.TitleIcon(title: string?): string?
@@ -935,21 +963,125 @@ function Kit.TitleIcon(title: string?): string?
 	return nil
 end
 
--- opening motion of a window: side panels slide in, the others pop
+-- opening motion of a window: side panels slide in, the others spring up; icon and close button pop out of the frame a beat later.
+-- (no rotation on a window: Roblox stops clipping scrolling lists inside anything rotated)
 local function windowIn(overlay: any, holder: Frame, opts: { [string]: any })
-	local w = opts.w
+	if opts.still or Theme.Calm() then return end
 	if opts.side then
-		local sc = Theme.ScaleOf(holder)
-		sc.Scale = 1
-		holder.Position = UDim2.new(1, w + 20, 0.5, opts.sideY or 0)
-		Theme.Tween(holder, 0.25, { Position = UDim2.new(1, -(opts.sideMargin or 8), 0.5, opts.sideY or 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		local rest = holder.Position
+		Theme.Spring(holder, { Position = rest }, "side", { from = { Position = rest + UDim2.fromOffset(if opts.from == "left" then -(opts.w + 40) else opts.w + 20, 0) } })
 	else
-		-- v13: dim fades in, window eases in from 0.82 with a soft Back overshoot
 		local target = overlay.BackgroundTransparency
 		overlay.BackgroundTransparency = 1
-		Theme.Tween(overlay, 0.2, { BackgroundTransparency = target })
-		Theme.Pop(holder, 0.32, 0.82)
+		Theme.Tween(overlay, 0.15, { BackgroundTransparency = target })
+		Theme.Enter(holder, { from = 0.55, dy = 46, feel = "window" })
 	end
+	local close, icon = holder:FindFirstChild("Close"), holder:FindFirstChild("Icon", true)
+	if icon and icon:IsA("GuiObject") and icon.Parent and icon.Parent.Name == "Header" then Theme.Enter(icon, { from = 0.3, turn = -40, feel = "bouncy", delay = 0.05 }) end
+	if close and close:IsA("GuiObject") then Theme.Enter(close, { from = 0.3, delay = 0.08 }) end
+end
+
+-- the parts of a window that has just opened come in as one quick wave from the upper left (all inside 0.35 s; everything can be
+-- pressed from the first frame). dx = come from the side instead (another tab: 1 = from the right, -1 = from the left).
+-- Parts inside a list layout are not moved themselves (the list would jump), only what lies in their slots.
+function Kit.Arrive(content: Instance, w: number, h: number, dx: number?)
+	if Theme.Calm() then return end
+	local items: { any } = {}
+	local function add(o: GuiObject, x: number, y: number)
+		table.insert(items, { o = o, at = math.clamp(x / w, 0, 1) * 0.55 + math.clamp(y / h, 0, 1) * 0.45 })
+	end
+	local function corner(o: GuiObject, pw: number, ph: number): (number, number)
+		local p, z, a = o.Position, o.Size, o.AnchorPoint
+		return p.X.Scale * pw + p.X.Offset - a.X * (z.X.Scale * pw + z.X.Offset), p.Y.Scale * ph + p.Y.Offset - a.Y * (z.Y.Scale * ph + z.Y.Offset)
+	end
+	local list = Kit.Opened
+	for _, o in ipairs(content:GetChildren()) do
+		if not o:IsA("GuiObject") or not o.Visible then continue end
+		if dx and not o:IsA("ScrollingFrame") then continue end -- (another tab: only the list changes)
+		local x0, y0 = corner(o, w, h)
+		if o:IsA("ScrollingFrame") then
+			if list and list.Scroll == o then
+				for _, row in ipairs(list.Rows) do
+					local at = row.y - list.At
+					if row.shown and at + row.h > 0 and at < list.View then
+						for _, k in ipairs(row.holder:GetChildren()) do
+							if k:IsA("GuiObject") then
+								local x, y = corner(k, if list.Cross then row.h else w, if list.Cross then h else row.h)
+								add(k, x0 + x + (if list.Cross then at else 0), y0 + y + (if list.Cross then 0 else at))
+							end
+						end
+					end
+				end
+			else
+				local y = 0
+				local slots = o:GetChildren()
+				table.sort(slots, function(a, b) return (if a:IsA("GuiObject") then a.LayoutOrder else 0) < (if b:IsA("GuiObject") then b.LayoutOrder else 0) end)
+				for _, slot in ipairs(slots) do
+					if slot:IsA("GuiObject") and slot.BackgroundTransparency >= 1 and not slot:IsA("TextLabel") and slot.Size.Y.Scale == 0 and y < h then
+						for _, k in ipairs(slot:GetChildren()) do
+							if k:IsA("GuiObject") then
+								local kx, ky = corner(k, w, slot.Size.Y.Offset)
+								add(k, x0 + kx, y0 + y + ky)
+							end
+						end
+					end
+					if slot:IsA("GuiObject") then y += slot.Size.Y.Offset + 7 end
+				end
+			end
+		else
+			add(o, x0, y0)
+		end
+	end
+	if #items > (if Theme.Tier() == "FULL" then 90 else 22) then return end
+	for _, it in ipairs(items) do
+		if dx then
+			Theme.Enter(it.o, { from = 0.86, dx = dx * 90, delay = (if dx > 0 then it.at else 1 - it.at) * 0.07, feel = "part" })
+		else
+			Theme.Enter(it.o, { from = 0.4, dy = 22, delay = 0.03 + it.at * 0.13, feel = "part" })
+		end
+	end
+end
+
+-- bought: the card comes down like a rubber stamp, its plate (EQUIPPED, OWNED ...) a beat later, bricks jump out
+function Kit.Stamp(card: GuiObject, plate: GuiObject?, color: Color3?)
+	if Theme.Calm() then return end
+	Theme.Enter(card, { from = 1.14, dy = -12, feel = { 5.5, 0.4 } })
+	if plate then
+		Theme.Enter(plate, { from = if plate.Size.X.Scale > 0 or plate.Size.X.Offset > 100 then 1.35 else 1.9, feel = { 5, 0.42 }, delay = 0.07 })
+	end
+	task.delay(0.12, function()
+		if card.Parent then
+-- (from behind the card, so they never cover its words; the width of a card that fills its slot is not known: 200)
+			local slot = card.Parent
+			local lift: { any } = { card, if slot and slot.Parent and slot.Parent:IsA("ScrollingFrame") then slot else nil }
+			for _, o in ipairs(lift) do -- (over its neighbours while they fly)
+				local z = o.ZIndex
+				o.ZIndex = z + 20
+				task.delay(0.56, function() o.ZIndex = z end)
+			end
+			local w = if card.Size.X.Scale > 0 then 200 else card.Size.X.Offset
+			Theme.Burst(card, UDim2.fromScale(0.5, 0.45), 0, { color or Theme.OkGreen, Theme.White, Theme.GoldText }, 14, math.clamp(w * 0.85, 80, 190))
+		end
+	end)
+end
+
+-- the next one in a row of rewards wakes up: a hop and a white rim that fades. body = the frame that wears the rim
+function Kit.Wake(card: GuiObject, body: GuiObject, delay: number)
+	if Theme.Calm() then return end
+	task.delay(delay, function()
+		if not card.Parent then return end
+		Theme.Kick(card, "Position", UDim2.fromOffset(0, -9), "bouncy")
+		local rim = Theme.Stroke(body, 4, Theme.White, true)
+		rim.Name = "Wake"
+		Theme.Tween(rim, 0.9, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.92, function() rim:Destroy() end)
+	end)
+end
+
+-- can't afford: the card says no, the price jumps
+function Kit.Refuse(card: GuiObject, price: GuiObject?)
+	Theme.Shake(card, 10)
+	if price then Theme.Punch(price, 0.22) end
 end
 
 local function giftButton(holder: Frame, opts: { [string]: any }, xs: number, headerH: number, z: number)
@@ -997,7 +1129,7 @@ function Kit._GlossWindow(overlay: any, holder: Frame, opts: { [string]: any }, 
 	return { Overlay = overlay, Holder = holder, Main = main, Content = content, Title = titleLabel, Header = header, Side = opts.side == true }
 end
 
--- opts: title, header (colour name), w, h, onClose, side (right-docked, no dim), gift (fn), z
+-- opts: title, header (colour name), w, h, onClose, side (right-docked, no dim), from ("left": slides in from there), still (no motion), gift (fn), z
 function Kit.Window(parent: Instance, opts: { [string]: any })
 	local Z = 1
 	local HEADER_H = opts.headerH or Kit.HEADER_H

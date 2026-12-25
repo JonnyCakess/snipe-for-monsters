@@ -156,8 +156,10 @@ sc:Destroy() fire()
 local function live() local c = 0 for _, o in ipairs(GUI_ALL) do if not rawget(o, "_destroyed") then c += 1 end end return c end
 local function cycles(count) for i = 1, count do local s = open(if i % 5 == 0 then PanelAnimals.Animals else PanelRobux.Shop, 740, 540) if i % 3 ~= 0 then fire(6) end s:Destroy() fire(2) end end
 cycles(5)
+fire(60) -- (the shared spring driver of Theme lets go of RenderStepped when nothing moves any more)
 local before, conns = live(), #RS._fns
 cycles(50)
+fire(60)
 check(live() == before, ("50 open/close: %d instances before, %d after"):format(before, live()))
 check(#RS._fns == conns and conns == base, ("connections %d -> %d"):format(conns, #RS._fns))
 check(S3._Stats().items == 0 and not S3._Stats().running, "nothing runs while closed")

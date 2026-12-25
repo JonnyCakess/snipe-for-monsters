@@ -16,7 +16,7 @@ if kind == 'server':
     o.append(rd(R + '/tests/eggs/mock_server.luau'))
 elif kind == 'client':
     o = ['SOURCES = {}']
-    for n, p in [(f[:-5], SH + f) for f in sorted(os.listdir(SH)) if f.endswith('.luau')] + [(n, CL + n + '.luau') for n in ('FxTier', 'HoldPet')]:
+    for n, p in [(f[:-5], SH + f) for f in sorted(os.listdir(SH)) if f.endswith('.luau')] + [(n, CL + n + '.luau') for n in ('FxTier', 'MonsterMotion', 'HoldPet')]:
         o.append('SOURCES["%s"] = %s' % (n, lstr(rd(p))))
     o += [rd(R + '/research/renderer/bullet/mock_client.luau'), rd(R + '/tests/gundrop/rt.luau'), rd(D + '/setup.luau')]
 else:

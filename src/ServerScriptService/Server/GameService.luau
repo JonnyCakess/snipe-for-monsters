@@ -1292,11 +1292,11 @@ end
 ----------------------------------------------------------------------------
 -- longest time from the answer of the server to the hatch on the catcher's screen: bullet camera, dice tray, egg show.
 -- EGG_SHOW[z] = plop + growth + cracks, the same times as EggShow.GrowPlan (Client; tests/egggrow compares them)
-local EGG_SHOW = { 3.05, 4.1, 4.9, 5.6, 6.26, 6.92, 7.62, 9.27 }
+local EGG_SHOW = { 3.2, 4.25, 5.05, 5.75, 6.41, 7.07, 7.77, 9.42 }
 local function showSeconds(s: number, z: number, m: number, shot: boolean, dice: number): number
 	local sp = Config.Species[s]
 	-- a rare or huge one is a ball of light first (EggShow.HatchTiming)
-	local t = (EGG_SHOW[z] or 9.27) + (if m > 1 then 0.45 else 0) + 0.4 + (if z >= 5 or (sp and sp.rarity >= 5) then 1.15 else 0)
+	local t = (EGG_SHOW[z] or 9.42) + (if m > 1 then 0.45 else 0) + 0.4 + (if z >= 5 or (sp and sp.rarity >= 5) then 1.15 else 0)
 	return if shot then t + 1.5 + 1.4 + 0.67 * dice else t
 end
 

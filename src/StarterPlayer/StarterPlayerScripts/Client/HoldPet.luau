@@ -28,6 +28,10 @@ local MM = optional(Shared, "MonsterMeshes")
 local FxTier = optional(Client, "FxTier")
 local Effects = optional(Client, "Effects")
 local UI = optional(Client, "UI")
+local Motion: any = nil -- (Client/MonsterMotion; without it the monster hangs still)
+pcall(function()
+	Motion = require(Client:FindFirstChild("MonsterMotion") :: ModuleScript)
+end)
 
 local HoldPet = {}
 HoldPet.ATTR = "SFM_Hold"
@@ -603,15 +607,33 @@ local function pose(s: any, dt: number)
 		scaleTo(b, k)
 		b.grip.C0 = place(at, b, k)
 		s.still = not moving
-	elseif s.wriggle then -- alive: every few seconds it wriggles in the hands
-		local c = (t + s.pet.id % 5) % 5.2
-		if c < 0.9 then
-			b.grip.C0 = place(at, b, k) * ANG(0, rad(7) * sin(c / 0.9 * math.pi * 4) * sin(c / 0.9 * math.pi), 0)
-			s.turned = true
-		elseif s.turned then
-			s.turned = false
-			b.grip.C0 = place(at, b, k)
+	elseif s.wriggle and Motion then
+		-- v28 alive: it fights the grip hard, tires, hangs there breathing and looking round, and starts to kick again now and then.
+		-- It turns about its middle, where the hands are; they give a little with it
+		local m = s.motion
+		if not m then
+			m = Motion.New(s.pet.s, (Config.Species[s.pet.s] :: any).feat, (s.pet.id or 0) * 7 + s.pet.s, s.h, b.size.X * k / 2, b.size.Z * k / 2, 0.1)
+			s.motion = m
 		end
+		local lift, side, pitch, yaw, roll = Motion.Struggle(m, if s.quick then 60 + t else t - total, os.clock())
+		if s.calm then
+			lift, side, pitch, yaw, roll = 0, 0, pitch * 0.1, yaw * 0.25, 0
+		end
+		if s.over then -- (over the head there is less room under it)
+			pitch, roll = pitch * 0.6, roll * 0.7
+		end
+		local mid = CF(0, s.h / 2, 0)
+		b.grip.C0 = CF(at + V3(side, lift, 0)) * mid * ANG(0, yaw * 0.7, 0) * ANG(pitch, 0, roll) * mid:Inverse() * CF(-at) * place(at, b, k)
+		s.turned = true
+		if s.arms and s.d < 45 and (lift > 0.02 or math.abs(side) > 0.01 or s.gave) then
+			s.gave = lift > 0.02 or math.abs(side) > 0.01
+			local h = hand + V3(0, lift * 0.8, 0)
+			local T = if s.gave then armPose(s.arms, h + V3(side, 0, 0), V3(-h.X + side, h.Y, h.Z)) else s.T
+			writeArms(s, T, 1)
+		end
+	elseif s.turned then
+		s.turned = false
+		b.grip.C0 = place(at, b, k)
 	end
 end
 
@@ -676,6 +698,9 @@ local function lookAround()
 				end
 			end
 			s.wriggle = fx ~= "OFF" and d < 60
+			pcall(function()
+				s.calm = (game:GetService("GuiService") :: any).ReducedMotionEnabled == true
+			end)
 			-- never in front of the holder's own camera (first person, camera pushed in by a wall), gone with a hidden body
 			local head = s.char:FindFirstChild("Head")
 			local hide = head ~= nil and head.LocalTransparencyModifier > 0.5

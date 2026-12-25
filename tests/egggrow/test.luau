@@ -2,7 +2,7 @@
 local P, F = 0, 0
 local function check(c, m) if c then P += 1 else F += 1 if F < 40 then print("FAIL: " .. m) end end end
 local PLOP = 1.3
-local TOTAL = { 3.05, 4.1, 4.9, 5.6, 6.26, 6.92, 7.62, 9.27 } -- plop to burst (o.time = to the burst, o.reveal = to the monster)
+local TOTAL = { 3.2, 4.25, 5.05, 5.75, 6.41, 7.07, 7.77, 9.42 } -- plop to burst (o.time = to the burst, o.reveal = to the monster)
 local HIT = { 0, 0.65, 1.45, 2.15, 2.81, 3.47, 4.17, 5.02 }
 local function plain(s) return (string.gsub(s, "<[^>]+>", "")) end
 local function num(s) return tonumber((string.gsub(string.match(s, "%[1 in ([%d,]+)%]") or "-1", ",", ""))) end
@@ -124,7 +124,7 @@ local ALL = { PLAN = function()
 		for i, h in ipairs(p.hits) do check(h.k == i + 1 and h.s == EggShow.Scales[h.k] and math.abs(h.s / Config.Sizes[h.k].scale - 1) < 0.071, "egg scale near Config.Sizes") end
 		local quick = q and z <= 4
 		if not quick then check(math.abs(PLOP + p.burst - TOTAL[z] - (if m > 1 then 0.45 else 0)) < 0.02, "total time z" .. z .. " " .. PLOP + p.burst) end
-		if quick and m == 1 then check(math.abs(EggShow.PoopTotal("drop", true) + p.burst - ({ 1.4, 2.3, 2.8, 3.2 })[z]) < 0.05, "quick total z" .. z) end
+		if quick and m == 1 then check(math.abs(EggShow.PoopTotal("drop", true) + p.burst - ({ 1.45, 2.35, 2.85, 3.25 })[z]) < 0.05, "quick total z" .. z) end
 		-- peaks and rests climb, for every overshoot setting; exact at the first crack
 		for _, over in ipairs({ 1, 0.5, 0 }) do
 			local lastPeak, lastLow = 0, 0
@@ -191,7 +191,7 @@ end, MORE = function()
 	local o = run({ z = 3, odds = 55, tag = "odd odds" }) check(o.text == "[1 in 55]", o.text) finish()
 	-- quest egg, quick run, no 3D scene
 	o = run({ z = 4, egg = true, tag = "quest" }) check(math.abs(o.time - TOTAL[4]) < 0.06, "quest egg " .. o.time) finish()
-	o = run({ z = 4, quick = true, tag = "quick" }) check(math.abs(o.time - 3.2) < 0.08 and #o.flashes == 1, "quick " .. o.time .. " " .. #o.flashes) finish()
+	o = run({ z = 4, quick = true, tag = "quick" }) check(math.abs(o.time - 3.25) < 0.08 and #o.flashes == 1, "quick " .. o.time .. " " .. #o.flashes) finish()
 	o = run({ z = 5, quick = true, tag = "no quick" }) check(math.abs(o.time - TOTAL[5]) < 0.06, "Massive is never quick") finish()
 	o = run({ z = 6, noStage = true, tag = "2D" }) check(o.word == "GIGANTIC" and num(o.text) == RESULT.odds, "2D egg") RUN(1) check(#ROLL:GetChildren() == 0, "2D cleaned up")
 	-- tiers and reduced motion
@@ -238,6 +238,57 @@ end, TAPS = function()
 		finish()
 	end
 	check(#TASK_ERRORS == 0, "no task errors")
+end, REVEAL = function()
+	-- v28: the entrance of the monster and the words of the card on its times, for a common, a Legendary, a giant and a bought egg
+	local Card = require(CLIENT_UI:FindFirstChild("Card"))
+	for _, q in ipairs({ { s = 1 }, { s = FIRST(5) }, { s = 8, z = 6 }, { s = 1, calm = true }, { s = 1, tier = "Lite" }, { s = 1, z = 2, tier = "Off" } }) do
+		local tag = "reveal s" .. q.s .. " z" .. (q.z or 1) .. (if q.calm then " calm" else q.tier or "")
+		FxTier.Set(q.tier or "Full")
+		game:GetService("GuiService").ReducedMotionEnabled = q.calm == true
+		local res, ctx = PLAY({ s = q.s, z = q.z })
+		while not DONE do FRAME(1 / 60) end
+		local over = false
+		task.spawn(function() Card.Show(ROLL, res, ctx) over = true end)
+		local sh, t0 = SHOW(), os.clock()
+		local T = sh.revT
+		check(T ~= nil and T.rise < T.land and T.land < T.roar and T.roar < T.calm, tag .. ": times in order")
+		check(T.roar <= (if sh.rarity >= 5 or (q.z or 1) >= 5 then 1.3 else 0.85), tag .. ": the last word is not late")
+		local seen, order = {}, {}
+		local up, still, last, camLast = 0, 0, nil, nil
+		while os.clock() - t0 < 4.5 do
+			FRAME(1 / 60)
+			local a = sh:Now() - sh.revAt
+			local card = ROLL:FindFirstChild("CardOverlay")
+			for _, n in ipairs({ "Name", "Rarity", "OddsChip", "Income" }) do
+				local o = card and card:FindFirstChild(n)
+				if o and o.Visible ~= false and not seen[n] then seen[n] = a table.insert(order, n) end
+			end
+			local body = sh.rev.parts[2] or sh.rev.parts[1]
+			local y = sh.revY or 0
+			up = math.max(up, y)
+			check(y >= -1e-6, tag .. ": never under the pedestal")
+			check(#sh.debris + #sh.puffs < 140, tag .. ": not too many bits")
+			if a > T.calm + 0.6 then -- it never freezes
+				local now = body.CFrame.p + body.Size * 0.5
+				if last and (now - last).Magnitude < 1e-6 then still += 1 end
+				last = now
+			end
+			local c = CAMERA.CFrame.p
+			if a > 0.2 and camLast then check((c - camLast).Magnitude < 6, tag .. ": no jump of the camera") end
+			camLast = c
+			if a > T.land + 0.05 then check(sh.sil == nil, tag .. ": its colours are back when it stands") end
+		end
+		check(still < 3, tag .. ": keeps breathing " .. still)
+		check(q.calm or up > 1, tag .. ": it comes from above")
+		check(#order == 4 and (q.calm or q.tier == "Off" or table.concat(order, " ") == "Name Rarity OddsChip Income"), tag .. ": words " .. table.concat(order, " "))
+		if not q.calm and q.tier ~= "Off" then check(math.abs(seen.Name - T.land) < 0.05, tag .. ": the name lands with the monster " .. seen.Name) end
+		check(#sh.shards == 0, tag .. ": the shell is gone")
+		ROLL:FindFirstChild("CardOverlay").Activated:Fire() RUN(0.4)
+		check(over, tag .. ": a tap closes the card")
+		STAGEFN("done", res) RESULT = nil finish()
+	end
+	FxTier.Set("Full") game:GetService("GuiService").ReducedMotionEnabled = false
+	check(#TASK_ERRORS == 0 and (WARNS or 0) == 0, "no errors")
 end }
 ALL[PART]()
 print(string.format("RESULT egg growth %s: %d passed, %d failed", PART, P, F))

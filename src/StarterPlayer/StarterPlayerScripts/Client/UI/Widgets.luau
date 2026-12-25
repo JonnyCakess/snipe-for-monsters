@@ -111,17 +111,10 @@ function Widgets.Button(opts: { [string]: any }): Button
 		Parent = btn,
 	})
 
-	-- v13 juice (LIVING_WORLD WP4): hover 1.05 (0.12 s Quad Out), press 0.94 (0.06 s), release Back Out 0.18 s;
-	-- the face also sinks onto its shadow while held
 	local hovering, pressed = false, false
 	local function rest(back: boolean?)
-		local target = if hovering then 1.05 else 1
-		if back then
-			Theme.Tween(scale, 0.18, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		else
-			Theme.Tween(scale, 0.12, { Scale = target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		end
-		Theme.Tween(btn, 0.1, { Position = UDim2.fromOffset(0, 0) })
+		Theme.Spring(scale, { Scale = if hovering then 1.05 else 1 }, if back then "release" else "snap")
+		Theme.Spring(btn, { Position = UDim2.fromOffset(0, 0) }, "snap")
 	end
 	btn.MouseEnter:Connect(function()
 		if not hoverAllowed() then return end
@@ -139,8 +132,8 @@ function Widgets.Button(opts: { [string]: any }): Button
 	end)
 	btn.MouseButton1Down:Connect(function()
 		pressed = true
-		Theme.Tween(scale, 0.06, { Scale = 0.94 })
-		Theme.Tween(btn, 0.06, { Position = UDim2.fromOffset(0, 3) })
+		Theme.Tween(scale, 0.05, { Scale = 0.94 })
+		Theme.Tween(btn, 0.05, { Position = UDim2.fromOffset(0, 3) })
 	end)
 	btn.MouseButton1Up:Connect(function()
 		pressed = false
@@ -400,7 +393,7 @@ function Widgets.Panel(parent: Instance, title: string, w: number, h: number, on
 		ZIndex = Z + 2,
 		Parent = holder,
 	})
-	Theme.Pop(holder, 0.35, 0.4)
+	Theme.Enter(holder, { from = 0.55, dy = 40, feel = "window" })
 	return { Overlay = overlay, Main = main, Content = content, Title = titleLabel, Holder = holder } :: any
 end
 
@@ -791,7 +784,15 @@ function Widgets.SquareButton(opts: { [string]: any }): any
 	local size = opts.Px or 60
 	local b = Gloss.BubbleButton({ Name = opts.Name, Parent = opts.Parent, Size = UDim2.fromOffset(size, size), Position = opts.Position, Color = opts.Color,
 		Radius = math.floor(size * 0.27), ZIndex = 2, Glint = false, OnClick = opts.OnClick })
-	Widgets.Icon(opts.Icon, b.Content, UDim2.fromScale(0.78, 0.74), UDim2.fromScale(0.5, 0.235), Vector2.new(0.5, 0.5), 5)
+	local icon = Widgets.Icon(opts.Icon, b.Content, UDim2.fromScale(0.78, 0.74), UDim2.fromScale(0.5, 0.235), Vector2.new(0.5, 0.5), 5)
+	local UIS = game:GetService("UserInputService")
+	b.Btn.MouseEnter:Connect(function() -- (the picture follows the button with a hop)
+		if UIS.MouseEnabled and not UIS.TouchEnabled then
+			Theme.Punch(icon, 0.14, "bouncy")
+			Theme.Kick(icon, "Rotation", -9, "bouncy")
+		end
+	end)
+	b.Btn.Activated:Connect(function() Theme.Punch(icon, 0.2, "bouncy") end)
 	Theme.Text({ Name = "Caption", Text = opts.Caption, Size = UDim2.new(1, 4, 0.4, 0), Position = UDim2.new(0.5, 0, 1, -1),
 		AnchorPoint = Vector2.new(0.5, 1), Max = math.floor(size * 0.29), Stroke = 3, StrokeColor = b.Pal.ink, ZIndex = 9, Parent = b.Content })
 	return b

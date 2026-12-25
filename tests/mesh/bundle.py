@@ -19,6 +19,7 @@ mods = [  # (name, folder global, path)
     ('Net', 'SHARED', D + '/stubs/Net.luau'),
     ('Effects', 'CLIENT', D + '/stubs/Effects.luau'),
     ('Store', 'CLIENT', D + '/stubs/Store.luau'),
+    ('MonsterMotion', 'CLIENT', CL + 'MonsterMotion.luau'),
     ('WildRenderer', 'CLIENT', CL + 'WildRenderer.luau'),
     ('EggShow', 'CLIENT', CL + 'EggShow.luau'),
     ('Theme', 'UI', D + '/stubs/Theme.luau'),

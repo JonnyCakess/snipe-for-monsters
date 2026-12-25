@@ -22,7 +22,8 @@
 -- their character locally. No remotes, no server work.
 --
 -- API: Init{inStrip}, Start(opts) -> token? (opts: char, hum, root, rootCF, gun = fn, onDone), Camera() -> CFrame?, fov,
---      Leave(char, hum, root), Cancel(), Phase() -> "show" | "aim" | "leave" | nil
+--      Leave(char, hum, root), Cancel(), Phase() -> "show" | "aim" | "leave" | nil,
+--      Kick(char, power) (one training shot through the arm)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -450,14 +451,16 @@ local function profileFor(gun: number, kind: string): any
 			dy = 0.1 + 0.27 * k, dz = 0.03 + 0.1 * k, ln = 14 + 24 * k, tw = 14 + 8 * k, rl = -5 - 6 * k, hp = -22, hy = -8,
 			fr = 0.2 + 0.14 * k, fl = 0.14 + 0.16 * k, fw = 0.05 + 0.07 * k }
 	end
-	local over = with(AIM, { gp = 9 + 6 * w, sr = 0.64, sw = 80, ln = 0, dy = 0.03, hp = 3 })
+	local over = with(AIM, { gp = 10 + 7 * w, sr = 0.62, sw = 81, ln = -1, dy = 0.02, hp = 4 })
+	local sink = with(AIM, { gp = -2.5 - 2 * w, sr = 0.75, ln = 9 + 2 * w, dy = 0.085 + 0.02 * w }) -- and the weight comes down once more
 	if kind ~= "full" then
 		return build({ kind = kind, w = w, T = 0.56, fall = 0, catch = 0.2, low = 0.31, slap = 0.38, height = 11, turns = 1 }, {
 			{ 0, "lin", with(CROUCH, REACH) },
 			{ 0.2, "lin", {} },
 			{ 0.31, "in2", dip(w * 0.6) },
 			{ 0.38, "in2", with(AIM, { gp = -16, sr = 0.85, ln = 14, dy = 0.12, tw = -26 }) },
-			{ 0.45, "out3", over },
+			{ 0.44, "out3", over },
+			{ 0.51, "io", sink },
 			{ 0.56, "io", AIM },
 		})
 	elseif gun <= 4 then -- light: caught, tossed, flipped, caught again
@@ -471,7 +474,8 @@ local function profileFor(gun: number, kind: string): any
 			{ 0.68, "io", { sw = 84, sr = 0.8, gp = 10, hp = 36 } },
 			{ 0.78, "io", { sw = 92, sr = 0.86, gp = 6, hp = 10, lsw = 55, lso = 12 } },
 			{ 0.85, "in2", with(AIM, { gp = -12, sr = 0.82, ln = 12, dy = 0.1, tw = -28 }) },
-			{ 0.91, "out3", over },
+			{ 0.9, "out3", over },
+			{ 0.97, "io", sink },
 			{ 1.02, "io", AIM },
 		})
 	elseif gun <= 13 then -- middle: one spin round the hand on the way up
@@ -485,7 +489,8 @@ local function profileFor(gun: number, kind: string): any
 			{ 0.7, "io", { sw = 122, so = 26, sr = 1, gp = 24, gr = 0, gy = 0, dy = 0.02, dz = 0, ln = -5, tw = 6, rl = 3, hp = 8, hy = -10, lsw = 25, lso = 48 } },
 			{ 0.86, "io", { sw = 94, sr = 0.96, gp = 6, lsw = 62, lso = 8 } },
 			{ 0.93, "in2", with(AIM, { gp = -14, sr = 0.84, ln = 14, dy = 0.12, tw = -26 }) },
-			{ 1, "out3", over },
+			{ 0.98, "out3", over },
+			{ 1.06, "io", sink },
 			{ 1.12, "io", AIM },
 		})
 	end
@@ -502,9 +507,24 @@ local function profileFor(gun: number, kind: string): any
 		{ 0.83, "hit", { sw = 92, so = 16, sr = 0.96, gp = 16, gy = -12, gr = 8, dy = 0.16, dz = 0.08, ln = 4, tw = 0, rl = -4, hp = 4, hy = -8 } },
 		{ 0.89, "in2", with(AIM, { sw = 78, sr = 0.88, gp = 4, gy = -5, ln = 14, dy = 0.16, tw = -20 }) },
 		{ 0.97, "io", with(AIM, { gp = -13, sr = 0.8, ln = 17, dy = 0.17, tw = -34, hp = -6 }) },
-		{ 1.05, "out3", over },
+		{ 1.04, "out3", over },
+		{ 1.12, "io", sink },
 		{ 1.18, "io", AIM },
 	})
+end
+
+-- v28 the hand closes on the gun: everything stands still for a blink, then the weight pulls it down faster than before.
+-- The show is not longer: the lost time is made up on the way down.
+local STOP_T, STOP_BACK = 0.04, 0.12
+local function hitStop(prof: any, t: number): number
+	local a = t - prof.catch
+	if a <= 0 or a >= STOP_T + STOP_BACK then
+		return t
+	elseif a < STOP_T then
+		return prof.catch + a * 0.12
+	end
+	local from = STOP_T * 0.12
+	return prof.catch + from + (STOP_T + STOP_BACK - from) * (a - STOP_T) / STOP_BACK
 end
 
 local LEAVE = build({ kind = "leave", T = LEAVE_T, w = 0 }, {
@@ -997,6 +1017,7 @@ local function step(s: any)
 	end
 	s.t = (os.clock() - s.t0) / (if s.phase == "leave" then 1 else PACE)
 	if s.phase == "show" then
+		s.t = hitStop(s.prof, s.t)
 		stepShow(s)
 	elseif s.phase == "leave" then
 		stepLeave(s)
@@ -1271,6 +1292,76 @@ function GunDrop.Cancel()
 end
 
 ----------------------------------------------------------------------------
+-- v28 KICK: a training shot jumps through the arm and the shoulders of our own character. One spring on top of whatever the
+-- Animator plays; it lives for half a second after the last shot and gives the joints back.
+----------------------------------------------------------------------------
+local KICK = { RS = V3(38, 0, 0), Waist = V3(-7, 5, 0), Neck = V3(5, -4, 0) } -- degrees at full kick (+X = up / back)
+local kickS: any = nil
+local function kickEnd()
+	local k = kickS
+	if not k then
+		return
+	end
+	kickS = nil
+	k.conn:Disconnect()
+	for _, j in ipairs(k.list) do
+		if j.last then
+			pcall(function()
+				if nearCF(j.inst.Transform, j.last) then
+					j.inst.Transform = j.base
+				end
+			end)
+		end
+	end
+end
+
+function GunDrop.Kick(char: Model?, power: number?)
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not char or not root or tier() == "OFF" or (mine and mine.char == char) then
+		return
+	end
+	if kickS and kickS.char ~= char then
+		kickEnd()
+	end
+	if not kickS then
+		local rig = getRig(char, root)
+		if not rig then
+			return -- (an avatar we cannot pose)
+		end
+		local k = { char = char, x = 0, v = 0, list = {} } :: any
+		for key, turn in pairs(KICK) do
+			local j = rig.J[key]
+			if j then
+				table.insert(k.list, { inst = j.inst, a = j.c0ri, b = j.c0ri:Inverse(), turn = turn })
+			end
+		end
+		k.conn = RunService.PreSimulation:Connect(function(dt: number)
+			if mine or not char.Parent or (math.abs(k.x) < 0.004 and math.abs(k.v) < 0.1) then
+				kickEnd()
+				return
+			end
+			local h = math.min(dt, 0.05) / 2
+			for _ = 1, 2 do
+				k.v += (-560 * k.x - 19 * k.v) * h
+				k.x += k.v * h
+			end
+			local x = math.clamp(k.x, -0.6, 1.5)
+			for _, j in ipairs(k.list) do
+				local cur = j.inst.Transform
+				if not (j.last and nearCF(cur, j.last)) then
+					j.base = cur
+				end
+				local q = ANG(rad(j.turn.X * x), rad(j.turn.Y * x), 0)
+				j.last = j.a * q * j.b * j.base -- turned in the axes of the parent
+				j.inst.Transform = j.last
+			end
+		end)
+		kickS = k
+	end
+	kickS.v += 34 * math.clamp(tonumber(power) or 1, 0, 2.2)
+end
+
+----------------------------------------------------------------------------
 -- camera of the show: beside the player, follows the gun down, dips with the weight, leans in at the end
 ----------------------------------------------------------------------------
 function GunDrop.Camera(): (CFrame?, number)
@@ -1282,7 +1373,7 @@ function GunDrop.Camera(): (CFrame?, number)
 	local root = s.rootCF or s.root.CFrame
 	local t = math.min(s.t, prof.T)
 	if not s.camOff then
-		s.camOff = V3(10.2, 1.5, -1)
+		s.camOff = V3(9, 1.3, -1.2)
 		-- keep walls and stalls out of the picture
 		local rp = RaycastParams.new()
 		rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -1294,16 +1385,26 @@ function GunDrop.Camera(): (CFrame?, number)
 			s.camOff *= math.clamp((hit.Position - from).Magnitude / dir.Magnitude - 0.1, 0.45, 1)
 		end
 	end
-	local up = EASE.io(math.clamp(t / prof.catch, 0, 1)) -- look up with the player ...
-	local down = EASE.out3(math.clamp((t - prof.catch) / (prof.low - prof.catch + 0.1), 0, 1)) -- ... and down with the weight
-	local a = math.max(0, t - prof.low)
-	local kick = (0.12 + 0.4 * prof.w) * math.exp(-a * 11) * sin(a * 42) * (if t > prof.low then 1 else 0)
+	local calm = false
+	pcall(function()
+		calm = (game:GetService("GuiService") :: any).ReducedMotionEnabled == true
+	end)
+	local m = if calm then 0.3 else 1
+	local up = EASE.io(math.clamp(t / (prof.catch * 0.75), 0, 1)) -- look up with the player, early enough to see it come ...
+	local fall = EASE.in2(math.clamp((t - prof.fall) / (prof.catch - prof.fall), 0, 1)) -- ... follow the gun down ...
+	-- ... and the catch pulls the view down past the end point and lets it spring back
+	local a = math.max(0, t - prof.catch)
+	local down = (1 - math.exp(-a * 13) * (math.cos(a * 17) + 0.5 * math.sin(a * 17)))
+	local b = math.max(0, t - prof.low)
+	local kick = if t > prof.low then (0.1 + 0.32 * prof.w) * math.exp(-b * 11) * sin(b * 38) * m else 0
 	local close = EASE.io(math.clamp((t - prof.slap) / (prof.T - prof.slap), 0, 1))
-	local look = V3(0, 0.9 + 1.4 * up - 2 * down + 0.6 * close, -1.8)
-	local eye = s.camOff + V3(-0.8 * close, 0.5 * down, -0.4 * close)
-	local cf = CFrame.lookAt(root * eye, root * look) * CF(0, -kick, 0) * ANG(rad(kick * 1.5), 0, rad(kick * 2))
+	local dive = math.clamp((t - (prof.T - 0.13)) / 0.13, 0, 1) ^ 2 * m -- the eye goes to the scope
+	local look = V3(0, 0.8 + 3 * up - 1.6 * fall - (1.5 + 0.7 * prof.w) * down + 0.7 * close, -1.8)
+	local off = s.camOff * (1 - 0.16 * close - 0.45 * dive)
+	local eye = off + V3(0, 0.35 * down - 0.7 * up * (1 - fall) + 0.5 * dive, 0.6 * dive)
+	local cf = CFrame.lookAt(root * eye, root * look) * CF(0, -kick, 0) * ANG(rad(kick * 1.5), 0, rad(kick * 2.5))
 	local k = EASE.io(math.clamp(t / 0.24, 0, 1))
-	local fov = 68 - 10 * close
+	local fov = 66 - 9 * close - 14 * dive - (3 + 3 * prof.w) * math.exp(-a * 10) * (if t > prof.catch then m else 0)
 	if k < 1 and s.camFrom then
 		cf = s.camFrom:Lerp(cf, k)
 		fov = s.fovFrom + (fov - s.fovFrom) * k

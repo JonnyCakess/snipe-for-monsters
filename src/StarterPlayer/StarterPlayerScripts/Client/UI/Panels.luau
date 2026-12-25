@@ -211,7 +211,7 @@ local function newCurrent(name: string, arg: any, firstBuild: boolean)
 		if h + top + 12 > H then sideY = math.floor((H - h) / 2) end
 	end
 	c.win = Kit.Window(ctx.panelLayer, {
-		title = def.title, header = def.header, icon = def.icon, w = w, h = h, side = def.side, sideY = sideY,
+		title = def.title, header = def.header, icon = def.icon, w = w, h = h, side = def.side, sideY = sideY, still = not firstBuild,
 		onClose = function() Panels.Close() end,
 		gift = if def.gift and Config.GiftEnabled then function() PanelRobux.Gift(api) end else nil,
 	})
@@ -328,17 +328,18 @@ function Panels.Close()
 		api.Action("Seen")
 	end
 	local overlay = c.win.Overlay
-	if c.win.Side then
-		local hp = c.win.Holder.Position
-		Theme.Tween(c.win.Holder, 0.14, { Position = UDim2.new(1, c.w + 20, hp.Y.Scale, hp.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	else
-		-- v13: quick anticipation-free ease out (Back In to 0.8) while the dim fades
-		Theme.Tween(Theme.ScaleOf(c.win.Holder), 0.14, { Scale = 0.8 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-		Theme.Tween(overlay, 0.14, { BackgroundTransparency = 1 })
-	end
-	task.delay(0.15, function()
+	pcall(function() overlay.Interactable = false end) -- (the world can be used again right away)
+	overlay.Active = false
+	local holder = c.win.Holder
+	if Theme.Calm() then
 		overlay:Destroy()
-	end)
+	elseif c.win.Side then
+		Theme.Tween(holder, 0.13, { Position = Theme.Rest(holder, "Position") + UDim2.fromOffset(c.w + 40, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.14, function() overlay:Destroy() end)
+	else
+		Theme.Tween(overlay, 0.13, { BackgroundTransparency = 1 })
+		Theme.Leave(holder, 0.13, function() overlay:Destroy() end, 0, 40, Enum.EasingStyle.Quad)
+	end
 end
 
 function Panels.Refresh(force: boolean?)
@@ -372,6 +373,9 @@ function Panels.Refresh(force: boolean?)
 		return
 	end
 	building = c
+	Kit.Opened = nil
+	local first, slide = c.firstBuild, c.slide
+	c.slide = nil
 	local ok, res = pcall(def.build, c.win.Content, snap or {}, c, api)
 	building = nil
 	c.firstBuild = false
@@ -380,10 +384,15 @@ function Panels.Refresh(force: boolean?)
 		return
 	end
 	if cur ~= c then return end
+	if first or slide then
+		local okA, err = pcall(Kit.Arrive, c.win.Content, c.cw, c.ch, if first then nil else slide)
+		if not okA then warn("[UI] opening motion failed", c.name, err) end
+	end
 	if typeof(res) == "Instance" and res:IsA("ScrollingFrame") then
 		c.scroll = res
 		if oldPos then
 			local sc = res
+			sc.CanvasPosition = oldPos -- (now, or the start of the list flashes up; and again when its size is known)
 			task.defer(function()
 				task.wait()
 				if sc.Parent then

@@ -103,10 +103,15 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local H = (ctx and tonumber(ctx.H)) or 560
 
 	local staged = false
+	local show: any = nil -- the live egg show: the words land on the times of the monster
 	if ctx and type(ctx.Stage) == "function" and (type(ctx.HasStage) ~= "function" or ctx.HasStage()) then
 		local ok, err = pcall(ctx.Stage, "reveal", result)
 		if not ok then warn("[UI] Stage 'reveal' failed:", err) end
 		staged = true
+		local okS, mod = pcall(function()
+			return require(script.Parent.Parent:WaitForChild("EggShow", 1)) :: any
+		end)
+		show = if okS and mod and mod.Current and mod.Current.revT then mod.Current else nil
 	end
 
 	local overlay = New("TextButton", {
@@ -247,11 +252,24 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 	local incL = line(overlay, "Income", "+" .. Config.Money(if okI and income then income else 0) .. "/s", tw, incMax + 8, bottomY - (incMax + 8) / 2, incMax,
 		Color3.new(1, 1, 1), ColorSequence.new(hex("f2ffd8"), hex("7dff5a")), Gloss.Ink("green"), 6)
 	bottomY -= incMax + 8
-	-- one after the other: name, rarity, odds, then the money
-	if tier ~= "OFF" then
-		for i, o in ipairs({ nameL, rarPill.Holder, oddsPill.Holder, incL, sizeL }) do
-			Theme.Pop(o :: any, 0.34 + 0.05 * i, 0.3)
+	-- one after the other, each one slams down: the name when the monster hits the ground, rarity and odds behind it, the size
+	-- (or the money) with its roar
+	local T = if show then show.revT else { land = 0.15, roar = 0.62 }
+	local slams: { any } = {}
+	local function slam(o: any, at: number, from: number, sound: string?, pitch: number?)
+		local s = Theme.ScaleOf(o)
+		o.Visible = false
+		table.insert(slams, { o = o, s = s, at = at, from = from, sound = sound, pitch = pitch })
+	end
+	if tier ~= "OFF" and not (show and show.calm) then
+		local gap = (T.roar - T.land) / 3
+		slam(nameL, T.land, math.clamp(W * 0.94 / math.max(1, Theme.TextWidth(plain, nameMax)), 1.3, 2.4)) -- (a long name stays on the screen)
+		slam(rarPill.Holder, T.land + gap, 1.6, "luck_tick", 1)
+		slam(oddsPill.Holder, T.land + 2 * gap, 1.6, "luck_tick", 1.26)
+		if sizeL then
+			slam(sizeL, T.roar, 2.4, "luck_tick", 1.5)
 		end
+		slam(incL, T.roar + (if sizeL then 0.16 else 0), 2.2, "cash", 1)
 	end
 
 	-- where it went (small)
@@ -272,6 +290,24 @@ function Card.Show(parent: Instance, result: any, ctx: any)
 		local t = os.clock() - t0
 		for i, r in ipairs(rays) do
 			r.Rotation = t * 18 + (i - 1) * (180 / #rays)
+		end
+		for i = #slams, 1, -1 do
+			local q = slams[i]
+			local a = t - q.at
+			if a >= 0 then
+				if not q.o.Visible then
+					q.o.Visible = true
+					if q.sound then
+						Theme.Sound(q.sound, q.pitch, 1.6)
+					end
+				end
+				-- big and falling for 0.09 s, a little too small, then its size
+				q.s.Scale = if a < 0.09 then q.from + (0.88 - q.from) * (a / 0.09) ^ 1.6 else 1 - 0.12 * math.exp(-(a - 0.09) / 0.05) * math.cos((a - 0.09) * 30)
+				if a > 0.45 then
+					q.s.Scale = 1
+					table.remove(slams, i)
+				end
+			end
 		end
 		if tagLabel and tagLabel.Visible and t > 0.9 then
 			tagLabel.Rotation = -8 + math.sin(t * 3) * 3

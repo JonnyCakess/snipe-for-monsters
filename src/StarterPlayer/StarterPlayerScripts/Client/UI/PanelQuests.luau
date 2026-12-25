@@ -32,7 +32,7 @@ local function bubble(o: { [string]: any }, w: number): any
 	return b
 end
 
-local function check(parent: Instance, size: number, pos: UDim2, z: number, ink: Color3)
+local function check(parent: Instance, size: number, pos: UDim2, z: number, ink: Color3): Frame
 	local a = New("Frame", { Name = "Check", BackgroundTransparency = 1, AnchorPoint = MID, Position = pos, Size = UDim2.fromOffset(size, size), ZIndex = z, Parent = parent })
 	for pass = 1, 2 do
 		local grow = if pass == 1 then 0.14 else 0
@@ -42,21 +42,11 @@ local function check(parent: Instance, size: number, pos: UDim2, z: number, ink:
 			Theme.Corner(f, UDim.new(0.5, 0))
 		end
 	end
+	return a
 end
 
--- light sweep + small hop on the one button that matters, only while it exists
-local function lively(b: any, hop: UIScale)
-	local function again()
-		if not b.Holder.Parent or not b.Holder:IsDescendantOf(game) then return end
-		if Gloss.Tier() == "FULL" then
-			b:Sweep()
-			hop.Scale = 1.06
-			Theme.Tween(hop, 0.4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		end
-		task.delay(3, again)
-	end
-	task.delay(0.8, again)
-end
+-- how full every quest bar was when the player last looked: next time it fills up from there
+local seen: { [string]: number } = {}
 
 ----------------------------------------------------------------------------
 -- Quests
@@ -176,6 +166,7 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 		end
 	end
 
+	local opening = c.firstBuild == true
 	local SIDE = 11 -- leaves room for the scroll bar
 	local rowW = cw - 2 * SIDE
 	local nodeW = math.floor((rowW - 2 * 10) / 3)
@@ -207,7 +198,8 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 		local goal = math.max(1, tonumber(q.goal) or 1)
 		local prog = math.clamp(tonumber(q.progress) or 0, 0, goal)
 		local done = q.done == true or prog >= goal
-		local card = Gloss.Card({ Name = "Row", Parent = scroll, Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = i, ZIndex = Z, Color = if done then "green" else "indigo",
+		local slot = New("Frame", { Name = "Slot", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = i, ZIndex = Z, Parent = scroll }) -- (the row can move inside it)
+		local card = Gloss.Card({ Name = "Row", Parent = slot, Size = UDim2.new(1, 0, 0, rowH), ZIndex = Z, Color = if done then "green" else "indigo",
 			Fill = if done then { Color3.fromHex("6fd86a"), Color3.fromHex("35ac52") } else nil })
 		local row = card.Holder
 		local kind, tint = questLook(q)
@@ -221,8 +213,11 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 		local tw = rowW - tx - (if bw > 0 then bw + 26 else 16)
 		Theme.Text({ Name = "Text", Text = questText(q), Size = UDim2.fromOffset(tw, 26), Position = UDim2.new(0, tx, 0.5, -30), XAlign = "Left", Max = 22,
 			Stroke = 2.5, StrokeColor = if done then Gloss.Ink("green") else INK, ZIndex = Z + 1, Parent = row })
-		Gloss.Bar({ Parent = row, Position = UDim2.new(0, tx, 0.5, 0), Size = UDim2.fromOffset(tw, 26), Value = prog / goal,
+		local bar = Gloss.Bar({ Parent = row, Position = UDim2.new(0, tx, 0.5, 0), Size = UDim2.fromOffset(tw, 26), Value = prog / goal,
 			Text = Kit.Fmt(prog) .. "/" .. Kit.Fmt(goal), Color = if done then "green" else "gold", ZIndex = Z + 1 })
+		local key = questText(q)
+		bar:FillUp(if opening then 0.14 + i * 0.06 else 0, math.min(seen[key] or 0, prog / goal))
+		seen[key] = prog / goal
 		if done then
 			local p = Gloss.Pill({ Name = "Done", Parent = row, Text = "DONE", Size = UDim2.fromOffset(bw, 36), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -13, 0.5, 0),
 				Color = "green", Max = 22, ZIndex = Z + 1 })
@@ -269,7 +264,13 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 		Theme.Text({ Name = "Info", Text = info.sub, Size = UDim2.fromOffset(tw, 20), Position = UDim2.fromOffset(tx, if narrow then 109 else 58), Max = if narrow then 18 else 16, Stroke = 2, StrokeColor = ink,
 			Color = if got then Gloss.Colors.Window.SubText else Color3.new(1, 1, 1), ZIndex = Z + 4, Parent = face })
 		if got then
-			check(spot, 58, UDim2.fromScale(0.62, 0.62), Z + 60, Gloss.Ink("green"))
+			local mark = check(spot, 58, UDim2.fromScale(0.62, 0.62), Z + 60, Gloss.Ink("green"))
+			if c.claimed == n then
+				c.claimed = nil
+				Kit.Stamp(node.Holder, nil, Theme.GoldText)
+				Theme.Enter(mark, { from = 2, feel = { 5, 0.42 }, delay = 0.07 })
+				if track:FindFirstChild("Node" .. n + 1) == nil then c.wake = n + 1 end -- (it is built after this one)
+			end
 			Theme.Text({ Name = "State", Text = "CLAIMED", Size = UDim2.new(1, -20, 0, 34), Position = UDim2.new(0.5, 0, 1, -10), AnchorPoint = Vector2.new(0.5, 1),
 				Max = 23, Stroke = 2.5, StrokeColor = INK, Color = Color3.fromHex("a8ff8a"), ZIndex = Z + 4, Parent = face })
 		elseif reached then
@@ -278,22 +279,33 @@ function M.Quests(content: Frame, snap: any, c: any, api: any)
 				ZIndex = Z + 4, Parent = face })
 			local cb = bubble({ Parent = hopper, Name = "Claim", Color = "green", Text = "CLAIM", Max = 28, Size = UDim2.fromOffset(bw, 46), Deep = true, ZIndex = Z + 4,
 				OnClick = function()
+					c.claimed = n
+					task.delay(3, function() c.claimed = nil end)
 					api.Action("QuestClaim", n, function(res)
 						if type(res) == "table" and res.roll then
 							api.ShowRoll(res.roll)
 						end
 					end)
 				end }, bw)
-			lively(cb, Theme.ScaleOf(hopper))
+			Theme.Nudge(hopper, 1.4 + n * 0.5, 4.5, function()
+				cb:Sweep()
+				return true
+			end)
 		else
-			Gloss.Bar({ Parent = face, Position = UDim2.new(0, 10, 1, -44), Size = UDim2.fromOffset(nodeW - 20, 32), Value = doneCount / n, Text = doneCount .. "/" .. n .. " quests",
+			local bar = Gloss.Bar({ Parent = face, Position = UDim2.new(0, 10, 1, -44), Size = UDim2.fromOffset(nodeW - 20, 32), Value = doneCount / n, Text = doneCount .. "/" .. n .. " quests",
 				Max = 20, Color = info.color, ZIndex = Z + 4 })
+			if opening then bar:FillUp(0.3 + n * 0.05) end
 			Widgets.Icon("lock", spot, UDim2.fromOffset(34, 32), UDim2.fromScale(0.86, 0.82), MID, Z + 60)
 			local hit = New("TextButton", { Name = "Claim", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = Z + 70, Parent = face })
 			hit.Activated:Connect(function()
 				Theme.Sound("click")
+				Kit.Refuse(node.Holder, spot)
 				api.Toast("Finish " .. n .. " quest" .. (if n > 1 then "s" else "") .. " first!", Theme.FailRed)
 			end)
+		end
+		if c.wake == n then
+			c.wake = nil
+			Kit.Wake(node.Holder, node.Holder, 0.5)
 		end
 	end
 	return scroll
@@ -320,8 +332,9 @@ function M.Lucky(content: Frame, snap: any, c: any, api: any)
 	Gloss.Pill({ Parent = card.Content, Text = if charges > 0 then charges .. " READY" else "0 charges", Size = UDim2.fromOffset(170, 38), Position = UDim2.fromOffset(142, 64),
 		Max = 24, Color = if charges > 0 then "gold" else "indigo", ZIndex = Z + 4 })
 	local barW = math.min(cw - 30, 480)
-	Gloss.Bar({ Parent = content, Position = UDim2.new(0.5, -math.floor(barW / 2), 0, 142), Size = UDim2.fromOffset(barW, 32), Value = cur / n,
+	local bar = Gloss.Bar({ Parent = content, Position = UDim2.new(0.5, -math.floor(barW / 2), 0, 142), Size = UDim2.fromOffset(barW, 32), Value = cur / n,
 		Text = "Next free: " .. cur .. "/" .. n, Color = "green", Max = 21, ZIndex = Z })
+	if c.firstBuild then bar:FillUp(0.16) end
 	local lines = {
 		"Every " .. n .. " catches gives a free Lucky Snipe.",
 		"Each charge gives your next catch x3 Luck!",

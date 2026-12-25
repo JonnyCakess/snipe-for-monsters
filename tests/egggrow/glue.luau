@@ -18,6 +18,10 @@ do
 			p.Color, p.Material = Color3.fromRGB(163, 162, 165), Enum.Material.Plastic
 		elseif cn == "Beam" or cn == "BillboardGui" then
 			p.Enabled = true
+		elseif cn == "BindableEvent" then
+			local sig = B.signal()
+			rawset(o, "Event", sig)
+			rawset(o, "Fire", function(_, ...) sig:Fire(...) end)
 		end
 		return o
 	end

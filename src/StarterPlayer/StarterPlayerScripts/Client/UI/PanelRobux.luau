@@ -882,9 +882,13 @@ function M.Shop(content: Frame, snap: any, c: any, api: any)
 		if target then
 			local ty = target
 			task.defer(function()
-				task.wait()
-				if scroll.Parent then
-					scroll.CanvasPosition = Vector2.new(0, math.max(0, ty - 4))
+				-- (a CanvasPosition is in real pixels, `ty` in design units, and the window is still growing: set again until it stands)
+				local mine: Vector2? = nil
+				for _ = 1, 30 do
+					task.wait()
+					if not scroll.Parent or (mine and (scroll.CanvasPosition - mine).Magnitude > 2) then return end
+					scroll.CanvasPosition = Vector2.new(0, math.max(0, ty - 4) * Kit.Scale(scroll))
+					mine = scroll.CanvasPosition
 				end
 			end)
 		end

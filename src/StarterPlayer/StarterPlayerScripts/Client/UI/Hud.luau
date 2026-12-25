@@ -86,6 +86,16 @@ local function noInput(o: GuiObject)
 	end)
 end
 
+-- a part of the HUD that comes back slides in from its edge of the screen (it goes away at once: nothing may cover the aim)
+local function show(o: GuiObject, on: boolean, dx: number, dy: number, delay: number?)
+	if on == o.Visible then return end
+	o.Visible = on
+	if on and E.laid and not Theme.Calm() then
+		local rest = Theme.Rest(o, "Position")
+		Theme.Spring(o, { Position = rest }, "window", { from = { Position = rest + UDim2.fromOffset(dx, dy) }, delay = delay })
+	end
+end
+
 local function topHidden(): boolean
 	return next(hiddenBy) ~= nil
 end
@@ -205,8 +215,7 @@ local function setRangeBar(v: number)
 	bar:Set(v, nil, true)
 	if grew and Gloss.Tier() ~= "OFF" then
 		local new = bar.Fill.Size
-		bar.Fill.Size = old
-		Theme.Tween(bar.Fill, 0.25, { Size = new })
+		Theme.Spring(bar.Fill, { Size = new }, "snap", { from = { Size = old } })
 	end
 end
 
@@ -262,10 +271,10 @@ local function t2PopIn()
 	t2PopHide = clockT + randIn(t2Cfg().popupShow, 4, 5)
 	t2AnimUntil = clockT + 0.4
 	if t2Tween then t2Tween:Cancel() end
-	E.t2Scale.Scale = 0
+	t2Tween = nil
 	E.t2.Rotation = 0
 	E.t2.Visible = true
-	t2Tween = Theme.Tween(E.t2Scale, 0.38, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	Theme.Spring(E.t2Scale, { Scale = 1 }, "bouncy", { from = { Scale = 0 } })
 	Theme.Sound("bubble")
 end
 
@@ -277,9 +286,8 @@ function Hud._t2PopOut(instant: boolean)
 	if t2Tween then t2Tween:Cancel() t2Tween = nil end
 	if instant or not E.t2.Visible then
 		E.t2.Visible = false
-		E.t2Scale.Scale = 1
+		Theme.Place(E.t2Scale, "Scale", 1)
 	else
-		E.t2Scale.Scale = math.max(E.t2Scale.Scale, 1)
 		local tw = Theme.Tween(E.t2Scale, 0.22, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		t2Tween = tw
 		tw.Completed:Connect(function()
@@ -443,21 +451,25 @@ local function inviteShown(): boolean
 end
 
 ----------------------------------------------------------------------------
--- v13 cash juice (LIVING_WORLD WP4, PS99 style): lump gains roll the counter up over 0.4 s with a 1.15 pop, a "+$X"
--- floater rises 40 px and fades, and coins fly from the source to the money icon. Pooled (<= 12 labels / 12 coins),
--- driven by Hud.Step (no extra loops); passive income keeps ticking normally.
+-- money in (PS99 style): coins (notes for big sums) jump out of the place where it was earned, hang for a moment and fly along a
+-- curve to the "$" bubble. The counter starts to roll when the first one lands and every landing gives it a small push.
+-- Money out: the counter runs down and dips. Pooled (8 coins + 8 notes, made at first use), moved by Hud.Step, no extra loops.
 ----------------------------------------------------------------------------
-local FLOAT_POOL = 6
-local COIN_POOL = 12
+local FLOAT_POOL = 4
+local FLY_POOL = 8 -- of each kind
+local OUT, HANG, FLY, GAP = 0.2, 0.05, 0.36, 0.045 -- jump out, wait, flight, one after the other
+local ROLL = 0.5
 local floatPool: { TextLabel } = {}
-local coinPool: { Frame } = {}
-local floatIdx, coinIdx = 0, 0
+local flyPool: { [string]: { any } } = { coin = {}, money = {} }
+local flying: { any } = {}
+local floatIdx, flyIdx = 0, 0
 local cashShown: number? = nil -- value on the counter while rolling
 local roll: { from: number, to: number, t: number }? = nil
 local lastCashSeen: number? = nil
 local pendingSrc: { p: Vector2, t: number }? = nil
 
--- public: where the next detected cash gain comes from (design units, e.g. the sell booth on screen); optional
+-- public: where the next detected cash gain comes from (design units, e.g. the sell booth on screen); optional.
+-- Without it: the button that was pressed last (claim, sell ...), else the player in the middle of the screen
 function Hud.CashSource(p: Vector2)
 	if typeof(p) == "Vector2" then pendingSrc = { p = p, t = os.clock() } end
 end
@@ -469,113 +481,171 @@ local function cashIconPos(): Vector2
 	return Vector2.new(p.X + 9 + BL_H * 0.4, p.Y - BL_STEP / 2)
 end
 
+local function earnedAt(): Vector2
+	local W, H = (ctx and ctx.W) or 1000, (ctx and ctx.H) or 560
+	local px = Theme.LastPress(2)
+	if px and ctx and ctx.root then
+		local p = (px - ctx.root.AbsolutePosition) / math.max(0.1, ctx.s or 1)
+		if p.X > 0 and p.Y > 0 and p.X < W and p.Y < H then return p end
+	end
+	return Vector2.new(W * 0.5, H * 0.56)
+end
+
 local function getFloater(): TextLabel
 	floatIdx = floatIdx % FLOAT_POOL + 1
 	local l = floatPool[floatIdx]
 	if not l then
-		l = Theme.Text({ Name = "CashFloat", Text = "", Size = UDim2.fromOffset(220, 30), AnchorPoint = Vector2.new(0, 0.5), Max = 26, Stroke = 3, StrokeColor = Gloss.Palettes.green.ink,
-			Color = Theme.HudCash, XAlign = "Left", ZIndex = 9, Visible = false, Parent = E.hud })
+		l = Theme.Text({ Name = "CashFloat", Text = "", Size = UDim2.fromOffset(220, 34), AnchorPoint = Vector2.new(0, 0.5), Max = 29, Stroke = 3.2, StrokeColor = Gloss.Palettes.green.ink,
+			Color = Theme.HudCash, XAlign = "Left", ZIndex = 9, Visible = false, Parent = E.fly })
 		noInput(l)
 		floatPool[floatIdx] = l
 	end
 	return l
 end
 
-local function getCoin(): Frame
-	coinIdx = coinIdx % COIN_POOL + 1
-	local c = coinPool[coinIdx]
+local function getPiece(kind: string): any
+	flyIdx = flyIdx % FLY_POOL + 1
+	local c = flyPool[kind][flyIdx]
 	if not c then
-		c = Widgets.Icon("coin", E.hud, UDim2.fromOffset(32, 29), UDim2.new(), Vector2.new(0.5, 0.5), 10)
-		c.Name = "FlyCoin"
-		c.Visible = false
-		noInput(c)
-		coinPool[coinIdx] = c
+		local f = Widgets.Icon(kind, E.fly, if kind == "coin" then UDim2.fromOffset(34, 31) else UDim2.fromOffset(44, 38), UDim2.new(), CENTER, 10)
+		f.Name = "FlyCoin"
+		f.Visible = false
+		noInput(f)
+		c = { f = f, sc = Theme.ScaleOf(f) }
+		flyPool[kind][flyIdx] = c
+	end
+	for i, o in ipairs(flying) do -- (still in the air from the gain before)
+		if o == c then table.remove(flying, i) break end
 	end
 	return c
 end
 
--- public: show a cash gain of `amount`. from = design-unit point the coins fly from (default: screen centre).
+-- "+$X" next to the counter: jumps up, stays readable, fades
+local function floater(amount: number)
+	local target = cashIconPos()
+	local fl = getFloater()
+	local fx = target.X + 22 + Theme.TextWidth(E.blCash.Text, BL_TEXT) + 30
+	fl.Text = "+" .. Config.Money(amount)
+	fl.TextTransparency = 0
+	local st = fl:FindFirstChildOfClass("UIStroke")
+	if st then Theme.Place(st, "Transparency", 0) end
+	fl.Visible = true
+	if Hud.PreviewT then
+		fl.Position = UDim2.fromOffset(fx, target.Y - 40 * Hud.PreviewT)
+		return
+	end
+	Theme.Place(fl, "TextTransparency", 0)
+	Theme.Spring(Theme.ScaleOf(fl), { Scale = 1 }, "bouncy", { from = { Scale = 0.4 } })
+	Theme.Spring(fl, { Position = UDim2.fromOffset(fx, target.Y - 30) }, "pop", { from = { Position = UDim2.fromOffset(fx, target.Y) } })
+	local my = floatIdx
+	task.delay(0.75, function()
+		if floatPool[my] ~= fl then return end
+		Theme.Tween(fl, 0.25, { TextTransparency = 1 })
+		if st then Theme.Tween(st, 0.25, { Transparency = 1 }) end
+	end)
+end
+
+-- public: show a cash gain of `amount`. from = design-unit point the coins fly from (default: where it was earned).
 -- Safe to call from anywhere (Effects / ModeController can pass the world-to-screen point of a sale or chest).
 function Hud.CashGain(amount: number, from: Vector2?)
 	if not E.hud or not E.blCash or type(amount) ~= "number" or amount <= 0 then return end
 	if mode == "snipe" or cine or not E.bl.Visible then return end -- counter hidden: nothing to fly to
-	local target = cashIconPos()
-	-- counter: roll from what is shown now, pop the row
+	if Theme.Calm() and not Hud.PreviewT then return end -- (the number just changes)
 	local now = Store.Cash()
-	roll = { from = math.max(0, (cashShown or now) - (if cashShown then 0 else amount)), to = now, t = 0 }
-	E.blCashScale.Scale = 1.15
-	Theme.Tween(E.blCashScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	-- "+$X" floater next to the counter
-	local fl = getFloater()
-	local fx = target.X + 22 + Theme.TextWidth(E.blCash.Text, BL_TEXT) + 26
-	fl.Text = "+" .. Config.Money(amount)
-	fl.Position = UDim2.fromOffset(fx, target.Y)
-	fl.TextTransparency = 0
-	local st = fl:FindFirstChildOfClass("UIStroke")
-	if st then st.Transparency = 0 end
-	fl.Visible = true
+	roll = { from = math.max(0, cashShown or now - amount), to = now, t = if Hud.PreviewT then 0 else -(OUT + HANG + FLY) }
 	if Hud.PreviewT then
-		fl.Position = UDim2.fromOffset(fx, target.Y - 40 * Hud.PreviewT)
+		cashShown = nil
+		floater(amount)
 	else
-		Theme.Tween(fl, 0.9, { Position = UDim2.fromOffset(fx, target.Y - 40), TextTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		if st then Theme.Tween(st, 0.9, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
-		task.delay(0.92, function() fl.Visible = false end)
+		cashShown = roll.from
 	end
-	-- coins: 4-7 by size of the gain (log scale), staggered, arcing to the money icon
-	Hud.FlyCoins(from, math.clamp(math.floor(math.log10(math.max(10, amount))) - 1, 4, 7), amount)
+	-- 5-8 pieces by size of the gain (log scale)
+	Hud.FlyCoins(from or earnedAt(), math.clamp(math.floor(math.log10(math.max(10, amount))) + 1, 5, 8), amount)
+	if #flying > 0 then flying[#flying].gain = amount end
 end
 
--- n coins fly from a design-unit point (default: screen centre) to the money icon, which jumps when the last one lands.
+local function poseFlight(c: any, t: number)
+	local f = c.f
+	if t < 0 then
+		f.Visible = false
+		return
+	end
+	f.Visible = true
+	if t < OUT + HANG then -- jumps out, slows down
+		local k = math.clamp(t / OUT, 0, 1)
+		local e = 1 - (1 - k) ^ 3
+		local p = c.p0:Lerp(c.p1, e)
+		f.Position = UDim2.fromOffset(p.X, p.Y - math.sin(k * math.pi) * 14)
+		c.sc.Scale = 0.3 + 0.85 * e
+		f.Rotation = c.spin * (1 - e)
+	else -- falls into the counter, faster and faster
+		local k = math.clamp((t - OUT - HANG) / FLY, 0, 1)
+		local e = k * k * (0.55 + 0.45 * k)
+		local a, b = c.p1:Lerp(c.mid, e), c.mid:Lerp(c.p2, e)
+		local p = a:Lerp(b, e)
+		f.Position = UDim2.fromOffset(p.X, p.Y)
+		c.sc.Scale = 1.15 - 0.5 * e
+		f.Rotation = -c.spin * 0.6 * e
+	end
+end
+
+-- n coins fly from a design-unit point (default: screen centre) to the money icon, which jumps at every landing.
 -- Only a picture: no number changes (v21: also used by Client/Tutorial)
 function Hud.FlyCoins(from: Vector2?, n: number, amount: number)
-	if not E.hud or not E.bl.Visible then return end
+	if not E.hud or not E.bl.Visible or (Theme.Calm() and not Hud.PreviewT) then return end
 	local target = cashIconPos()
 	local W, H = (ctx and ctx.W) or 1000, (ctx and ctx.H) or 560
 	local src = from or Vector2.new(W * 0.5, H * 0.5)
+	local kind = if amount >= 1e6 then "money" else "coin"
+	n = math.min(n, FLY_POOL)
 	for i = 1, n do
-		local c = getCoin()
-		local a = (i / n) * math.pi * 2
-		local spread = Vector2.new(math.cos(a), math.sin(a)) * (18 + (i % 3) * 10)
-		local p0 = src + spread
-		c.Position = UDim2.fromOffset(p0.X, p0.Y)
-		local sc = Theme.ScaleOf(c)
-		sc.Scale = 0.4
-		c.Visible = true
-		if Hud.PreviewT then
-			-- renderer: freeze the flight at t
-			local k = math.clamp(Hud.PreviewT - (i - 1) * 0.06, 0, 1)
-			local mid = (p0 + target) / 2 + Vector2.new(0, -60)
-			local q = (1 - k) * (1 - k) * p0 + 2 * (1 - k) * k * mid + k * k * target
-			c.Position = UDim2.fromOffset(q.X, q.Y)
-			sc.Scale = 1.1 - 0.4 * k
+		local c = getPiece(kind)
+		local a = (i / n) * math.pi * 2 + 0.6
+		local r = 44 + (i * 5 % 3) * 17
+		c.p0, c.p1, c.p2 = src, src + Vector2.new(math.cos(a) * r * 1.25, math.sin(a) * r * 0.8 - 12), target
+		c.mid = c.p1:Lerp(target, 0.45) + Vector2.new(0, -70 - (i % 3) * 26)
+		c.spin = if i % 2 == 0 then 50 else -40
+		c.t, c.gain, c.last, c.amount = -(i - 1) * GAP, nil, i == n, amount
+		if Hud.PreviewT then -- renderer: freeze the flight
+			poseFlight(c, (OUT + HANG + FLY) * math.clamp(Hud.PreviewT - (i - 1) * 0.06, 0, 1))
 		else
-			task.delay((i - 1) * 0.05, function()
-				Theme.Tween(sc, 0.15, { Scale = 1.1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-				local tw = Theme.Tween(c, 0.55, { Position = UDim2.fromOffset(target.X, target.Y) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-				tw.Completed:Connect(function()
-					c.Visible = false
-					if i == n then
-						Theme.Bounce(E.blMoneyIcon, 1.25)
-						pcall(function() -- v18: drawn bars jump out round the icon
-							(require(script.Parent.Parent:WaitForChild("Vfx", 5)) :: any).CashPop(E.hud, target.X, target.Y, 8, amount)
-						end)
-					end
-				end)
-			end)
+			poseFlight(c, c.t)
+			table.insert(flying, c)
 		end
 	end
 end
 
--- per-frame counter roll (0.4 s, ease out)
+local function stepFlight(dt: number)
+	for i = #flying, 1, -1 do
+		local c = flying[i]
+		c.t += dt
+		if c.t < OUT + HANG + FLY then
+			poseFlight(c, c.t)
+		else
+			table.remove(flying, i)
+			c.f.Visible = false
+			Theme.Punch(E.blMoneyIcon, if c.last then 0.3 else 0.12)
+			Theme.Punch(E.cashPill.Holder, if c.last then 0.14 else 0.045)
+			if c.gain then floater(c.gain) end
+			if c.last then
+				pcall(function() -- v18: drawn bars jump out round the icon
+					(require(script.Parent.Parent:WaitForChild("Vfx", 5)) :: any).CashPop(E.hud, c.p2.X, c.p2.Y, 8, c.amount)
+				end)
+			end
+		end
+	end
+end
+
+-- per-frame counter roll (ease out)
 local function stepCashRoll(dt: number)
 	if not roll then return end
 	roll.t += dt
-	local k = math.clamp(roll.t / 0.4, 0, 1)
+	local k = math.clamp(roll.t / ROLL, 0, 1)
 	k = 1 - (1 - k) * (1 - k)
 	local live = Store.Cash()
-	local to = math.max(roll.to, live)
+	local to = if roll.to > roll.from then math.max(roll.to, live) else live
 	cashShown = roll.from + (to - roll.from) * k
-	if roll.t >= 0.4 then
+	if roll.t >= ROLL then
 		roll = nil
 		cashShown = nil
 	end
@@ -593,6 +663,10 @@ local function watchCash(snap: any)
 			local src = if pendingSrc and os.clock() - pendingSrc.t < 2 then pendingSrc.p else nil
 			pendingSrc = nil
 			Hud.CashGain(delta, src)
+		elseif delta < -1 and mode ~= "snipe" and not Theme.Calm() then -- spent
+			roll = { from = cashShown or lastCashSeen :: number, to = now, t = 0 }
+			cashShown = (roll :: any).from
+			Theme.Punch(E.cashPill.Holder, -0.09)
 		end
 	end
 	lastCashSeen = now
@@ -804,6 +878,8 @@ end
 ----------------------------------------------------------------------------
 function Hud.Init(c)
 	ctx = c
+	E.fly = New("Frame", { Name = "Fly", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 8, Parent = c.root }) -- flying money: over the windows
+	noInput(E.fly)
 	local hud = New("Frame", { Name = "Hud", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = c.root })
 	E.hud = hud
 	buildScope(c.full)
@@ -860,9 +936,9 @@ function Hud.SetTopHidden(on: boolean, key: string?)
 		E.objective.Visible = objectiveShown()
 	end
 	if E.invite then
-		E.invite.Holder.Visible = inviteShown()
-		E.rewards.Holder.Visible = inviteShown()
-		E.event.Holder.Visible = eventShown()
+		show(E.invite.Holder, inviteShown(), 0, -90)
+		show(E.rewards.Holder, inviteShown(), 0, -90)
+		show(E.event.Holder, eventShown(), 0, -90)
 	end
 end
 
@@ -875,7 +951,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 
 	-- top-right lucky card
 	local cardW = 200
-	E.lucky.Position = UDim2.new(1, -8, 0, 4)
+	Theme.Place(E.lucky, "Position", UDim2.new(1, -8, 0, 4))
 
 	-- training stack: centred in the top-bar row when it clears the Roblox buttons and the lucky card
 	local maxW = math.min(TOP_W, W - 2 * math.max(freeL, cardW + 16))
@@ -888,7 +964,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 		ts = maxW / TOP_W
 	end
 	E.topScale.Scale = ts
-	E.top.Position = UDim2.new(0.5, 0, 0, topY)
+	Theme.Place(E.top, "Position", UDim2.new(0.5, 0, 0, topY))
 	E.topBottom = topY + TOP_H * ts + 2
 
 	-- "+15 ⊕ / shot": top left, fully on-screen just BELOW the Roblox top-bar row (never under its buttons)
@@ -916,26 +992,26 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	local rsc = ls * 74 / 60
 	E.leftScale.Scale = ls
 	E.rightScale.Scale = rsc
-	E.left.Position = UDim2.new(0, 10, 0, mid)
+	Theme.Place(E.left, "Position", UDim2.new(0, 10, 0, mid))
 	-- Pets lines up with Shop (the ADMIN button then with Index); not under the SERVER LUCK banner (.. 208)
 	local rTop = mid - 80 * ls
 	if not portrait then rTop = math.max(rTop, math.min(220, midBot - 130 * rsc)) end
-	E.right.Position = UDim2.new(1, -10, 0, rTop + 30 * rsc)
+	Theme.Place(E.right, "Position", UDim2.new(1, -10, 0, rTop + 30 * rsc))
 	E.rightColumn = not UserInputService.TouchEnabled and rTop + 200 * rsc <= midBot + 20 -- (touch: Roblox's jump button is below)
 	E.placeRight()
 
 	-- bottom rows
-	E.bl.Position = UDim2.new(0, 10, 0, H - 4)
+	Theme.Place(E.bl, "Position", UDim2.new(0, 10, 0, H - 4))
 	E.blPos = Vector2.new(10, H - 4)
 	local gearHit = math.max(0, tmin - 34)
 	E.gear.Btn.Position, E.gear.Btn.Size = UDim2.fromOffset(0, -gearHit / 2), UDim2.new(1, gearHit, 1, gearHit)
 	E.weather.Holder.Position = UDim2.new(1, -8, 0, H - 6)
 	E.t2Line.Holder.Position = UDim2.new(1, -8, 0, H - 6 - WEATHER_H - 7)
 	-- (portrait phones have no room beside the lucky card: under it)
-	E.invite.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128) else UDim2.new(1, -cardW - 14, 0, 10)
+	Theme.Place(E.invite.Holder, "Position", if portrait then UDim2.new(1, -8, 0, 128) else UDim2.new(1, -cardW - 14, 0, 10))
 	E.bossPill.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10) else UDim2.new(1, -cardW - 14, 0, 10 + INVITE_H + 9)
-	E.rewards.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10 + WEATHER_H + 12) else UDim2.new(1, -cardW - 14 - 150 - 10, 0, 10)
-	E.event.Holder.Position = if portrait then UDim2.new(1, -8, 0, 128 + 2 * INVITE_H + 10 + WEATHER_H + 22) else UDim2.new(1, -cardW - 14 - 200 - 12, 0, 10 + INVITE_H + 9)
+	Theme.Place(E.rewards.Holder, "Position", if portrait then UDim2.new(1, -8, 0, 128 + INVITE_H + 10 + WEATHER_H + 12) else UDim2.new(1, -cardW - 14 - 150 - 10, 0, 10))
+	Theme.Place(E.event.Holder, "Position", if portrait then UDim2.new(1, -8, 0, 128 + 2 * INVITE_H + 10 + WEATHER_H + 22) else UDim2.new(1, -cardW - 14 - 200 - 12, 0, 10 + INVITE_H + 9))
 	E.rewards.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	E.invite.Btn.Size = UDim2.new(1, 0, 0, math.max(INVITE_H, tmin))
 	Hotbar.Layout(W, H, H - 6)
@@ -946,13 +1022,14 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	E.objMaxW = math.min(640, W - (if portrait then 20 else 2 * 255)) -- (clear of the range pill and its gear)
 	Hotbar.Resized = function() -- (a second row of slots pushes the guide line up)
 		ctx.hotbar = Hotbar.Height()
+		Theme.Stop(E.objPill, "Position")
 		E.objPill.Position = UDim2.new(0.5, 0, 0, Hotbar.Top() - 14 - OBJ_H / 2)
 	end
 	Hotbar.Resized()
 	fitObjectivePill()
 
 	-- LEAVE
-	E.leave.Holder.Position = UDim2.new(0.5, 0, 0, if portrait then H - 98 else H - 14) -- (portrait: above the pills)
+	Theme.Place(E.leave.Holder, "Position", UDim2.new(0.5, 0, 0, if portrait then H - 98 else H - 14)) -- (portrait: above the pills)
 	E.leave.Holder.Size = UDim2.fromOffset(math.min(216, W * 0.35), math.max(58, tmin))
 
 	-- snipe zoom control on the left, clear of the header and the bottom
@@ -1005,7 +1082,7 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 	-- header: big white caps near the top of the circle
 	local hh = math.max(28, vp.Y * 0.068)
 	E.header.Size = UDim2.fromOffset(math.min(vp.X - 40, hh * 12), hh)
-	E.header.Position = UDim2.new(0.5, 0, 0.5, -r + hh * 0.9)
+	Theme.Place(E.header, "Position", UDim2.new(0.5, 0, 0.5, -r + hh * 0.9))
 	for _, st in ipairs(E.headerStrokes) do st.Thickness = math.max(2.5, hh * 0.09) end
 	if E.biomePill then
 		local ph = math.max(26, hh * 0.62)
@@ -1013,25 +1090,26 @@ function Hud.Layout(W: number, H: number, s: number, vp: Vector2, portrait: bool
 		E.biomePill.Holder.Position = UDim2.new(0.5, 0, 0.5, -r + hh * 0.9 + hh * 0.5 + ph * 0.75)
 	end
 	E.scopeR = r
+	E.laid = true
 end
 
 local function applyVisibility()
 	local snipe = mode == "snipe"
 	local base = mode == "base"
 	local train = mode == "train"
-	E.top.Visible = train and not topHidden()
+	show(E.top, train and not topHidden(), 0, -120)
 	E.objective.Visible = objectiveShown()
 	local playing = train and E.playing == true
 	E.perShot.Holder.Visible = train and not cine and not playing
-	E.lucky.Visible = not snipe
-	E.left.Visible = not snipe and not playing
-	E.right.Visible = not snipe and not (playing and ctx.portrait)
-	E.bl.Visible = not snipe and not playing
+	show(E.lucky, not snipe, 60, -130)
+	show(E.left, not snipe and not playing, -110, 0, 0.03)
+	show(E.right, not snipe and not (playing and ctx.portrait), 110, 0, 0.03)
+	show(E.bl, not snipe and not playing, -60, 100, 0.06)
 	E.weather.Holder.Visible = not snipe and (E.weather.FitText or "") ~= ""
 	E.bossPill.Holder.Visible = not snipe and (E.bossPill.FitText or "") ~= ""
-	E.invite.Holder.Visible = inviteShown()
-	E.rewards.Holder.Visible = inviteShown()
-	E.event.Holder.Visible = eventShown()
+	show(E.invite.Holder, inviteShown(), 0, -90)
+	show(E.rewards.Holder, inviteShown(), 0, -90)
+	show(E.event.Holder, eventShown(), 0, -90)
 	if not base then E.t2Line.Holder.Visible = false end
 	if not train or cine then
 		if t2Shown or E.t2.Visible then Hud._t2PopOut(true) end
@@ -1055,7 +1133,7 @@ function Hud.SetMode(m: string)
 	end
 	MiniGames.SetMode(m, cine)
 	E.snipe.Visible = m == "snipe" and not cine
-	E.leave.Holder.Visible = (m == "snipe" or m == "train" or m == "drop") and not cine -- "drop" = gun-drop intro (LEAVE cancels)
+	show(E.leave.Holder, (m == "snipe" or m == "train" or m == "drop") and not cine, 0, 110) -- "drop" = gun-drop intro (LEAVE cancels)
 	E.shoot.Holder.Visible = touch
 	local kb = hasKeyboard()
 	local pad = not touch and string.sub(UserInputService:GetLastInputType().Name, 1, 7) == "Gamepad"
@@ -1063,7 +1141,7 @@ function Hud.SetMode(m: string)
 	E.zIn:SetText(if kb then "W" else "+")
 	E.zOut:SetText(if kb then "S" else "-")
 	E.center.Visible = m == "snipe" and not cine
-	E.header.Visible = m == "snipe" and not cine
+	show(E.header, m == "snipe" and not cine, 0, -90)
 	refreshBiomePill()
 	if m ~= "snipe" then
 		E.scope.Visible = false
@@ -1123,8 +1201,10 @@ function refreshBiomePill()
 end
 
 function Hud.SetBiome(b: number?)
+	local was = curBiome
 	curBiome = if type(b) == "number" and Config.Biomes[b] then b else nil
 	refreshBiomePill()
+	if was and curBiome and was ~= curBiome and E.biomePill and E.biomePill.Holder.Visible then Theme.Punch(E.biomePill.Holder, 0.14) end
 end
 
 function Hud.SetAim(info: any)
@@ -1190,7 +1270,8 @@ function Hud.Step(dt: number, modal: boolean?)
 	clockT += dt
 	Hotbar.Step(dt, modal == true)
 	local snap = Store.Get()
-	-- v13: cash roll-up (per frame only while rolling) + gentle objective bob
+	-- flying money and the counter (per frame only while they move)
+	if #flying > 0 then stepFlight(dt) end
 	if roll then
 		stepCashRoll(dt)
 		local cm0 = tonumber(snap and snap.cashMul) or 1
@@ -1205,7 +1286,7 @@ function Hud.Step(dt: number, modal: boolean?)
 			local txt = if call then "!" elseif n > 99 then "99+" else tostring(n)
 			if E.eggBadgeText.Text ~= txt then
 				E.eggBadgeText.Text = txt
-				if Gloss.Tier() ~= "OFF" then Theme.Bounce(E.eggBadge, 1.35) end
+				Theme.Bounce(E.eggBadge, 1.35)
 			end
 		end
 	end
@@ -1222,7 +1303,7 @@ function Hud.Step(dt: number, modal: boolean?)
 				Hud._t2PopOut(false)
 			elseif clockT >= t2AnimUntil then
 				-- the one idle motion of the HUD: a free boost that can be claimed wiggles
-				E.t2.Rotation = if Gloss.Tier() == "OFF" then 0 else math.sin(clockT * 9) * 5 * math.max(0, math.sin(clockT * 2.2))
+				E.t2.Rotation = if Theme.Calm() then 0 else math.sin(clockT * 9) * 5 * math.max(0, math.sin(clockT * 2.2))
 			end
 		elseif t2PopNext and clockT >= t2PopNext and not topHidden() then
 			if not t2Active and t2Ready then
@@ -1274,7 +1355,7 @@ function Hud.Step(dt: number, modal: boolean?)
 		end
 		objSeen = true
 		E.objective.Text = objText
-		if objText ~= "" and Gloss.Tier() ~= "OFF" then Theme.Pop(E.objPill, 0.35, 0.6) end
+		if objText ~= "" then Theme.Enter(E.objPill, { from = 0.5, dy = 20 }) end
 	end
 	E.objective.Visible = objectiveShown()
 	fitObjectivePill()
@@ -1348,7 +1429,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	-- lucky snipe charge banked (on) / used up (off)
 	if lastLuckyReady ~= nil and ready ~= lastLuckyReady then
 		Theme.Sound(if ready then "lucky_on" else "lucky_off")
-		if ready and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.luckyClover, 1.3) end
+		if ready then Theme.Bounce(E.luckyClover, 1.3) end
 	end
 	lastLuckyReady = ready
 	-- lucky card: "N READY" (full bar) when charges are banked, else the way to the next free charge: "N TO GO"
@@ -1404,16 +1485,16 @@ function Hud.Step(dt: number, modal: boolean?)
 	if ft ~= E.inviteText then
 		E.inviteText = ft
 		E.invite:SetText(ft)
-		if fn > 0 and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.invite.Holder, 1.2) end
+		if fn > 0 then Theme.Bounce(E.invite.Holder, 1.2) end
 	end
-	E.invite.Holder.Visible = inviteShown()
-	E.rewards.Holder.Visible = inviteShown()
+	show(E.invite.Holder, inviteShown(), 0, -90)
+	show(E.rewards.Holder, inviteShown(), 0, -90)
 	MiniGames.SetAllowed((tonumber(snap.tutorial) or 5) >= 5 and Hud.Line == nil)
 	E.eventOn = type(snap.ev) == "table" and (tonumber(snap.tutorial) or 5) >= 2
-	E.event.Holder.Visible = eventShown()
+	show(E.event.Holder, eventShown(), 0, -90)
 	local ca = if type(snap.ev) == "table" then Config.Format(tonumber(snap.ev.candy) or 0) else "0"
 	if ca ~= E.candyText then
-		if E.candyText and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.eventCandy.Holder, 1.25) end
+		if E.candyText then Theme.Bounce(E.eventCandy.Holder, 1.25) end
 		E.candyText = ca
 		E.eventCandy:SetText(ca)
 	end
@@ -1422,7 +1503,16 @@ function Hud.Step(dt: number, modal: boolean?)
 	if wait ~= E.rewardsWait then
 		E.rewardsWait = wait
 		E.rewardsBadge.Visible = wait
-		if wait and Gloss.Tier() ~= "OFF" then Theme.Bounce(E.rewards.Holder, 1.2) end
+		if E.stopNudge then E.stopNudge() E.stopNudge = nil end
+		if wait then -- a few times, then it only wears its red mark
+			Theme.Punch(E.rewards.Holder, 0.2)
+			local n = 0
+			E.stopNudge = Theme.Nudge(E.rewards.Holder, 4, 9, function()
+				if n >= 5 or not E.rewards.Holder.Visible then return false end
+				n += 1
+				return true
+			end)
+		end
 	end
 end
 

@@ -39,6 +39,8 @@ for _, h in ipairs({ 2, 7, 20 }) do cases["impact " .. h] = function() Vfx.Impac
 for i = 1, #Config.Dummies do cases["train " .. i] = function() for _ = 1, 31 do Vfx.TrainHit(at, i, true) FRAME() end end end
 for n = 1, 3 do cases["crack " .. n] = function() Vfx.EggCrack(at, n, 2, Color3.new(1, 1, 0)) end end
 cases.miss = function() Vfx.Miss(at) end
+cases.miss2 = function() Vfx.Miss(V(0, 0, 0), nil, V(0, -0.1, -1)) Vfx.Miss(V(40, 6, 0), nil, V(1, 0, -1)) end
+cases.near = function() Vfx.NearMiss(at, V(0, 0, -1), 4) end
 cases.far = function() Vfx.TooFar(at) end
 cases.slow = function() Vfx.TooSlow(at) end
 cases.hoop = function() Vfx.Hoop(at, V(0, 0, -1), 5) end
@@ -121,6 +123,44 @@ RUN(2)
 check(Vfx.TrainHit(at, 1, true) == 1 and Vfx.TrainHit(at, 1, true) == 2 and Vfx.TrainHit(at, 1, false) == 0 and Vfx.TrainHit(at, 1, true) == 3, "taps build the combo, auto fire does not")
 RUN(1.5)
 check(Vfx.TrainHit(at, 1, true) == 1, "a pause ends the combo")
+-- v28 the dummy on its spring: leans away from the shot, whips back past upright, ends exactly where it stood, any tier / tap rate
+do
+	RUN(3)
+	local d = Instance.new("Model")
+	local function part(n, y, h)
+		local p = Instance.new("Part")
+		p.Name, p.Size, p.CFrame, p.Anchored, p.Parent = n, V(2, h, 2), CFrame.new(10, y, 5) * CFrame.Angles(0, 0.4, 0), true, d
+		return p
+	end
+	local base, body, head = part("Base", 0.25, 0.5), part("Body", 3, 5), part("Head", 6.5, 2)
+	d.Parent = workspace
+	local r0, h0 = body.CFrame, head.CFrame
+	local function off(a, b) return (a.p - b.p).Magnitude + (a.x - b.x).Magnitude + (a.y - b.y).Magnitude end
+	Tier.Set("Full")
+	for _, gap in ipairs({ 0.11, 0.2, 0.45, 3 }) do
+		local fwd, back, tilt = 0, 0, 0
+		for i = 1, 30 do
+			Vfx.DummyHit(d, V(0, -0.3, -1), if i % 5 == 0 then 2.3 else 1)
+			for _ = 1, math.floor(gap * 60) do
+				FRAME()
+				fwd, back = math.min(fwd, head.CFrame.p.Z - 5), math.max(back, head.CFrame.p.Z - 5)
+				tilt = math.max(tilt, math.deg(math.acos(math.clamp(head.CFrame.y.Y, -1, 1))))
+				check(off(base.CFrame, CFrame.new(10, 0.25, 5) * CFrame.Angles(0, 0.4, 0)) < 1e-9, "the foot stays planted")
+			end
+		end
+		print(string.format("dummy, a tap every %.2f s: head %.2f back, %.2f forward, tips %.0f degrees", gap, -fwd, back, tilt))
+		check(fwd < -0.6 and tilt < 60, "hits throw the dummy back, and not over")
+		if gap > 0.4 then check(back > 0.2, "it whips past upright") end
+		RUN(4)
+		check(body.CFrame == r0 and head.CFrame == h0 or off(body.CFrame, r0) + off(head.CFrame, h0) == 0, "back at rest, exactly")
+		check(Vfx.Stats().live == 0, "the spring sleeps")
+	end
+	Vfx.DummyHit(d, V(0, 0, -1), 1) RUN(0.1)
+	d:Destroy() RUN(0.2)
+	check(Vfx.Stats().live == 0, "dummy replaced in the middle of a swing")
+	Vfx.DummyHit(nil, V(0, 0, -1), 1) Vfx.DummyHit(d, V(0, 0, -1), 1)
+	check(Vfx.Stats().live == 0, "no dummy, nothing happens")
+end
 -- cost of the heaviest moment
 RUN(3)
 Vfx.Catch(at, { rarity = 12, height = 6, ground = 0, color = Color3.new(1, 0, 0) }) Vfx.Swirl(at, { rarity = 12 })

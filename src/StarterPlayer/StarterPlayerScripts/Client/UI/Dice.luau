@@ -660,9 +660,9 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 				wait1, core = mod.HatchTiming(sp and sp.rarity, z)
 			end
 			if core > 0 then
-				white(parent, if calm then 0.2 else 0.6, 0.03, 0.22) -- a short blink, the big white comes with the monster
+				white(parent, if calm then 0.2 else 0.7, 0.03, 0.18) -- a short blink, the big white comes with the monster
 			else
-				white(parent, if calm then 0.45 else 0.96, 0.12, 0.5)
+				white(parent, if calm then 0.45 else 0.96, 0.11, if calm then 0.5 else 0.26) -- gone in time to see the pieces fly
 			end
 			stage(ctx, "hatch", result)
 			Theme.Sound("egg_hatch")
@@ -672,7 +672,7 @@ function Dice.Play(parent: Instance, result: any, ctxArg: any?)
 				while layer.Parent and not live.dead and os.clock() - t0 < wait1 and not (skip and core > 0) do
 					if core > 0 and os.clock() - t0 >= core then
 						core = 0
-						white(parent, if calm then 0.45 else 0.96, 0.14, 0.5)
+						white(parent, if calm then 0.45 else 0.96, 0.13, if calm then 0.5 else 0.32)
 						Theme.Sound("egg_burst", 1.1, 1.3)
 					end
 					RunService.RenderStepped:Wait()

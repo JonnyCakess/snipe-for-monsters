@@ -6,13 +6,14 @@
 -- (Cinematic requires ModeController, ModeController requires this): everything mode-related comes in as callbacks.
 --
 -- Timeline (all client side; the Shoot RF is invoked IN PARALLEL by ModeController at the moment of the shot):
---   flight   T = clamp(0.45 + dist * 0.0033, 0.5, 1.2) s. Fast for the first ~72 % of the distance, then a smooth
---            drop to 0.3x speed (slow motion) for the last part. Only the bullet + camera slow down; the world
---            keeps its normal speed. The last ~45 % of the path bends onto the monster's CURRENT hit point (it walks
---            on), so the bullet never misses visually. Camera: blends out of the scope in 0.2 s into a chase
---            position behind / beside the bullet that slowly spirals round it (slight roll), FOV +12.
---   impact   freeze-frame 0.08 s, drawn impact star by monster size + bricks (Vfx.Impact), impact thud, camera shake.
---   hold     the camera follows the monster (small pull-back + wobble) until ModeController resolves the result
+--   flight   T = clamp(0.45 + dist * 0.0033, 0.5, 1.2) s. v28: the camera holds its breath for LAUNCH s (the view tightens
+--            while the bullet is already gone), then is torn after it, falls behind and catches up. The last 22-30 studs are
+--            in slow motion (SLOW_K x speed): wide view -> narrow one, the camera drops to the bullet's side and looks
+--            along it at the monster. Only the bullet + camera slow down. The last ~45 % of the path bends onto the
+--            monster's CURRENT hit point (it walks on), so the bullet never misses visually.
+--   impact   hit stop FREEZE s: monster and camera stand still, the view punches in, Vfx.Impact draws the star.
+--   hold     the monster is thrown back off its feet and rocks (KNOCK, drawn over WildRenderer's pose), the camera recoils on
+--            a damped spring and follows it until ModeController resolves the result
 --            (ReadyForResult() = 0.3 s after the impact). Resolve(true) = catch: wait for Cinematic's
 --            TakeHandoff() (max 2.5 s, else fly back). Resolve(false) = linger 0.4 s on the feedback text,
 --            then fly back into the scope in 0.45 s (live scope pose from opts.getReturn()).
@@ -88,11 +89,16 @@ local BulletCam = {}
 ----------------------------------------------------------------------------
 local RENDER_NAME = "SFM_BulletCam"
 local T_BASE, T_PER_STUD, T_MIN, T_MAX = 0.45, 0.0033, 0.5, 1.2
-local SLOW_FROM, SLOW_TO, SLOW_K = 0.72, 0.8, 0.3 -- speed ramps from 1 to SLOW_K between these path fractions
+local SLOW_FROM, SLOW_K, SLOW_RAMP = 0.72, 0.22, 0.05 -- v28: slow motion speed, and the path share in which it is reached
+local SLOW_STUDS = 24 -- length of the slow part (a share of 14 .. 34 % of the path)
 local HOME_FROM = 0.55 -- from this path fraction on, the aim point bends onto the monster's current hit point
-local BLEND_IN = 0.2 -- scope -> chase camera blend
-local FOV_ADD = 12 -- FOV widening during the fast part (half of it left during the slow motion)
-local FREEZE = 0.08 -- impact freeze-frame
+local LAUNCH = 0.05 -- the camera stays in the scope this long after the shot
+local BLEND_IN = 0.2 -- scope -> chase camera blend (starts after LAUNCH)
+local FOV_ADD = 15 -- FOV widening during the fast part
+local FOV_SLOW = -9 -- and the narrow view of the slow motion
+local FOV_HOLD = 4 -- after the impact
+local FREEZE = 0.09 -- impact hit stop
+local KNOCK_T = 0.75 -- the monster is back on its path after this long
 local IMPACT_BEAT = 0.3 -- after the impact before the result is shown
 local FAIL_LINGER = 0.4 -- after a failed result before flying back
 local RETURN_TIME = 0.45 -- fly back into the scope
@@ -105,7 +111,6 @@ local LANE_HALF = (Config.Layout and tonumber(Config.Layout.LaneHalf)) or 40
 local BRASS = Color3.fromRGB(214, 168, 62)
 local BRASS_DARK = Color3.fromRGB(150, 104, 34)
 local TIP = Color3.fromRGB(255, 236, 150)
-local INK = Color3.fromRGB(17, 12, 26)
 local HOOPS = 6 -- drawn hoops left behind on the fast part of the path
 
 -- sounds (added to Effects' bank; Config.SoundIds overrides still apply). Built-in client files only.
@@ -122,22 +127,30 @@ pcall(function()
 	end
 end)
 
--- normalised path time: integral of du / speedMul(u) over 0..1 (constant, computed once)
 local function smooth01(x: number): number
 	x = math.clamp(x, 0, 1)
 	return x * x * (3 - 2 * x)
 end
 
-local function speedMul(u: number): number
-	return 1 + (SLOW_K - 1) * smooth01((u - SLOW_FROM) / (SLOW_TO - SLOW_FROM))
+-- speed along the path for a slow part that starts at `from`
+local function speedMul(u: number, from: number?): number
+	return 1 + (SLOW_K - 1) * smooth01((u - (from or SLOW_FROM)) / SLOW_RAMP)
 end
 
-local PATH_TIME = 0
-do
-	local n = 400
+-- normalised path time: integral of du / speedMul(u) over 0..1
+local function pathTime(from: number?): number
+	local n, sum = 120, 0
 	for i = 1, n do
-		PATH_TIME += (1 / n) / speedMul((i - 0.5) / n)
+		sum += (1 / n) / speedMul((i - 0.5) / n, from)
 	end
+	return sum
+end
+
+local function reducedMotion(): boolean
+	local ok, on = pcall(function()
+		return (game:GetService("GuiService") :: any).ReducedMotionEnabled
+	end)
+	return ok and on == true
 end
 
 ----------------------------------------------------------------------------
@@ -222,6 +235,87 @@ function BulletCam.GroundOf(w): Vector3?
 	return f and f.Position or nil
 end
 
+----------------------------------------------------------------------------
+-- v28 KNOCK: hit stop and knock-back of the monster that was hit. WildRenderer poses it every Heartbeat; we lay our own
+-- movement over that pose right before the frame is drawn. A part that WildRenderer has not written since our last
+-- write still carries our offset, so its clean pose is remembered (base) and always used as the start.
+----------------------------------------------------------------------------
+local function near(a: CFrame, b: CFrame): boolean
+	return (a.Position - b.Position).Magnitude < 1e-3 and (a.LookVector - b.LookVector).Magnitude < 1e-3
+end
+
+local function knockStart(s, w, ground: Vector3?, dir: Vector3, tall: number, calm: boolean)
+	local model = type(w) == "table" and w.model or nil
+	if not ground or typeof(model) ~= "Instance" or not model.Parent then
+		return
+	end
+	local parts, base, wrote = {}, {}, {}
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(parts, d)
+			table.insert(base, d.CFrame)
+		end
+	end
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	flat = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+	s.knock = {
+		parts = parts, base = base, wrote = wrote, stop = table.clone(base), foot = ground,
+		dir = flat, look = CFrame.lookAt(Vector3.zero, flat),
+		-- big ones hardly move, small ones fly
+		push = math.clamp(3.4 - tall * 0.09, 1.2, 3) * (if calm then 0.5 else 1),
+		hop = math.clamp(2.2 - tall * 0.06, 0.6, 1.9) * (if calm then 0.4 else 1),
+		lean = math.rad(math.clamp(38 - tall * 0.9, 14, 34)) * (if calm then 0.4 else 1),
+	}
+end
+
+-- how far it is thrown at time t after the hit stop: along the shot, up, and tipped over backwards
+local function knockAt(k, t: number): (Vector3, number)
+	local out = 1 - (1 - math.clamp(t / 0.16, 0, 1)) ^ 3
+	local back = 1 - smooth01((t - 0.3) / (KNOCK_T - 0.3))
+	local up = if t < 0.24 then math.sin(t / 0.24 * math.pi) elseif t < 0.36 then 0.22 * math.sin((t - 0.24) / 0.12 * math.pi) else 0
+	local lean = math.exp(-t * 5.5) * math.sin(t * 13) * 1.55 * back -- tips over, swings back past upright, settles
+	return k.dir * (k.push * out * back) + Vector3.new(0, k.hop * up, 0), k.lean * lean
+end
+
+local function knockStep(s, t: number) -- t < 0: hit stop
+	local k = s.knock
+	if not k then
+		return
+	end
+	local w = s.wild
+	if s.resolved == "ok" or t >= KNOCK_T or w.removed or not w.model or not w.model.Parent then
+		if not w.removed and s.resolved ~= "ok" then -- leave it exactly as WildRenderer had it
+			for i, p in ipairs(k.parts) do
+				if k.wrote[i] and near(p.CFrame, k.wrote[i]) then
+					p.CFrame = k.base[i]
+				end
+			end
+		end
+		s.knock = nil
+		return
+	end
+	local move, lean = Vector3.zero, 0
+	if t >= 0 then
+		move, lean = knockAt(k, t)
+	end
+	local f = wildFrame(w)
+	local foot = f and f.Position or k.foot
+	local K = CFrame.new(foot + move) * k.look * CFrame.Angles(-lean, 0, 0) * k.look:Inverse() * CFrame.new(-foot)
+	local cfs = table.create(#k.parts)
+	for i, p in ipairs(k.parts) do
+		local cur = p.CFrame
+		if not (k.wrote[i] and near(cur, k.wrote[i])) then
+			k.base[i] = cur
+		end
+		cfs[i] = if t < 0 then k.stop[i] else K * k.base[i]
+	end
+	local ok = pcall(function()
+		workspace:BulkMoveTo(k.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end)
+	k.wrote = if ok then cfs else {}
+	k.move = Vector3.new(move.X, 0, move.Z)
+end
+
 local function newPart(name: string, color: Color3, material: Enum.Material, parent: Instance): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -238,67 +332,55 @@ local function newPart(name: string, color: Color3, material: Enum.Material, par
 	return p
 end
 
--- LEGO bullet: brass 1x1 "brick" body with a stud on top, a darker rim at the back and a glowing neon tip.
--- Front = -Z (CFrame.lookAt). Returns { folder, parts = {Part}, offs = {CFrame}, light, trail }
+-- LEGO bullet: a studded brass case, a darker rim at the back and a stepped nose in the gun's colour, with one short clean
+-- streak behind it (v28: the long black trail hid the monster and the bullet from the camera behind it).
+-- Front = -Z (CFrame.lookAt). Returns { folder, parts = {Part}, offs = {CFrame}, light, tail }
 local function buildBullet(color: Color3?, gun: any)
 	local folder = Instance.new("Folder")
 	folder.Name = "ClientBulletCam"
-	local body = newPart("Body", BRASS, Enum.Material.SmoothPlastic, folder)
-	body.Size = Vector3.new(0.65, 0.65, 1.3)
-	body.Reflectance = 0.25
-	local stud = newPart("Stud", BRASS, Enum.Material.SmoothPlastic, folder)
-	stud.Shape = Enum.PartType.Cylinder
-	stud.Size = Vector3.new(0.15, 0.4, 0.4) -- cylinder axis = X: rotated upright below
-	stud.Reflectance = 0.25
-	local rim = newPart("Rim", BRASS_DARK, Enum.Material.SmoothPlastic, folder)
-	rim.Size = Vector3.new(0.76, 0.76, 0.2)
-	local tip = newPart("Tip", (color or TIP):Lerp(Color3.new(1, 1, 1), 0.45), Enum.Material.Neon, folder)
-	tip.Shape = Enum.PartType.Ball
-	tip.Size = Vector3.new(0.62, 0.62, 0.62)
+	local look = vfx("GunLook", gun)
+	local paint = (look and look.a) or color or TIP
+	local body = newPart("Body", BRASS, Enum.Material.Plastic, folder)
+	body.Size = Vector3.new(0.75, 0.75, 1.9)
+	body.Reflectance = 0.15
+	for _, face in ipairs({ "TopSurface", "BottomSurface", "LeftSurface", "RightSurface", "BackSurface" }) do
+		(body :: any)[face] = Enum.SurfaceType.Studs
+	end
+	local rim = newPart("Rim", BRASS_DARK, Enum.Material.Plastic, folder)
+	rim.Size = Vector3.new(0.96, 0.96, 0.26)
+	rim.BackSurface = Enum.SurfaceType.Studs
+	local nose = newPart("Nose", paint, Enum.Material.Plastic, folder)
+	nose.Size = Vector3.new(0.62, 0.62, 0.6)
+	local tip = newPart("Tip", paint:Lerp(Color3.new(1, 1, 1), 0.4), Enum.Material.Plastic, folder)
+	tip.Size = Vector3.new(0.34, 0.34, 0.45)
 	local light = Instance.new("PointLight")
 	light.Color = TIP
-	local look = vfx("GunLook", gun)
 	light.Brightness = 0.8 -- only so the brass reads in dark zones
 	light.Range = 6
-	light.Parent = tip
-	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, 0.42, 0.6)
-	a0.Parent = body
-	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -0.42, 0.6)
-	a1.Parent = body
-	-- two flat trails: the ink edge, and the gun's colour inside it
-	local trails = {}
-	for i = 1, 2 do
-		local p0, p1 = a0, a1
-		if i == 2 then
-			p0, p1 = Instance.new("Attachment"), Instance.new("Attachment")
-			p0.Position, p1.Position = Vector3.new(0, 0.24, 0.5), Vector3.new(0, -0.24, 0.5)
-			p0.Parent, p1.Parent = body, body
-		end
-		local tr = Instance.new("Trail")
-		tr.Attachment0, tr.Attachment1 = p0, p1
-		tr.FaceCamera = true
-		tr.LightEmission, tr.LightInfluence = 0, 0
-		tr.Lifetime = 0.2
-		tr.MinLength = 0
-		tr.Color = ColorSequence.new(if i == 1 then INK else (look and look.a) or color or Color3.fromRGB(255, 196, 60))
-		tr.Transparency = NumberSequence.new(0)
-		tr.WidthScale = NumberSequence.new(1, 0)
-		tr.Parent = body
-		trails[i] = tr
-	end
+	light.Parent = body
+	-- the streak has a fixed length (a Trail at this speed would reach past the camera and hide everything)
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.CFrame = CFrame.new(0, 0, 1.1) * CFrame.Angles(0, -math.pi / 2, 0)
+	a1.CFrame = CFrame.new(0, 0, 4) * CFrame.Angles(0, -math.pi / 2, 0)
+	a0.Parent, a1.Parent = body, body
+	local tail = Instance.new("Beam")
+	tail.Attachment0, tail.Attachment1 = a0, a1
+	tail.FaceCamera = true
+	tail.LightEmission, tail.LightInfluence = 0, 0
+	tail.Color = ColorSequence.new(paint:Lerp(Color3.new(1, 1, 1), 0.45))
+	tail.Transparency = NumberSequence.new(0)
+	tail.Width0, tail.Width1 = 0.62, 0
+	tail.CurveSize0, tail.CurveSize1 = 0, 0
+	tail.Segments = 1
+	tail.Enabled = true
+	tail.Parent = body
 	return {
 		folder = folder,
-		parts = { body, stud, rim, tip },
-		offs = {
-			CFrame.identity,
-			CFrame.new(0, 0.4, 0.2) * CFrame.Angles(0, 0, math.pi / 2),
-			CFrame.new(0, 0, 0.65),
-			CFrame.new(0, 0, -0.68),
-		},
+		parts = { body, rim, nose, tip },
+		offs = { CFrame.identity, CFrame.new(0, 0, 0.95), CFrame.new(0, 0, -1.2), CFrame.new(0, 0, -1.7) },
 		light = light,
-		trail = trails[2],
+		tail = tail,
+		tailEnd = a1,
 	}
 end
 
@@ -322,6 +404,7 @@ local function hideBullet(b)
 		p.Transparency = 1
 	end
 	b.light.Enabled = false
+	b.tail.Enabled = false
 end
 
 -- letterbox bars + skip hint (below the game UI: DisplayOrder 3 < 4/5)
@@ -394,8 +477,9 @@ local tokenCounter = 0
 
 local cleanup: (reason: string) -> ()
 
--- chase camera behind / beside the bullet, spiralling slowly round the flight line
-local function chaseCF(pos: Vector3, dir: Vector3, u: number): CFrame
+-- chase camera. Fast part: straight behind the bullet, which first runs away from it and is then caught up with (lag 1 -> 0).
+-- Slow part: down to the bullet's side, so the bullet is big in front and the monster stands behind it.
+local function chaseCF(pos: Vector3, dir: Vector3, u: number, s): CFrame
 	local right = dir:Cross(Vector3.yAxis)
 	if right.Magnitude < 0.05 then
 		right = Vector3.xAxis
@@ -403,11 +487,13 @@ local function chaseCF(pos: Vector3, dir: Vector3, u: number): CFrame
 		right = right.Unit
 	end
 	local upv = right:Cross(dir).Unit
-	local phi = 0.55 + 1.7 * u -- right-above -> left-above
-	local slow = smooth01((u - SLOW_FROM) / (1 - SLOW_FROM))
-	local r = 2.6 - 0.6 * u
-	local back = 6.5 + 3.5 * slow -- pulls back in the slow motion so the monster fits the frame
-	local p = pos - dir * back + (right * math.cos(phi) + upv * math.sin(phi)) * r
+	local slow = smooth01((u - s.slowFrom) / math.max(0.05, 1 - s.slowFrom))
+	local lag = (1 - smooth01(u / (s.slowFrom * 0.8)))
+	local phi = 1.15 - 1.0 * smooth01(u / s.slowFrom) + 0.35 * slow -- above -> beside it
+	local r = 2.3 + 0.9 * slow
+	local back = 5.5 + 6 * lag + (s.stand - 5.5) * slow -- and far enough away for a big monster
+	local side = s.side
+	local p = pos - dir * back + (right * (math.cos(phi) * side) + upv * math.sin(phi)) * r
 	-- never under the floor / inside the canyon walls
 	if p.Y < 1.2 then
 		p = Vector3.new(p.X, 1.2, p.Z)
@@ -416,7 +502,7 @@ local function chaseCF(pos: Vector3, dir: Vector3, u: number): CFrame
 		p = Vector3.new(math.sign(p.X) * (LANE_HALF - 1), p.Y, p.Z)
 	end
 	local look = pos + dir * (12 - 6 * u)
-	local roll = math.rad(-7 + 14 * u)
+	local roll = math.rad((-9 + 15 * smooth01(u / s.slowFrom) - 4 * slow) * side) * s.calmK
 	return CFrame.lookAt(p, look) * CFrame.Angles(0, 0, roll)
 end
 
@@ -445,7 +531,7 @@ local function doImpact(s, now: number, target: Vector3, dir: Vector3, camCF: CF
 	local up = CFrame.lookAt(camCF.Position, camCF.Position + camCF.LookVector)
 	local rel = up:ToObjectSpace(camCF)
 	s.impactRoll = math.atan2(rel.RightVector.Y, rel.RightVector.X) -- faded out during the hold
-	s.shake = 1
+	s.fovHit = workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView or s.fov0
 	if s.bullet then
 		placeBullet(s.bullet, CFrame.lookAt(target, target + dir))
 		hideBullet(s.bullet)
@@ -466,10 +552,8 @@ local function doImpact(s, now: number, target: Vector3, dir: Vector3, camCF: CF
 	end)
 	local sp = type(s.wild) == "table" and Config.Species[s.wild.s] or nil
 	local model = type(s.wild) == "table" and s.wild.model or nil
-	local tall = 6
-	pcall(function()
-		tall = model:GetExtentsSize().Y
-	end)
+	local tall = s.tall
+	knockStart(s, s.wild, s.impactGround, dir, s.tall, s.calmK < 1)
 	vfx("FlightLines", false)
 	vfx("Impact", target - dir * 0.6, { height = tall, color = sp and sp.color, color2 = sp and sp.color2, gun = s.gun, model = model,
 		ground = s.impactGround and s.impactGround.Y or nil, dir = dir })
@@ -518,7 +602,7 @@ local function step(dt: number)
 		if s.skip then
 			s.u = 1
 		else
-			s.u = math.min(1, s.u + s.v * speedMul(s.u) * sdt)
+			s.u = math.min(1, s.u + s.v * speedMul(s.u, s.slowFrom) * sdt)
 		end
 		local u = s.u
 		local target = currentTarget(s)
@@ -526,21 +610,27 @@ local function step(dt: number)
 		local d = aim - s.from
 		local dir = if d.Magnitude > 1e-3 then d.Unit else s.dir0
 		local pos = s.from + d * u
-		s.spin += sdt * 18 * speedMul(u)
+		s.spin += sdt * 18 * speedMul(u, s.slowFrom)
 		if s.bullet then
 			placeBullet(s.bullet, CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, 0, s.spin))
 		end
 		local t = now - s.t0
-		local chase = chaseCF(pos, dir, u)
-		local cf = s.cam0:Lerp(chase, smooth01(t / BLEND_IN))
-		local slow = smooth01((u - SLOW_FROM) / (SLOW_TO - SLOW_FROM))
+		local chase = chaseCF(pos, dir, u, s)
+		local k = math.clamp((t - LAUNCH) / BLEND_IN, 0, 1)
+		local cf = s.cam0:Lerp(chase, if u >= 1 then 1 else k * k * k * (k * (k * 6 - 15) + 10)) -- held, then torn after it
+		local slow = smooth01((u - s.slowFrom) / 0.12)
+		if s.bullet then
+			s.bullet.tailEnd.CFrame = CFrame.new(0, 0, 4 - 1.9 * slow) * CFrame.Angles(0, -math.pi / 2, 0)
+		end
 		cam.CFrame = cf
-		cam.FieldOfView = s.fov0 + FOV_ADD * smooth01(t / 0.25) * (1 - 0.5 * slow)
-		Effects.Loop("bullet_whoosh", 1, 0.8 + 0.9 * u, 10)
+		local wide = smooth01((t - LAUNCH) / 0.16)
+		cam.FieldOfView = s.fov0 - 3 * smooth01(t / LAUNCH) * (1 - wide) + (FOV_ADD * wide * (1 - slow) + FOV_SLOW * slow) * s.calmK
+		-- the whoosh climbs with the speed and sinks away in the slow motion
+		Effects.Loop("bullet_whoosh", 1 - 0.45 * slow, (0.9 + 0.8 * math.min(1, u / s.slowFrom)) * (1 - 0.55 * slow), 14)
 		-- drawn hoops on the fast part, speed lines at the edges of the screen; both gone in the slow motion
-		vfx("FlightLines", u > 0.06 and u < SLOW_FROM, s.color)
-		local nth = math.floor(u / SLOW_FROM * HOOPS)
-		if nth > s.hoop and nth < HOOPS and not s.skip then
+		vfx("FlightLines", u > 0.06 and u < s.slowFrom, s.color)
+		local nth = math.floor(u / s.slowFrom * HOOPS)
+		if nth > s.hoop and nth <= HOOPS and not s.skip then
 			s.hoop = nth
 			vfx("Hoop", pos + dir * 2, dir, s.gun)
 		end
@@ -553,23 +643,24 @@ local function step(dt: number)
 	-- after the impact: follow the monster (it keeps walking), small pull-back, wobble + decaying shake
 	local since = now - (s.tImpact or now)
 	local target = currentTarget(s)
+	knockStep(s, since - FREEZE)
 	local base: CFrame
 	if since < FREEZE then
-		base = s.impactCam -- freeze-frame
+		base = s.impactCam -- hit stop
 	else
-		s.shake *= math.exp(-sdt * 9)
-		local pull = smooth01((since - FREEZE) / 1.2) * 3
+		local a = since - FREEZE
+		-- recoil: thrown back along the line of sight, over the end point and back onto it
+		local pull = (3.2 * (1 - math.exp(-a * 9) * (math.cos(a * 15) + 0.3 * math.sin(a * 15)))) * smooth01(a / 0.12) + 0.8 * smooth01(a / 1.2)
 		local off = s.camOff + (if s.camOff.Magnitude > 0.1 then s.camOff.Unit * pull else Vector3.zero)
 		local want = target + off
-		s.followPos = s.followPos:Lerp(want, 1 - math.exp(-sdt * 10))
+		s.followPos = s.followPos:Lerp(want, 1 - math.exp(-sdt * 14))
 		-- the view eases from the impact line of sight onto the monster's hit point
-		local lk = 1 - smooth01((since - FREEZE) / 1.0)
+		local lk = 1 - smooth01(a / 1.0)
+		-- one clean jolt that dies away (up, and a lean to the side), no random jitter
+		local jolt = math.exp(-a * 9) * s.calmK
 		base = CFrame.lookAt(s.followPos, target + s.lookOff * lk)
-			* CFrame.Angles(0, 0, (s.impactRoll or 0) * lk + math.sin(now * 2.6) * 0.012 * (1 - lk))
-		if s.shake > 0.01 then
-			local a = s.shake * 0.03
-			base *= CFrame.Angles(s.rng:NextNumber(-a, a), s.rng:NextNumber(-a, a), s.rng:NextNumber(-a, a) * 0.5)
-		end
+			* CFrame.Angles(math.rad(1.4) * math.sin(a * 31) * jolt, 0,
+				(s.impactRoll or 0) * lk + math.rad(2.6) * s.side * math.sin(a * 23) * jolt + math.sin(now * 2.6) * 0.012 * (1 - lk) * s.calmK)
 	end
 
 	if s.phase == "impact" and since >= FREEZE then
@@ -598,7 +689,15 @@ local function step(dt: number)
 		return
 	end
 	cam.CFrame = base
-	cam.FieldOfView += ((s.fov0 + FOV_ADD * 0.5) - cam.FieldOfView) * (1 - math.exp(-sdt * 4))
+	-- zoom punch: snaps in during the hit stop, springs out past the end value
+	local goal = s.fov0 + FOV_HOLD
+	local punch = s.fovHit - 7 * s.calmK
+	if since < FREEZE then
+		cam.FieldOfView = s.fovHit + (punch - s.fovHit) * (1 - (1 - since / FREEZE) ^ 3)
+	else
+		local a = since - FREEZE
+		cam.FieldOfView = goal + (punch - goal) * math.exp(-a * 8) * math.cos(a * 11)
+	end
 end
 
 cleanup = function(reason: string)
@@ -612,6 +711,7 @@ cleanup = function(reason: string)
 	end)
 	Effects.Loop("bullet_whoosh", 0, nil, 14)
 	vfx("FlightLines", false)
+	pcall(knockStep, s, KNOCK_T) -- (a monster that stays gets its own pose back)
 	release(s.id)
 	if s.bullet then
 		pcall(function()
@@ -660,12 +760,25 @@ function BulletCam.Start(opts): number?
 	end
 	tokenCounter += 1
 	local T = math.clamp(T_BASE + dist * T_PER_STUD, T_MIN, T_MAX)
+	local slowFrom = 1 - math.clamp(SLOW_STUDS / dist, 0.14, 0.34)
+	local tall = 6
+	pcall(function()
+		tall = opts.wild.model:GetExtentsSize().Y
+	end)
 	local s = {
+		slowFrom = slowFrom,
+		tall = tall,
+		stand = math.clamp(4.5 + tall * 0.4, 6, 12.5), -- camera distance at the hit
+		-- the camera passes on the side of the middle of the lane (never between the monster and a wall)
+		side = if d:Cross(Vector3.yAxis).X * opts.hit.X > 0 then -1 else 1,
+		calmK = if reducedMotion() then 0.3 else 1,
+		knock = nil :: any,
+		fovHit = tonumber(opts.fov) or 70,
 		token = tokenCounter,
 		phase = "flight",
 		t0 = os.clock(),
 		T = T,
-		v = PATH_TIME / T,
+		v = pathTime(slowFrom) / T,
 		u = 0,
 		spin = 0,
 		skip = false,
@@ -683,8 +796,6 @@ function BulletCam.Start(opts): number?
 		alive = opts.alive,
 		getReturn = opts.getReturn,
 		onFinish = opts.onFinish,
-		rng = Random.new(),
-		shake = 0,
 		resolved = nil :: string?,
 		tResolved = 0,
 		hidMouse = false,
@@ -751,9 +862,17 @@ function BulletCam.ImpactPos(): Vector3?
 	return session and session.impactPos or nil
 end
 
--- WORLD ground point under the monster at the moment of the impact (vortex centre)
+-- WORLD ground point under the monster that was hit (vortex centre)
 function BulletCam.ImpactGround(): Vector3?
-	return session and session.impactGround or nil
+	local s = session
+	if not s or not s.impactGround then
+		return nil
+	end
+	local f = wildFrame(s.wild)
+	if not (s.knock and s.knock.move and f) then
+		return s.impactGround
+	end
+	return f.Position + s.knock.move -- where it is drawn now: the catch scene's stand-in appears on the same spot
 end
 
 function BulletCam.Skip()
@@ -816,6 +935,6 @@ function BulletCam.FlightTime(dist: number): number
 end
 
 BulletCam._speedMul = speedMul
-BulletCam._PATH_TIME = PATH_TIME
+BulletCam._knockAt = knockAt
 
 return BulletCam

@@ -19,7 +19,7 @@ local function words(r: any): string
 	return Config.Eggs[r.egg].name
 end
 
-local function tick(parent: Instance, size: number, pos: UDim2, z: number)
+local function tick(parent: Instance, size: number, pos: UDim2, z: number): Frame
 	local b = Gloss.Bubble({ Name = "Done", Parent = parent, Color = "green", Size = UDim2.fromOffset(size, size), Radius = UDim.new(0.5, 0), AnchorPoint = MID, Position = pos,
 		Glint = false, Shadow = false, ZIndex = z })
 	for pass = 1, 2 do
@@ -30,6 +30,7 @@ local function tick(parent: Instance, size: number, pos: UDim2, z: number)
 			Theme.Corner(f, UDim.new(0.5, 0))
 		end
 	end
+	return b.Holder
 end
 
 function M.RewardsSig(snap: any): string
@@ -70,14 +71,23 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 		Look.Picture(t, r, math.min(w - 16, th - 62), UDim2.new(0.5, 0, 0.5, 0), Z + 4, t)
 		Theme.Text({ Name = "What", Text = words(r), Size = UDim2.new(1, -6, 0, 26), Position = UDim2.new(0.5, 0, 1, -7), AnchorPoint = Vector2.new(0.5, 1), Max = math.max(18, fs), Stroke = 2.4,
 			StrokeColor = ink, ZIndex = Z + 40, Parent = t })
-		if done then tick(t, math.min(46, tw * 0.55), UDim2.fromScale(0.5, 0.5), Z + 44) end
+		local card = t.Parent :: any
+		local mark = if done then tick(t, math.min(46, tw * 0.55), UDim2.fromScale(0.5, 0.5), Z + 44) else nil
+		if c.claimed and not s.ready then
+			if i == c.claimed then Kit.Stamp(card, mark, Theme.GoldText) elseif i == c.claimed + 1 then Kit.Wake(card, t, 0.5) end
+		end
 	end
+
+	local fresh = c.claimed ~= nil and not s.ready -- (claimed a moment ago)
+	if fresh then c.claimed = nil end
 
 	local y = top + rows * (th + gap) + 6
 	local claim = Gloss.BubbleButton({ Parent = content, Name = "Claim", Color = if s.ready then "buy" else "grey", Text = if s.ready then "CLAIM DAY " .. s.day .. "!" else "", Max = 30,
 		Size = UDim2.fromOffset(math.min(300, cw), btnH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, y), ZIndex = Z + 2, OnClick = function()
 			if s.ready then
 				Theme.Sound("claim")
+				c.claimed = s.day
+				task.delay(3, function() c.claimed = nil end) -- (the server said no)
 				api.Action("StreakClaim")
 			else
 				api.Toast("Already claimed! Come back tomorrow.", Theme.FailRed)
@@ -85,7 +95,10 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 		end })
 	Gloss.Touch(claim.Btn, nil, btnH)
 	if s.ready then
-		task.delay(0.5, function() if claim.Holder.Parent then claim:Sweep() end end)
+		Theme.Nudge(claim.Holder, 1.2, 4.5, function()
+			claim:Sweep()
+			return true
+		end)
 	else
 		local function wait()
 			local left = math.max(0, (tonumber(snap.questsReset) or 0) - Kit.Now())
@@ -93,6 +106,7 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 		end
 		wait()
 		api.Live(wait)
+		if fresh then Theme.Enter(claim.Holder, { from = 0.8 }) end
 	end
 
 	if group then
@@ -132,6 +146,7 @@ function M.Rewards(content: Frame, snap: any, c: any, api: any)
 					end)
 				end })
 			Gloss.Touch(b.Btn, nil, 60)
+			if not s.ready then Theme.Nudge(b.Holder, 2.5, 6) end -- (one call at a time: first the daily reward)
 		end
 	end
 	return nil

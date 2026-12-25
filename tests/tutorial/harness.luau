@@ -225,6 +225,11 @@ function lay(o, x, y, w, h, S)
 		local gap = list.Padding.Offset * S
 		local tot, sz = -gap, {}
 		for i, c in ipairs(kids) do if c.Visible then local cw, ch, cs = sizeOf(c, w, h, S) sz[i] = { cw, ch, cs } tot += gap + (if hor then cw else ch) end end
+		if o.ClassName == "ScrollingFrame" then -- (the canvas is as long as its list, like in Roblox)
+			local ab = rawget(o, "_abs")
+			local need = tot + (if pad then (if hor then pad.PaddingLeft.Offset + pad.PaddingRight.Offset else pad.PaddingTop.Offset + pad.PaddingBottom.Offset) * S else 0)
+			ab.AbsoluteCanvasSize = if hor then Vector2.new(math.max(need, ab.AbsoluteSize.X), ab.AbsoluteSize.Y) else Vector2.new(ab.AbsoluteSize.X, math.max(need, ab.AbsoluteSize.Y))
+		end
 		local al = (if hor then list.HorizontalAlignment else list.VerticalAlignment).Name
 		local at = if al == "Center" then ((if hor then w else h) - tot) / 2 elseif al == "Right" or al == "Bottom" then (if hor then w else h) - tot else 0
 		if o.ClassName == "ScrollingFrame" then at = -(if hor then o.CanvasPosition.X else o.CanvasPosition.Y) end

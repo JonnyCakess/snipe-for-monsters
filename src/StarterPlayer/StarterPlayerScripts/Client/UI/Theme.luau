@@ -155,20 +155,18 @@ function Theme.Shadow(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2
 	return f
 end
 
--- standard button juice (DevForum "silky smooth buttons"): hover UIScale 1 -> 1.05 (0.12 s Quad Out),
--- press 0.94 (0.06 s), release -> rest (0.18 s Back Out). btn = the GuiButton receiving input, scaleOf = the object whose
--- UIScale animates (usually the holder). Hover only with a mouse.
+-- hover lift and press squash for things that are not Gloss buttons. btn = the GuiButton receiving input, scaleOf = the object that
+-- grows (usually the holder). Hover only with a mouse. The UIScale is made at the first touch, so big grids stay cheap.
 function Theme.Press(btn: GuiButton, scaleOf: Instance, hover: number?, down: number?)
 	local UIS = game:GetService("UserInputService")
-	local sc = Theme.ScaleOf(scaleOf)
 	local hovering, pressed = false, false
-	local up = hover or 1.05
 	local function rest(back: boolean?)
-		local target = if hovering then up else 1
-		if back then
-			Theme.Tween(sc, 0.18, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		else
-			Theme.Tween(sc, 0.12, { Scale = target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		Theme.Spring(Theme.ScaleOf(scaleOf), { Scale = if hovering then hover or 1.05 else 1 }, if back then "pop" else "snap")
+	end
+	local function up()
+		if pressed then
+			pressed = false
+			rest(true)
 		end
 	end
 	btn.MouseEnter:Connect(function()
@@ -177,30 +175,18 @@ function Theme.Press(btn: GuiButton, scaleOf: Instance, hover: number?, down: nu
 		if not pressed then rest(false) end
 	end)
 	btn.MouseLeave:Connect(function()
+		if not hovering and not pressed then return end
 		hovering = false
-		if pressed then
-			pressed = false
-			rest(true)
-		else
-			rest(false)
-		end
+		if pressed then up() else rest(false) end
 	end)
 	btn.MouseButton1Down:Connect(function()
 		pressed = true
-		Theme.Tween(sc, 0.06, { Scale = down or 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		Theme.Tween(Theme.ScaleOf(scaleOf), 0.05, { Scale = down or 0.92 })
 	end)
-	btn.MouseButton1Up:Connect(function()
-		if pressed then
-			pressed = false
-			rest(true)
-		end
-	end)
-	-- touch / gamepad activation without Down/Up events
+	btn.MouseButton1Up:Connect(up)
+	-- touch / gamepad activation without Down / Up events
 	btn.Activated:Connect(function()
-		if pressed then
-			pressed = false
-		end
-		rest(true)
+		if pressed then up() else Theme.Punch(scaleOf, -0.06, "snap") end
 	end)
 end
 
@@ -442,8 +428,355 @@ function Theme.Text(opts: { [string]: any }): TextLabel
 	return t
 end
 
+----------------------------------------------------------------------------
+-- motion: ONE spring for the whole UI. Everything that pops, squashes, slides or shakes goes through here, so all of it has the
+-- same weight. A spring keeps its speed when it gets a new target (a button that is hit again half way does not jump).
+--   Theme.Spring(o, { Scale = 1 }, "pop", { from = { Scale = 0.6 }, delay = 0.1, done = fn })
+--   Theme.Punch(o, 0.15)  grows and comes back     Theme.Shake(o, 8)  no!     Theme.Enter / Theme.Leave  things that come and go
+--   Theme.Place(o, "Position", v)  sets a place at once and ends its spring    Theme.Rest(o, "Position")  where it is going to be
+-- One RenderStepped connection, only while something moves. Reduced motion or FxTier OFF: values are set at once.
+----------------------------------------------------------------------------
+-- f = swings a second, z = damping (1 = no overshoot). Settled after about 0.6 / (f * z) seconds
+Theme.Feel = {
+	snap = { 5.2, 0.62 }, -- small controls: release, hover
+	pop = { 4.2, 0.52 }, -- things that appear: 15 % overshoot, one small dip back
+	window = { 4.0, 0.52 }, -- windows, popups, parts of the HUD
+	side = { 3.8, 0.75 }, -- a panel docked to the edge of the screen: hardly past its place, or a gap shows
+	part = { 4.8, 0.52 }, -- the contents of a window
+	bouncy = { 3.4, 0.34 }, -- rewards, landings
+	shake = { 7.5, 0.24 }, -- "no"
+	calm = { 3.0, 1 }, -- no overshoot
+	release = { 4.6, 0.38 }, -- a button that is let go
+} :: { [string]: { number } }
+
+local fxTier: any = nil
+function Theme.Tier(): string
+	if fxTier == nil then
+		local ok, mod = pcall(function()
+			local m = (script.Parent :: any).Parent:FindFirstChild("FxTier")
+			return if m then require(m) else nil
+		end)
+		fxTier = if ok and mod then mod else false
+	end
+	return if fxTier then fxTier.Get() else "FULL"
+end
+
+function Theme.Reduced(): boolean
+	local ok, on = pcall(function()
+		return (game:GetService("GuiService") :: any).ReducedMotionEnabled
+	end)
+	return ok and on == true
+end
+
+-- true = no springs, no flying things
+function Theme.Calm(): boolean
+	return Theme.Tier() == "OFF" or Theme.Reduced()
+end
+
+local springs: { any } = {}
+local active: { [Instance]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
+local tweening: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
+local stepConn: RBXScriptConnection? = nil
+
+local function unpackV(v: any): { number }
+	local t = typeof(v)
+	if t == "number" then return { v } end
+	if t == "UDim2" then return { v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset } end
+	if t == "Vector2" then return { v.X, v.Y } end
+	return { v.R, v.G, v.B }
+end
+
+local function packV(kind: string, x: { number }): any
+	if kind == "number" then return x[1] end
+	if kind == "UDim2" then return UDim2.new(x[1], x[2], x[3], x[4]) end
+	if kind == "Vector2" then return Vector2.new(x[1], x[2]) end
+	return Color3.new(math.clamp(x[1], 0, 1), math.clamp(x[2], 0, 1), math.clamp(x[3], 0, 1))
+end
+
+local function drop(sp: any)
+	sp.dead = true
+	local a = active[sp.o]
+	if a and a[sp.prop] == sp then a[sp.prop] = nil end
+end
+
+local function stepSprings(dt: number)
+	dt = math.clamp(dt, 0, 0.1)
+	local list = springs
+	for i = #list, 1, -1 do
+		local sp = list[i]
+		local left = dt
+		if not sp.dead and sp.wait > 0 then
+			sp.wait -= dt
+			left = -sp.wait
+		end
+		if not sp.dead and left > 0 then
+			local w, z, o = sp.w, sp.z, sp.o
+			local e = math.exp(-z * w * left)
+			local calm = true
+			for k, to in ipairs(sp.to) do -- (the exact solution: the same curve at 20 and at 120 frames a second)
+				local d, v = sp.x[k] - to, sp.v[k]
+				local x, u
+				if z < 1 then
+					local wd = w * math.sqrt(1 - z * z)
+					local c, s = math.cos(wd * left), math.sin(wd * left)
+					x, u = e * (d * c + (v + z * w * d) / wd * s), e * (v * c - (w * w * d + z * w * v) / wd * s)
+				else
+					local q = v + w * d
+					x, u = (d + q * left) * e, (v - q * w * left) * e
+				end
+				sp.x[k], sp.v[k] = to + x, u
+				if math.abs(x) > sp.eps[k] or math.abs(u) > sp.eps[k] * w then calm = false end
+			end
+			if calm then
+				drop(sp)
+				o[sp.prop] = sp.goal
+				if sp.done then task.spawn(sp.done) end
+			else
+				o[sp.prop] = packV(sp.kind, sp.x)
+			end
+		end
+	end
+	for i = #list, 1, -1 do
+		if list[i].dead then
+			list[i] = list[#list]
+			list[#list] = nil
+		end
+	end
+	if #list == 0 and stepConn then
+		stepConn:Disconnect()
+		stepConn = nil
+	end
+end
+
+-- the button that was pressed last: money that comes in right after it flies from there (Hud), a refused buy shakes it
+local lastSpot: Vector2? = nil
+local lastAt = 0
+function Theme.Pressed(btn: GuiObject)
+	local p, z = btn.AbsolutePosition, btn.AbsoluteSize
+	lastSpot, lastAt = if z.X > 0 then p + z * 0.5 else nil, os.clock()
+end
+-- middle of that button in screen pixels, if it was pressed in the last `within` seconds
+function Theme.LastPress(within: number): Vector2?
+	return if os.clock() - lastAt <= within then lastSpot else nil
+end
+
+-- end the spring (and the tween) of one property, or of all of them, where it is now
+function Theme.Stop(o: Instance, prop: string?)
+	local a, t = active[o], tweening[o]
+	if a then
+		for k, sp in pairs(a) do
+			if prop == nil or k == prop then
+				sp.dead = true
+				a[k] = nil
+			end
+		end
+	end
+	if t then
+		for k, tw in pairs(t) do
+			if prop == nil or k == prop then
+				t[k] = nil
+				tw:Cancel()
+			end
+		end
+	end
+end
+
+-- where a property comes to rest (its value, if nothing moves it)
+function Theme.Rest(o: Instance, prop: string): any
+	local sp = active[o] and active[o][prop]
+	return if sp then sp.goal else (o :: any)[prop]
+end
+
+function Theme.Place(o: Instance, prop: string, v: any)
+	Theme.Stop(o, prop)
+	;(o :: any)[prop] = v
+end
+
+-- opts: from = { prop = value } (set now), delay (s), kick = { prop = speed per second }, done = fn (when all has settled)
+function Theme.Spring(o: Instance, props: { [string]: any }, feel: any?, opts: { [string]: any }?)
+	local op: any = opts or {}
+	local f: { number } = if type(feel) == "table" then feel else Theme.Feel[feel or "pop"] or Theme.Feel.pop
+	if Theme.Calm() then
+		for prop, v in pairs(props) do Theme.Place(o, prop, v) end
+		if op.done then task.spawn(op.done) end
+		return
+	end
+	local done = op.done
+	for prop, v in pairs(props) do
+		local old = active[o] and active[o][prop]
+		local from = op.from and op.from[prop]
+		local speed = if old and from == nil then old.v else nil -- (keeps going at the speed it had)
+		Theme.Stop(o, prop)
+		if not old and from == nil and not (op.kick and op.kick[prop]) and (o :: any)[prop] == v then continue end -- (is there already)
+		if from ~= nil then (o :: any)[prop] = from end
+		local x, to = unpackV((o :: any)[prop]), unpackV(v)
+		local vel, w, eps = {}, 2 * math.pi * f[1], {}
+		local kick = op.kick and op.kick[prop]
+		local push = if kick ~= nil then unpackV(kick) else nil
+		for k = 1, #to do
+			vel[k] = (if speed then speed[k] else 0) + (if push then push[k] else 0)
+			eps[k] = math.max(1e-4, 0.004 * math.max(math.abs(x[k] - to[k]), math.abs(vel[k]) / w))
+		end
+		local sp = { o = o, prop = prop, goal = v, kind = typeof(v), x = x, to = to, v = vel, eps = eps, w = w, z = f[2], wait = op.delay or 0, done = done }
+		done = nil -- once
+		active[o] = active[o] or {}
+		active[o][prop] = sp
+		table.insert(springs, sp)
+	end
+	if done then task.spawn(done) end
+	if not stepConn and #springs > 0 then
+		stepConn = game:GetService("RunService").RenderStepped:Connect(stepSprings)
+	end
+end
+
+function Theme.Moving(): number
+	return #springs
+end
+
+-- hit a property: it swings out by `by` (same type as the property) and comes back to where it rests
+function Theme.Kick(o: Instance, prop: string, by: any, feel: any?, delay: number?)
+	if Theme.Calm() then return end
+	local f: { number } = if type(feel) == "table" then feel else Theme.Feel[feel or "pop"]
+	local z, w = f[2], 2 * math.pi * f[1]
+	local r = math.sqrt(1 - z * z)
+	local k = w / math.exp(-z / r * math.acos(z)) -- speed that swings out by exactly 1
+	local p = unpackV(by)
+	for i, n in ipairs(p) do p[i] = n * k end
+	Theme.Spring(o, { [prop] = Theme.Rest(o, prop) }, f, { kick = { [prop] = packV(typeof(by), p) }, delay = delay })
+end
+
+-- grow by `by` (0.15 = 15 %) and settle; negative = a dip
+function Theme.Punch(o: Instance, by: number?, feel: any?, delay: number?)
+	Theme.Kick(Theme.ScaleOf(o), "Scale", by or 0.15, feel or "pop", delay)
+end
+
+-- "no": a short sideways shake
+function Theme.Shake(o: Instance, px: number?)
+	Theme.Kick(o, "Position", UDim2.fromOffset(px or 9, 0), "shake")
+end
+
+-- offset that keeps the middle of `o` in place while its UIScale is `s` (a UIScale works around the AnchorPoint)
+local function centred(o: GuiObject, s: number): UDim2
+	local a, z = o.AnchorPoint, o.Size
+	local kx, ky = (0.5 - a.X) * (1 - s), (0.5 - a.Y) * (1 - s)
+	return UDim2.new(z.X.Scale * kx, z.X.Offset * kx, z.Y.Scale * ky, z.Y.Offset * ky)
+end
+
+-- come in: from `from` (scale) and (dx, dy) px away, around the middle. opts: from, dx, dy, delay, feel, turn (degrees), done
+function Theme.Enter(o: GuiObject, opts: { [string]: any }?)
+	local op: any = opts or {}
+	if Theme.Reduced() then
+		Theme.Fade(o, true, 0.12)
+		return
+	end
+	if Theme.Calm() then return end
+	local from = op.from or 0.6
+	local rest, sc = Theme.Rest(o, "Position"), Theme.ScaleOf(o)
+	local size = Theme.Rest(sc, "Scale")
+	local feel = op.feel or "pop"
+	Theme.Spring(sc, { Scale = size }, feel, { from = { Scale = from * size }, delay = op.delay, done = op.done })
+	local off = centred(o, from) + UDim2.fromOffset(op.dx or 0, op.dy or 0)
+	if off ~= UDim2.new() then Theme.Spring(o, { Position = rest }, feel, { from = { Position = rest + off }, delay = op.delay }) end
+	if op.turn then
+		local r = Theme.Rest(o, "Rotation")
+		Theme.Spring(o, { Rotation = r }, feel, { from = { Rotation = r + op.turn }, delay = op.delay })
+	end
+end
+
+-- go away: a tiny swell, then gone (style Quad = without the swell). `done` = after it (default: destroy)
+function Theme.Leave(o: GuiObject, t: number?, done: (() -> ())?, dx: number?, dy: number?, style: Enum.EasingStyle?)
+	local d = t or 0.15
+	local fin = done or function() o:Destroy() end
+	if Theme.Reduced() then
+		Theme.Fade(o, false, 0.12)
+		task.delay(0.13, fin)
+		return
+	end
+	if Theme.Calm() then
+		fin()
+		return
+	end
+	local sc = Theme.ScaleOf(o)
+	Theme.Stop(o, "Position")
+	Theme.Tween(sc, d, { Scale = 0 }, style or Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	Theme.Tween(o, d, { Position = o.Position + centred(o, 0) + UDim2.fromOffset(dx or 0, dy or 0) }, style or Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	task.delay(d + 0.01, fin)
+end
+
+-- reduced motion: small things fade instead (popups; not for whole windows)
+function Theme.Fade(o: Instance, show: boolean, t: number)
+	local list = o:GetDescendants()
+	table.insert(list, o)
+	if #list > 500 then return end
+	for _, d in ipairs(list) do
+		local props = if d:IsA("TextLabel") or d:IsA("TextButton") then { "BackgroundTransparency", "TextTransparency" }
+			elseif d:IsA("ViewportFrame") then { "ImageTransparency" }
+			elseif d:IsA("GuiObject") then { "BackgroundTransparency" }
+			elseif d:IsA("UIStroke") then { "Transparency" } else nil
+		if props then
+			for _, prop in ipairs(props) do
+				local v = (d :: any)[prop]
+				if type(v) == "number" and v < 1 then
+					if show then (d :: any)[prop] = 1 end
+					Theme.Tween(d, t, { [prop] = if show then v else 1 })
+				end
+			end
+		end
+	end
+end
+
+-- a few LEGO bricks jump out of a point and drop (one-shot; FULL 10, LITE 6). at = place inside `parent`
+function Theme.Burst(parent: Instance, at: UDim2, z: number, colors: { Color3 }?, n: number?, reach: number?)
+	if Theme.Calm() then return end
+	local count = math.floor((n or 10) * (if Theme.Tier() == "FULL" then 1 else 0.6))
+	local cols = colors or { Theme.GoldText, Theme.White, Color3.fromHex("ff9f14") }
+	local R = reach or 70
+	for i = 1, count do
+		local a = (i + math.random() * 0.6) / count * math.pi * 2
+		local s = R * (0.13 + 0.06 * (i % 3))
+		local far = R * (0.75 + 0.35 * ((i * 7) % 5) / 4)
+		local f = Theme.New("Frame", { Name = "Brick", BackgroundColor3 = cols[(i - 1) % #cols + 1], BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = at,
+			Size = UDim2.fromOffset(s, s * 0.8), Rotation = math.random(0, 90), ZIndex = z, Parent = parent })
+		Theme.Corner(f, 3)
+		Theme.Stroke(f, 1.5, Theme.Ink, true)
+		local out = at + UDim2.fromOffset(math.cos(a) * far, math.sin(a) * far * 0.8 - R * 0.25)
+		Theme.Tween(f, 0.22, { Position = out, Rotation = f.Rotation + (if i % 2 == 0 then 160 else -160) }, Enum.EasingStyle.Quart)
+		task.delay(0.22, function()
+			Theme.Tween(f, 0.3, { Position = out + UDim2.fromOffset(math.cos(a) * far * 0.25, R * 0.9), Size = UDim2.new(), Rotation = f.Rotation + 120 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end)
+		task.delay(0.54, function() f:Destroy() end)
+	end
+end
+
+-- "look here" for a button that is ready: squash, hop, two small tilts. First after `first` s, then every `every` s while it is on screen.
+-- on = nil or a function that says whether it still has a reason. Returns a function that ends it
+function Theme.Nudge(o: GuiObject, first: number?, every: number?, on: (() -> boolean)?): () -> ()
+	local live = true
+	local function again()
+		if not live or not o.Parent or not o:IsDescendantOf(game) then return end
+		if o.Visible and (on == nil or on()) and not Theme.Calm() then
+			Theme.Punch(o, -0.07, "snap")
+			task.delay(0.08, function() Theme.Punch(o, 0.1) end)
+			Theme.Kick(o, "Rotation", 4, { 4.5, 0.2 }, 0.09)
+		end
+		task.delay(every or 5, again)
+	end
+	task.delay(first or 1.2, again)
+	return function() live = false end
+end
+
 function Theme.Tween(o: Instance, t: number, props: { [string]: any }, style: Enum.EasingStyle?, dir: Enum.EasingDirection?): Tween
+	local a = active[o]
+	local mine = tweening[o]
+	if not mine then
+		mine = {}
+		tweening[o] = mine
+	end
 	local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	for prop in pairs(props) do -- (the newest motion of a property wins, spring or tween)
+		if a and a[prop] then drop(a[prop]) end
+		mine[prop] = tw
+	end
 	tw:Play()
 	return tw
 end
@@ -458,18 +791,21 @@ function Theme.ScaleOf(o: Instance): UIScale
 	return s :: UIScale
 end
 
--- pop-in with Back easing
+-- pop-in with Back easing (plain tween: the egg hatch times itself by it; menus use Theme.Enter)
 function Theme.Pop(o: Instance, t: number?, from: number?)
 	local s = Theme.ScaleOf(o)
+	if Theme.Calm() then
+		Theme.Place(s, "Scale", 1)
+		return
+	end
+	Theme.Stop(s, "Scale")
 	s.Scale = from or 0.3
 	Theme.Tween(s, t or 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 end
 
--- quick bounce (grow then settle)
+-- quick bounce to peak and back (peak < 1 = a dip)
 function Theme.Bounce(o: Instance, peak: number?)
-	local s = Theme.ScaleOf(o)
-	s.Scale = peak or 1.25
-	Theme.Tween(s, 0.3, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	Theme.Punch(o, (peak or 1.25) - 1)
 end
 
 function Theme.Clock(sec: number): string

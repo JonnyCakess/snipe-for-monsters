@@ -39,8 +39,10 @@ open('/tmp/sfm_perf_units_src.luau', 'w', encoding='utf-8').write(mods + rd(D + 
 out = bundle('/tmp/sfm_perf_units_src.luau', 'units')
 print(out.strip()); fails += 'UNIT FAILS 0' not in out
 
+out = bundle(D + '/motion.luau', 'motion')  # v28: gaits stay inside the hit area
+print(out.strip()); fails += 'MOTION FAILS 0' not in out
 old = rd(D + '/v15/WildRenderer.luau')
-exact = old.replace('local CULL_EVERY = 12', 'local CULL_EVERY = 1').replace('local LOD_BEHIND_DIST = 60', 'local LOD_BEHIND_DIST = 1e9'); assert exact != old
+exact = old.replace('local CULL_EVERY = 12', 'local CULL_EVERY = 1').replace('local LOD_BEHIND_DIST = 60', 'local LOD_BEHIND_DIST = 1e9').replace('math.abs(sy - cur) < 0.002', 'math.abs(sy - cur) < 1e-9'); assert exact != old
 pre = 'FRAMES = %s VIEWS = true FAR = %%s' % os.environ.get('FRAMES', '400')
 res = {}
 for name, swap, far in (('exact', exact, 'false'), ('v15', old, 'false'), ('new', None, 'false'), ('new+far', None, 'true')):

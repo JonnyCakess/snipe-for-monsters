@@ -150,5 +150,6 @@ end
 Config = require(SHARED.Config)
 FxTier = require(Client.FxTier)
 FxTier.Set("Full")
+MODULE(Client, "MonsterMotion", "MonsterMotion")
 MODULE(Client, "HoldPet", "HoldPet")
 HP = require(Client.HoldPet)

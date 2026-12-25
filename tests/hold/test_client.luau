@@ -37,7 +37,7 @@ for _, rig in ipairs({ { "R15", "motor" }, { "R15", "constraint" }, { "R6", "mot
 		HOLD(me, 10, z, 3)
 		check(T.running(), what .. ": running")
 		for _ = 1, 40 do FRAME(1 / 60) check(#held() == 1, what .. ": one model") end
-		RUN(1)
+		RUN(2.6) -- (v28: first it fights the grip, then it settles)
 		local m = held()[1]
 		local lo, hi = box(m, root.CFrame)
 		local long = math.max(hi.X - lo.X, hi.Y - lo.Y, hi.Z - lo.Z)

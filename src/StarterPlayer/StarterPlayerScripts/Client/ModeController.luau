@@ -148,8 +148,8 @@ local tTravel = 0
 local camZ, camVz, camY, camVy = -3, 0, 13, 0
 local camFov = 62
 local lastBiomeShown: number? = -1
-local kick = 0
-local trainKick = 0
+-- v28 gun feel (see "gun feel" below): t = time of the shot, w = weight of the gun 0..1, side = lean of the last shot
+local feel = { t = -10, w = 0, side = 1, pitch = 0, roll = 0, zoom = 1, turn = 0, turnV = 0, lastYaw = 0, open = -10, calm = false, train = 0, trainV = 0, trainSide = 1, combo = 0, lean = 0, body = nil :: any }
 local lastScope: boolean? = nil
 local lastGun = 0
 local armed = { snipe = true, train = true } -- zone may trigger only after being outside it
@@ -827,6 +827,80 @@ local function vfx(fn: string, ...: any): any
 	return nil
 end
 
+----------------------------------------------------------------------------
+-- v28 gun feel. The scope camera gets a kick, a lean and a zoom punch, all pure functions of the time since the shot.
+-- The shot itself is cast BEFORE any of it starts, and everything that moves the crosshair off its line (the kick) is
+-- exactly 0 again after FEEL_KICK s, before Config.ShotCooldown lets the next shot out. What stays longer (the lean) turns
+-- round the crosshair and cannot move it.
+----------------------------------------------------------------------------
+local FEEL_TENSE, FEEL_KICK, FEEL_ROLL = 0.026, 0.33, 0.7
+
+local function reducedMotion(): boolean
+	local ok, on = pcall(function()
+		return (game:GetService("GuiService") :: any).ReducedMotionEnabled
+	end)
+	return ok and on == true
+end
+
+local function gunWeight(g: number): number
+	return math.clamp((g - 1) / math.max(1, #Config.Guns - 1), 0, 1)
+end
+
+local function feelShot()
+	feel.t, feel.w, feel.side = os.clock(), gunWeight(gunIndex()), -feel.side
+	feel.calm = reducedMotion()
+end
+
+-- 0 -> a hair the other way (tension) -> 1 -> springs back through 0 -> 0 for good at `stop`
+local function recoilCurve(t: number, w: number, stop: number): number
+	if t < 0 or t >= stop then
+		return 0
+	elseif t < FEEL_TENSE then
+		return -0.14 * t / FEEL_TENSE
+	end
+	local a = t - FEEL_TENSE
+	local up = 0.035 + 0.02 * w -- a heavy gun takes longer to climb
+	if a < up then
+		local k = 1 - (1 - a / up) ^ 3
+		return -0.14 + 1.14 * k
+	end
+	a -= up
+	local out = math.clamp((stop - t) / (0.35 * stop), 0, 1)
+	return math.exp(-a * (12 - 3 * w)) * math.cos(a * (21 - 4 * w)) * out * out * (3 - 2 * out)
+end
+
+local function feelScope(dt: number)
+	local now = os.clock()
+	local t, w, k = now - feel.t, feel.w, if feel.calm then 0.3 else 1
+	local c = recoilCurve(t, w, FEEL_KICK)
+	feel.pitch = math.rad(1.5 + 2.3 * w) * (camFov / 70) * c * k
+	feel.zoom = 1 + (0.045 + 0.055 * w) * c * k
+	-- sweeping the scope leans it into the turn; it settles with a little swing
+	local v = if dt > 0 then (yaw - feel.lastYaw) / dt else 0
+	feel.lastYaw = yaw
+	local want = math.clamp(v * 0.03, -0.035, 0.035) * k
+	local h = math.min(dt, 0.05)
+	feel.turnV += ((want - feel.turn) * 120 - feel.turnV * 13) * h
+	feel.turn += feel.turnV * h
+	feel.roll = feel.side * math.rad(1 + 2.2 * w) * recoilCurve(t * 0.62, w, FEEL_ROLL * 0.62) * k + feel.turn
+	-- the scope opens: from wide to its own view, a hair too far, and back
+	local a = now - feel.open
+	if a < 0.45 and not feel.calm then
+		feel.zoom *= 1 + 0.3 * math.exp(-a * 11) * math.cos(a * 13) * (1 - math.clamp((a - 0.3) / 0.15, 0, 1))
+	end
+end
+
+-- training: every hit pushes the camera; a combo leans it in, a pause lets go
+local function feelTrain(dt: number)
+	local h = math.min(dt, 0.05) / 2
+	for _ = 1, 2 do
+		feel.trainV += (-feel.train * 420 - feel.trainV * 17) * h
+		feel.train += feel.trainV * h
+	end
+	local going = if os.clock() - lastTrain < 1.1 then math.clamp((feel.combo - 2) / 14, 0, 1) else 0
+	feel.lean += (going - feel.lean) * (1 - math.exp(-dt * (if going > feel.lean then 5 else 2.5)))
+end
+
 local function bulletTime(from: Vector3, to: Vector3): number
 	return math.clamp(0.12 + (to - from).Magnitude / 8000, 0.12, 0.25)
 end
@@ -846,6 +920,33 @@ local function missPoint(o: Vector3, d: Vector3): (Vector3?, Color3?)
 	local bi = Config.Biomes[Config.BiomeAt(p.Z)]
 	local ok, c = pcall(Color3.fromHex, tostring(bi and (bi.floor or bi.ground)))
 	return p, if ok then c else nil
+end
+
+-- a miss that went past a monster by a hair: it jumps, two strokes mark the spot, "SO CLOSE!"
+local function nearMiss(ray: any, from: Vector3, land: Vector3, dur: number)
+	local easy = Config.HitEasy
+	if not easy or type(WildRenderer.NearRay) ~= "function" then
+		return
+	end
+	local d = ray.Direction.Unit
+	local cam = workspace.CurrentCamera
+	local px = 1.45 * (if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then easy.touchPx else easy.px)
+	local perStud = 2 * math.tan(math.rad(cam.FieldOfView) / 2) * px / math.max(cam.ViewportSize.Y, 1)
+	local ok, e, point = pcall(WildRenderer.NearRay, ray.Origin, d, easy.grow + 1.2, perStud, maxBiome())
+	local whole = (land - from).Magnitude
+	if not ok or not e or not point or (point - ray.Origin):Dot(d) > whole + 6 then
+		return
+	end
+	task.delay(dur * math.clamp((point - from).Magnitude / math.max(whole, 1), 0, 1), function()
+		if e.removed then
+			return
+		end
+		if type(WildRenderer.Flinch) == "function" then
+			pcall(WildRenderer.Flinch, e.id, 1)
+		end
+		vfx("NearMiss", point, d, gunIndex())
+		uiCall("Float", point, "SO CLOSE!", CRIT)
+	end)
 end
 
 local function handleShootResult(r, id, w, hitPos: Vector3, groundAtShot: Vector3?)
@@ -893,7 +994,7 @@ local BULLET_HOLD_TIMEOUT = 3 -- v12: bullet landed, no server answer after this
 local function scopeCamCF(): (CFrame, number)
 	return CFrame.new(0, camY, camZ)
 		* CFrame.Angles(0, yaw, 0)
-		* CFrame.Angles(math.clamp(pitch + kick, PITCH_MIN, PITCH_MAX + math.rad(3)), 0, 0), camFov
+		* CFrame.Angles(math.clamp(pitch, PITCH_MIN, PITCH_MAX + math.rad(3)), 0, 0), camFov
 end
 
 -- v12: the bullet cam set cinematic = true; give the camera / HUD / mouse back to snipe mode (no-op if not ours)
@@ -973,7 +1074,7 @@ local function snipeShoot()
 	local dur = bulletTime(from, hitPos)
 	Effects.Sound("shoot")
 	grade("Flash", "shot")
-	kick = math.rad(2.2) * (camFov / 70)
+	feelShot()
 
 	if res and res.boss then
 		-- v23: no bullet cam and no dice, the player stays in the scope and shoots on
@@ -993,12 +1094,13 @@ local function snipeShoot()
 	end
 	local id = res and wildIdFrom(res.Instance) or nil
 	if id == nil then
+		nearMiss(ray, from, missPoint(ray.Origin, ray.Direction) or hitPos, dur)
 		task.spawn(function()
 			local land, ground = missPoint(ray.Origin, ray.Direction)
 			vfx("Muzzle", from, ray.Direction, gunIndex())
 			Effects.Bullet(from, land or hitPos, color, dur)
 			if land then
-				vfx("Miss", land, ground)
+				vfx("Miss", land, ground, ray.Direction)
 			end
 			Effects.Sound("miss")
 		end)
@@ -1158,15 +1260,25 @@ local function trainFire(manual: boolean)
 		vfx("Muzzle", from, (pos - from).Unit, gunIndex(), { size = 0.1 })
 		Effects.Tracer(from, pos, gunColor())
 	end
-	Effects.Sound("train", manual and 1.08 or 1)
 	local count = vfx("TrainHit", pos, snap and snap.dum or 1, manual)
+	local n = if type(count) == "number" then count else 0
+	local step = n == 5 or n == 15 or n == 30
+	-- the combo climbs in pitch and pushes the dummy harder; auto fire only nudges it
+	Effects.Sound("train", if manual then 1.05 + 0.014 * math.min(n, 30) else 1)
+	local power = if manual then 1 + 0.6 * math.min(n, 30) / 30 + (if step then 0.7 else 0) else 0.45
+	local flatDir = (pos - (if cam then muzzlePos(cam) else pos + Vector3.new(0, 0, 1)))
+	vfx("DummyHit", dummy, flatDir, power)
+	if feel.body then
+		pcall(feel.body, player.Character, power)
+	end
 	if count == 5 or count == 15 or count == 30 then
 		uiCall("Float", pos + Vector3.new(0, 2.5, 0), "COMBO x" .. count .. "!", Color3.fromRGB(255, 214, 64))
 	end
 	uiCall("Float", pos, "+" .. Config.Format(gain), TRAIN_RED)
 	task.delay(0.08, Effects.Sound, "pop") -- number pop
 	flashDummy(dummy)
-	trainKick = 1
+	feel.combo, feel.trainSide = (if manual then n else feel.combo), -feel.trainSide
+	feel.trainV += (if manual then 26 + 0.3 * math.min(n, 30) + (if step then 26 else 0) else 9) * (if feel.calm then 0.3 else 1)
 end
 
 function tapShoot()
@@ -1255,7 +1367,6 @@ local function onRender(dt: number)
 		local a = 1 - math.exp(-dt * 22)
 		yaw += (tYaw - yaw) * a
 		pitch += (tPitch - pitch) * a
-		kick *= math.exp(-dt * 12)
 
 		-- dolly: glide the camera toward the slider's point on the lane (target re-evaluated every frame, so a
 		-- range change mid-snipe moves the far end smoothly)
@@ -1268,10 +1379,12 @@ local function onRender(dt: number)
 		local lvl = math.clamp((spd - 3) / 110, 0, 1)
 		Effects.Loop("travel", lvl, 0.75 + 0.55 * lvl, 8)
 		camFov = scopeFov()
-		cam.FieldOfView = camFov
+		feelScope(dt)
+		cam.FieldOfView = camFov * feel.zoom
 		cam.CFrame = CFrame.new(0, camY, camZ)
 			* CFrame.Angles(0, yaw, 0)
-			* CFrame.Angles(math.clamp(pitch + kick, PITCH_MIN, PITCH_MAX + math.rad(3)), 0, 0)
+			* CFrame.Angles(math.clamp(pitch + feel.pitch, PITCH_MIN, PITCH_MAX + math.rad(3)), 0, 0)
+			* CFrame.Angles(0, 0, feel.roll) -- (round the crosshair)
 		applyHidden()
 
 		-- biome pill: the biome the camera is over
@@ -1292,8 +1405,8 @@ local function onRender(dt: number)
 		if not origin then
 			return
 		end
-		trainKick *= math.exp(-dt * 14)
-		cam.FieldOfView = 70 - trainKick * 2.5
+		feelTrain(dt)
+		cam.FieldOfView = 63 - feel.train * 2.2 - (if feel.calm then 4 else 15) * feel.lean
 		local camL = v3(Layout.TrainCam, Vector3.new(72, 34, 68))
 		local lookL = v3(Layout.TrainLook, Vector3.new(45, 17, 40))
 		local camW = origin * camL
@@ -1301,7 +1414,7 @@ local function onRender(dt: number)
 			-- v8: the last plot's training camera would sit inside the row-end cliff: mirror it to the pen side
 			camW = origin * Vector3.new(2 * lookL.X - camL.X, camL.Y, camL.Z)
 		end
-		cam.CFrame = CFrame.lookAt(camW, origin * lookL)
+		cam.CFrame = CFrame.lookAt(camW, origin * lookL) * CFrame.Angles(math.rad(0.35) * feel.train, 0, math.rad(0.3) * feel.train * feel.trainSide)
 		if os.clock() - lastTrain >= Config.TrainAutoGap then
 			trainFire(false)
 		end
@@ -1426,6 +1539,7 @@ do
 	end)
 	if ok and type(mod) == "table" then
 		GunDrop = mod
+		feel.body = mod.Kick -- the player's own arm and gun jump with every training shot
 	else
 		warn("[ModeController] GunDrop unavailable:", mod)
 	end
@@ -1493,6 +1607,10 @@ local function leaveMode(stepBack: boolean?)
 	if cam then
 		cam.CameraType = Enum.CameraType.Custom
 		cam.FieldOfView = 70
+		if stepBack and was == "snipe" and not reducedMotion() then
+			cam.FieldOfView = 56 -- the eye comes off the scope
+			TweenService:Create(cam, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { FieldOfView = 70 }):Play()
+		end
 		if hum then
 			cam.CameraSubject = hum
 		end
@@ -1551,7 +1669,8 @@ local function enterSnipe(): boolean
 	camVz, camVy = 0, 0
 	camFov = scopeFov()
 	lastBiomeShown = -1
-	kick = 0
+	feel.t, feel.turn, feel.turnV, feel.lastYaw = -10, 0, 0, 0
+	feel.open, feel.calm = os.clock(), reducedMotion()
 	aimTimer = 0
 	lastScope = nil
 	lastGun = gunIndex()
@@ -1688,7 +1807,8 @@ local function enterTrain(): boolean
 	blockMovement(hum)
 	hidePrompts()
 	equipBlaster()
-	trainKick = 0
+	feel.train, feel.trainV, feel.combo, feel.lean = 0, 0, 0, 0
+	feel.calm = reducedMotion()
 	lastTrain = os.clock() - Config.TrainAutoGap + 0.3 -- first auto shot shortly after arriving
 	local cam = workspace.CurrentCamera
 	if cam then

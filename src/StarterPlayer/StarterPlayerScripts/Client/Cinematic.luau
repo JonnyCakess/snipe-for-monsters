@@ -489,7 +489,7 @@ end
 -- v13: Legendary+ reveal: the world dims, the monster gets a rarity rim + light, and the stinger plays
 local LEGENDARY = 5
 local revealOn = false
-local function setRevealMood(model: Model?, rarity: number?)
+local function setRevealMood(model: Model?, rarity: number?, dimOnly: boolean?)
 	if model and (rarity or 0) >= LEGENDARY then
 		local r = Config.Rarities[rarity :: number]
 		if not revealOn then
@@ -497,7 +497,9 @@ local function setRevealMood(model: Model?, rarity: number?)
 			grade("Push", "reveal")
 			Effects.Stinger()
 		end
-		grade("Spotlight", model, (r and (r.stroke or r.color)) or nil)
+		if not dimOnly then
+			grade("Spotlight", model, (r and (r.stroke or r.color)) or nil)
+		end
 	elseif revealOn then
 		revealOn = false
 		grade("Pop", "reveal")
@@ -1026,14 +1028,21 @@ local function stageCrack(n: number)
 	end
 end
 
-local function stageHatch()
+local function stageHatch(result)
 	lastStageAt = os.clock()
 	grade("Flash", "hatch")
 	if show then
 		show:SetRate(1)
-		show:Hatch(show:Now())
+		-- a rare or huge one: its black shape already stands in the ball of light
+		local s = speciesOf(result)
+		local z = petField(result, "z", 1)
+		local pre = nil
+		if select(2, EggShow.HatchTiming(show.rarity, z)) > 0 then
+			pre = scaledMonster(s, petField(result, "m", 1), sizeScale)
+		end
+		show:Hatch(show:Now(), pre)
 		showWild()
-		setDark(false)
+		setDark(pre ~= nil) -- (darker round the ball of light)
 		return
 	end
 	local h = 6.4 * sizeScale
@@ -1055,20 +1064,22 @@ end
 local function stageReveal(result)
 	lastStageAt = os.clock()
 	if egg or (show and not show.hatched) then
-		stageHatch()
+		stageHatch(result)
 	end
 	clearVortex()
 	destroyModel(reveal)
 	reveal = nil
 	local s = speciesOf(result)
 	local mut = petField(result, "m", 1)
-	local model = scaledMonster(s, mut, sizeScale)
+	local model = (show and show.pre) or scaledMonster(s, mut, sizeScale)
 	if not model then
 		return
 	end
 	if show then
 		show:Reveal(model, show:Now())
-		setRevealMood(model, Config.Species[s] and Config.Species[s].rarity)
+		setDark(false)
+		local rarity = Config.Species[s] and Config.Species[s].rarity
+		setRevealMood(model, rarity, true) -- the world goes dark at once, its own light comes on when it lands
 		local h = show:RevealHeight()
 		local sp = Config.Species[s]
 		local pedTop = show:_pedTop(show:Now())
@@ -1076,8 +1087,10 @@ local function stageReveal(result)
 			buildRays(h, pedTop, sp and sp.rarity)
 		end
 		local mid, floorY = center + Vector3.new(0, pedTop + h * 0.5, 0), center.Y
-		task.delay(0.5, function() -- the monster has landed on the pedestal
-			if active and show then
+		local was = show
+		task.delay(show.revT.land, function() -- the monster has landed on the pedestal
+			if active and show and show == was then
+				setRevealMood(model, rarity)
 				vfx("Reveal", mid, { height = h, rarity = sp and sp.rarity, color = sp and sp.color, color2 = sp and sp.color2, z = petField(result, "z", 1), m = mut, ground = floorY })
 			end
 		end)
@@ -1167,7 +1180,7 @@ local function onStage(stage: string, result)
 	elseif stage == "crack1" or stage == "crack2" or stage == "crack3" then
 		stageCrack(tonumber(string.sub(stage, 6)) or 1)
 	elseif stage == "hatch" then
-		stageHatch()
+		stageHatch(result)
 	elseif stage == "reveal" then
 		stageReveal(result)
 	end

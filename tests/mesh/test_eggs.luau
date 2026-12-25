@@ -25,7 +25,7 @@ local function scene(kind)
 	local bits = 0
 	while t < 5 do
 		t += 1 / 30
-		while ev[i] and ev[i][1] <= t do local e = ev[i] if e[3] then s[e[2]](s, e[3], t) else s[e[2]](s, t) end i += 1 if e[2] == "Hatch" then bits = #s.debris end end
+		while ev[i] and ev[i][1] <= t do local e = ev[i] if e[3] then s[e[2]](s, e[3], t) else s[e[2]](s, t) end i += 1 if e[2] == "Hatch" then bits = #s.debris for _, q in ipairs(s.shards) do bits += #q.parts end end end
 		s:Step(t) s:Camera(t)
 	end
 	check(bits >= 30, kind .. " bursts into bricks: " .. bits)

@@ -120,11 +120,12 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 	------------------------------------------------------------------ detail: selected monster, reward, plate
 	local right = New("Frame", { Name = "Right", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, -2),
 		Size = if below then UDim2.new(1, 0, 0, side) else UDim2.new(0, side, 1, -4), ZIndex = Z, Parent = content })
+	local opening = c.firstBuild == true
 	local tiles: { [number]: any } = {}
 	local zones: { [number]: any } = {}
 	local shown: number? = nil
 
-	local function renderRight()
+	local function renderRight(chosen: boolean?)
 		for _, x in ipairs(right:GetChildren()) do x:Destroy() end
 		local s = state.sel :: number
 		local sp = Config.Species[s]
@@ -158,6 +159,8 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 		local pill = Gloss.Pill({ Parent = card.Holder, Name = "Rarity", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(math.min(rw - 24, fs * 7.6), 24),
 			Text = tostring(rar.name or "?"), Max = math.max(15, fs), Color = rc, ZIndex = Z + 2 })
 		if rar.rainbow or rar.color2 then Kit.RarityLabel(pill.Label, r) end
+
+		if chosen then Theme.Enter(box.Holder, { from = 0.8, feel = "bouncy" }) end
 
 		-- zone reward
 		local rewX = if below then rw + 10 else 0
@@ -256,7 +259,8 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 			local caught = sp ~= nil and Kit.Caught(snap, s)
 			local cp = Gloss.CellPalette(rc, if caught then "caught" elseif open then "missing" else "locked")
 			local t = Gloss.Tile({ Parent = row, Name = "Tile", Button = true, Color = cp, Size = UDim2.fromOffset(tile, tileH), Radius = math.floor(math.min(tile, tileH) * 0.18), ZIndex = Z,
-				Position = UDim2.fromOffset(bw + 9 + ((slot - 1) % cols) * (tile + gap), ((slot - 1) // cols) * (tileH + gap)) })
+				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(bw + 9 + ((slot - 1) % cols) * (tile + gap) + tile / 2, ((slot - 1) // cols) * (tileH + gap) + tileH / 2) })
+			Theme.Press(t.Btn, t.Holder, 1.07, 0.9)
 			tiles[s] = t
 			if state.sel == s then t:SetSelected(true) end
 			local text = if caught then tostring(sp.name) else tostring(rar.name or "")
@@ -274,13 +278,14 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 				if state.sel ~= s then
 					state.sel = s
 					Theme.Sound("tab")
-					renderRight()
+					renderRight(true)
 				end
 			end)
 		end
 		-- completion bar in the zone's colour (gold when complete = reward earned)
-		Gloss.Bar({ Parent = row, Position = UDim2.fromOffset(bw + 9, rowH - barH), Size = UDim2.fromOffset(cols * (tile + gap) - gap, barH), ZIndex = Z,
+		local bar = Gloss.Bar({ Parent = row, Position = UDim2.fromOffset(bw + 9, rowH - barH), Size = UDim2.fromOffset(cols * (tile + gap) - gap, barH), ZIndex = Z,
 			Value = if total > 0 then n / total else 0, Text = n .. "/" .. total, Max = math.max(14, fs), Color = if total > 0 and n >= total then "gold" else zc })
+		if opening then bar:FillUp(0.16) end
 		local selB = math.ceil((state.sel :: number) / per)
 		if selB == b then zt:SetSelected(true) end
 	end
@@ -316,8 +321,9 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 					Text = if has then "DONE" else "NOW", Color = if has then "green" else "red", ZIndex = Z + 4 })
 			end
 		end
-		Gloss.Bar({ Parent = row, Position = UDim2.fromOffset(bw + 9, bossH - barH), Size = UDim2.fromOffset(bossCols * (bossTile + gap) - gap, barH), ZIndex = Z,
+		local bar = Gloss.Bar({ Parent = row, Position = UDim2.fromOffset(bw + 9, bossH - barH), Size = UDim2.fromOffset(bossCols * (bossTile + gap) - gap, barH), ZIndex = Z,
 			Value = n / nb, Text = n .. "/" .. nb .. " trophies", Max = math.max(14, fs), Color = "gold" })
+		if opening then bar:FillUp(0.12) end
 	end
 
 	local scroll = Kit.Scroll(content, UDim2.new(), UDim2.fromOffset(listW, listH), Z, rowGap)
@@ -338,11 +344,9 @@ function M.Index(content: Frame, snap: any, c: any, api: any)
 	-- keep the scroll position across rebuilds; first open scrolls to the selected zone
 	local start = if c.firstBuild or state.scrollY == nil then (if (state.sel :: number) <= per then 0 else list:Y(math.ceil((state.sel :: number) / per) + 1)) else state.scrollY :: number
 	list:Start(start)
+	opening = false -- (rows that scroll in later are full at once)
 	renderRight()
-	task.defer(function()
-		task.wait()
-		if scroll.Parent then scroll.CanvasPosition = Vector2.new(0, start * list:Ratio()) end
-	end)
+	list:Hold(start)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 		state.scrollY = scroll.CanvasPosition.Y / list:Ratio()
 	end)

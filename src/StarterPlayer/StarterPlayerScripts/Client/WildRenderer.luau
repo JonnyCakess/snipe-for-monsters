@@ -34,6 +34,10 @@
 --   * Models are prepared once per species and cloned. Those further down the lane are built early, one at a time,
 --     kept outside the workspace and shown while in a tunnel or off screen (at BUILD_DIST at the latest).
 --   * Small on screen: the low-triangle version if the pack has one (MonsterMeshes "Far"), no shadow, no particles.
+-- v28 REAL GAITS (Client/MonsterMotion): the monster you SEE stomps, hops, darts, stalks, snakes or drifts by species, ducks and
+--   panics when a bullet lands close, and is thrown back when it is shot. The body the shot ray MEETS stays exactly what it was:
+--   an unseen copy of the mesh ("Hit") in the old v12 pose, only moved and only solid while the crosshair ray could touch it.
+--   What is drawn never leaves the box in which NearRay (Config.HitEasy) gives the hit anyway (tests/perf checks it).
 -- API: Init(), Stats(), GetFolder(), Remove(id, burst?), Get(id) -> { s, b, model, ... }?, SetMode(m),
 -- SetTutorialArrows(on)
 local Players = game:GetService("Players")
@@ -47,6 +51,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local WildPath = require(Shared:WaitForChild("WildPath"))
 local Effects = require(script.Parent:WaitForChild("Effects"))
 local Store = require(script.Parent:WaitForChild("Store"))
+local Motion = require(script.Parent:WaitForChild("MonsterMotion")) :: any
 
 local _player = Players.LocalPlayer
 
@@ -90,6 +95,9 @@ local MESH_GAIT = {
 }
 local MESH_BREATH = 0.03 -- idle breathing (scale Y)
 local MESH_LOOK = 0.22 -- idle look-around yaw wiggle amplitude (rad)
+local WALL_CALM = 7 -- studs before a tunnel in which the walk gets smaller, so that nobody swings into the door posts
+local WALL_AMP = 0.45 -- ... down to this part of it
+local LANE_SLACK = 1.3 -- studs a monster may be drawn ahead of / behind its place
 local MESH_SQUASH_SCREEN = 0.04 -- squash / stretch (Size writes) only when the monster is >= 4 % of the screen height
 
 local folder: Folder? = nil
@@ -438,7 +446,47 @@ local function meshMaxLift(mg): number
 	return mg.hopH + comp + (if mg.gait == "float" then mg.hover + 2 * HOVER_BOB + 0.12 else 0)
 end
 
--- v12 static-mesh pose: returns body lift (feet stay >= 0), tilt (rotation about the feet centre, model frame)
+-- v28: what is drawn (all numbers from MonsterMotion): 0, tilt (with the lift and the small shift in it), squash
+local function drawPose(e, walked: number, clock: number, squash: boolean): (number, CFrame, number)
+	local m = e.motion
+	local amp = e.amp
+	local lift, side, surge, pitch, yaw, roll, sy
+	if amp > 0.01 then
+		lift, side, surge, pitch, yaw, roll, sy = Motion.Pose(m, walked, clock)
+		-- calm beside the walls
+		local room = (LANE_HALF - (e.half or 3) - math.abs(e.pos.X)) / WALL_CALM
+		local a = amp * (if room >= 1 then 1 elseif room <= 0 then WALL_AMP else WALL_AMP + (1 - WALL_AMP) * room)
+		if a < 0.999 then
+			lift, side, surge, pitch, yaw, roll, sy = lift * a, side * a, surge * a, pitch * a, yaw * a, roll * a, 1 + (sy - 1) * a
+		end
+	else
+		lift, side, surge, pitch, yaw, roll, sy = Motion.Idle(m, clock, nil, true)
+	end
+	if e.flinchAt then
+		local t = clock - e.flinchAt
+		if t >= Motion.PANIC_T then
+			e.flinchAt = nil
+		else
+			local a1, a2, a3, a4, a5, a6, a7 = Motion.Panic(m, t, e.flinchAmt, e.flinchDir)
+			lift += a1
+			side += a2
+			surge += a3
+			pitch += a4
+			yaw += a5
+			roll += a6
+			sy = math.max(0.74, sy + a7 - 1)
+		end
+	end
+	if not squash then
+		sy = 1
+	end
+	-- it tips over the edge of its feet, never into the floor
+	local sxz = 1 / math.sqrt(sy)
+	lift += sxz * Motion.Stand(m, pitch, roll)
+	return 0, CFrame.new(side, lift, -surge) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, roll), sy
+end
+
+-- v12 static-mesh pose (v28: only the body the shot ray meets): returns body lift (feet stay >= 0), tilt (rotation about the feet centre, model frame)
 -- and the squash factor sy (scale Y about the feet; X / Z = 1 / sqrt(sy), volume kept)
 local function meshPose(e, walked: number, clock: number, squash: boolean): (number, CFrame, number)
 	local mg = e.mg
@@ -566,7 +614,7 @@ local function meshSizes(e, sy: number)
 	local rig = e.rig
 	local s2, y2 = 1 / sy, sy * sy
 	for j = 1, rig.n do
-		if rig.bone[j] == -1 and not (rig.far and rig.far[j]) then
+		if rig.bone[j] == -1 and not (rig.far and rig.far[j]) and not (rig.hit and rig.hit[j]) then
 			local r = rig.ry2[j]
 			rig.parts[j].Size = rig.size0[j] * Vector3.new(
 				math.sqrt((1 - r.X) * s2 + r.X * y2),
@@ -601,10 +649,11 @@ local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: 
 		end
 	end
 	local parts, rest, bone = rig.parts, rig.rest, rig.bone
+	local hit = rig.hit
 	local skip = if e.low then nil else rig.far -- (the hidden low-triangle version stays where it is)
 	local n = if outParts then #outParts else 0
 	for j = 1, rig.n do
-		if skip and skip[j] then
+		if skip and skip[j] or hit and hit[j] then
 			continue
 		end
 		local b = bone[j]
@@ -617,6 +666,50 @@ local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: 
 		else
 			parts[j].CFrame = cf
 		end
+	end
+end
+
+-- v28: the unseen body for the shot ray, in the v12 pose. on = false: nothing can meet it until it is posed again
+local function hitBody(e, P: CFrame?, lift: number, tilt: CFrame?, sy: number, outParts, outCFs)
+	local rig = e.rig
+	local on = P ~= nil
+	local turned = on ~= e.hitOn
+	e.hitOn = on
+	if not P then
+		if turned then
+			for _, j in ipairs(rig.hits) do
+				rig.parts[j].CanQuery = false
+			end
+		end
+		return
+	end
+	local Tb = P * CFrame.new(0, lift, 0)
+	if tilt then
+		Tb *= tilt
+	end
+	local s2, y2 = 1 / sy, sy * sy
+	local sxz = math.sqrt(s2)
+	local sq = Vector3.new(sxz, sy, sxz)
+	local resize = sy ~= e.hitSy
+	for _, j in ipairs(rig.hits) do
+		local p = rig.parts[j]
+		if resize then
+			local r = rig.ry2[j]
+			p.Size = rig.size0[j] * Vector3.new(math.sqrt((1 - r.X) * s2 + r.X * y2), math.sqrt((1 - r.Y) * s2 + r.Y * y2), math.sqrt((1 - r.Z) * s2 + r.Z * y2))
+		end
+		local cf = Tb * CFrame.new(rig.restPos[j] * sq) * rig.restRot[j]
+		if outParts then
+			table.insert(outParts, p)
+			table.insert(outCFs, cf)
+		else
+			p.CFrame = cf
+		end
+		if turned then
+			p.CanQuery = true
+		end
+	end
+	if resize then
+		e.hitSy = sy
 	end
 end
 
@@ -1121,8 +1214,41 @@ local function prepare(s: number): any
 	end
 	-- v12 static mesh: hop / waddle / float parameters from the (possibly shrunk) model
 	local mg = if isMesh then meshParams(model) else nil
+	-- v28: the shot ray meets an unseen copy of the mesh, the mesh itself is free to move
+	local hits = {}
+	if isMesh then
+		for _, d in ipairs(model:GetChildren()) do
+			if d:IsA("BasePart") and d ~= model.PrimaryPart and d.CanQuery ~= false then
+				local c = d:Clone()
+				for _, x in ipairs(c:GetChildren()) do
+					if not x:IsA("DataModelMesh") then
+						x:Destroy()
+					end
+				end
+				c.Name = "Hit"
+				c.Transparency = 1
+				c.CastShadow = false
+				c:SetAttribute("MeshSkin", nil)
+				d.CanQuery = false
+				hits[c] = d
+			end
+		end
+		for c in pairs(hits) do
+			c.Parent = model
+		end
+	end
 	-- v9b: anchor everything, drop the joints, keep per-part rest offsets per bone (see bakeRig)
 	local rig = bakeRig(model, legs)
+	for j, part in ipairs(rig.parts) do
+		if hits[part] then
+			rig.hit = rig.hit or {}
+			rig.hits = rig.hits or {}
+			rig.hit[j] = true
+			table.insert(rig.hits, j)
+			rig.bone[j] = -1
+			part.CanQuery = false
+		end
+	end
 	local p: any = { model = model, isMesh = isMesh, rig = rig, legs = legs, gait = gait, mg = mg, casters = {},
 		half = modelHalf(model), halfW = modelHalfW(model), h = modelHeight(model) }
 	for j, part in ipairs(rig.parts) do
@@ -1228,6 +1354,9 @@ local function buildEntry(d, early: boolean?)
 		rig = rig,
 		gait = gait,
 		mg = mg, -- v12 static-mesh gait (nil = voxel rig)
+		motion = Motion.New(d.s, Config.Species[d.s].feat, d.seed, if mg then mg.h else p.h, if mg then mg.hw else p.halfW or 3, if mg then mg.hd else p.half, LANE_SLACK),
+		hitOn = false, -- v28: the unseen body is in place and solid
+		hitSy = 1,
 		curSy = 1,
 		lastNow = nil :: number?,
 		pos = Vector3.zero,
@@ -1355,10 +1484,12 @@ function WildRenderer.All()
 	return entries
 end
 
-local FLINCH_T, FLINCH_H = 0.24, 1.1 -- seconds, studs at amount 1
+local FLINCH_T, FLINCH_H = 0.24, 1.1 -- seconds, studs at amount 1 (the unseen body and the block monsters)
+-- a bullet landed close by: ducks, leaps aside, runs scared (MonsterMotion.Panic)
 function WildRenderer.Flinch(id, amount: number?)
 	local e = entries[id]
 	if e and not e.removed then
+		e.flinchDir = if e.flinchAt then -(e.flinchDir or 1) else e.motion.left
 		e.flinchAt = os.clock()
 		e.flinchAmt = math.clamp(tonumber(amount) or 1, 0, 1)
 	end
@@ -1374,6 +1505,28 @@ local function isVisible(pos: Vector3): boolean
 	end
 	local _, onScreen = cam:WorldToViewportPoint(pos)
 	return onScreen
+end
+
+-- v28: shot. The model leaves the lane's list at once (no ray meets it, no label), takes the blow for Motion.HIT_T s, then it is gone.
+local shot: { any } = {}
+local function takeHit(e)
+	local cam = workspace.CurrentCamera
+	local away = if cam then e.drawn - cam.CFrame.Position else -Vector3.zAxis
+	away = Vector3.new(away.X, 0, away.Z)
+	e.away = if away.Magnitude > 0.1 then away.Unit else -Vector3.zAxis
+	e.shotAt = os.clock()
+	for _, x in ipairs(e.fx or {}) do
+		x.Enabled = false
+	end
+	for j, p in ipairs(e.rig.parts) do
+		if p.CanQuery then
+			p.CanQuery = false
+		end
+		if e.rig.hit and e.rig.hit[j] then
+			p.Parent = nil
+		end
+	end
+	table.insert(shot, e)
 end
 
 -- Unknown / already-removed ids are a silent no-op (the shooter gets ok=true AND the WildRemove broadcast).
@@ -1410,7 +1563,11 @@ function WildRenderer.Remove(id, burst: boolean?)
 			local sp = Config.Species[e.s]
 			Effects.Burst(pivot.Position + Vector3.new(0, 3, 0), sp and sp.color or nil, 1.2, 1)
 		end
-		-- quick squash-pop before vanishing
+		if e.mg and e.rig.restPos and model.Parent == WildRenderer.GetFolder() then
+			takeHit(e)
+			return
+		end
+		-- (block monsters) quick squash-pop before vanishing
 		task.spawn(function()
 			pcall(function()
 				local s0 = model:GetScale()
@@ -1544,7 +1701,7 @@ end
 local stats = { updates = 0, posed = 0, seen = 0, ms = 0 }
 
 -- move one wild to where it is now. seen = on screen (else only its state is kept up to date)
-local function updateOne(e, now: number, clock: number, dt: number, seen: boolean)
+local function updateOne(e, now: number, clock: number, dt: number, seen: boolean, aimed: boolean)
 	stats.updates += 1
 	-- v9: path time since THIS wild was last updated (LOD skips frames), so turn rate / gait blend follow the
 	-- same clock as WildPath (a turn always finishes during the wait in the tunnel)
@@ -1610,8 +1767,10 @@ local function updateOne(e, now: number, clock: number, dt: number, seen: boolea
 	end
 	local lift, phase, A, h = 0, 0, 0, 0
 	local tilt: CFrame?, sy = nil, 1
-	if animate and e.mg then
-		lift, tilt, sy = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+	if e.mg then
+		if animate then
+			lift, tilt, sy = drawPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+		end
 	elseif animate then
 		local g = e.gait
 		if #e.legs > 0 and g then
@@ -1621,6 +1780,7 @@ local function updateOne(e, now: number, clock: number, dt: number, seen: boolea
 				h = g.footLift * e.amp
 				-- the body rides on the lowest (planted) foot: exact floor contact + natural walking bob
 				lift = g.restMin - legsLowest(e.legs, phase, A, h)
+				tilt = CFrame.Angles(-0.04 * e.amp, 0.06 * math.sin(phase + 0.8) * e.amp, 0.04 * math.sin(phase) * e.amp) -- shoulders against hips
 			end
 		elseif e.body then
 			-- floating monsters: a gentle hover bob while moving, breathing while waiting
@@ -1629,12 +1789,30 @@ local function updateOne(e, now: number, clock: number, dt: number, seen: boolea
 		end
 	end
 
-	if e.flinchAt then
-		local f = (os.clock() - e.flinchAt) / FLINCH_T
-		if f >= 1 then
+	local hop = 0
+	if e.flinchAt and animate then
+		local f = (clock - e.flinchAt) / FLINCH_T
+		if f < 1 then
+			hop = math.sin(f * math.pi) * FLINCH_H * e.flinchAmt -- only ever up: feet never go into the floor
+		elseif not e.mg then
 			e.flinchAt = nil
-		elseif animate then
-			lift += math.sin(f * math.pi) * FLINCH_H * e.flinchAmt -- only ever up: feet never go into the floor
+		end
+	end
+	if not e.mg then
+		lift += hop
+	elseif e.rig.hits then
+		if aimed then
+			local l, t, y = 0, nil :: CFrame?, 1
+			if animate then
+				l, t, y = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+			end
+			if e.parked then
+				hitBody(e, P, l + hop, t, y, nil, nil)
+			else
+				hitBody(e, P, l + hop, t, y, bulkParts, bulkCFs)
+			end
+		elseif e.hitOn then
+			hitBody(e, nil, 0, nil, 1, nil, nil)
 		end
 	end
 
@@ -1687,6 +1865,36 @@ local function flush()
 	end
 end
 
+-- the ones that were just shot: squashed by the blow, thrown back and up, turned over, gone
+local function updateShot(clock: number)
+	for i = #shot, 1, -1 do
+		local e = shot[i]
+		local t = clock - e.shotAt
+		if t >= Motion.HIT_T or t < 0 or not e.model.Parent then
+			table.remove(shot, i)
+			e.model:Destroy()
+			continue
+		end
+		local h = e.mg.h
+		local up, back, tip, sy, k = Motion.Hit(h, t)
+		local to = CFrame.Angles(0, yawOf(e.away.X, e.away.Z), 0) -- turns over away from the shooter, about its middle
+		local mid = Vector3.new(0, h * 0.5, 0)
+		local T = CFrame.new(e.drawn + e.away * back + Vector3.new(0, up, 0) + mid) * to * CFrame.Angles(-tip, 0, 0) * to:Inverse() * CFrame.new(-mid) * CFrame.Angles(0, e.drawnYaw, 0)
+		local sxz = 1 / math.sqrt(sy)
+		local sq = Vector3.new(sxz, sy, sxz) * math.max(k, 0.02)
+		local rig = e.rig
+		local s2, y2 = 1 / sy, sy * sy
+		for j, p in ipairs(rig.parts) do
+			if rig.bone[j] == -1 and not (rig.hit and rig.hit[j]) and (e.low or not (rig.far and rig.far[j])) then
+				local r = rig.ry2[j]
+				p.Size = rig.size0[j] * math.max(k, 0.02) * Vector3.new(math.sqrt((1 - r.X) * s2 + r.X * y2), math.sqrt((1 - r.Y) * s2 + r.Y * y2), math.sqrt((1 - r.Z) * s2 + r.Z * y2))
+				table.insert(bulkParts, p)
+				table.insert(bulkCFs, T * CFrame.new(mid + (rig.restPos[j] - mid) * sq) * rig.restRot[j])
+			end
+		end
+	end
+end
+
 local lastCamZ: number? = nil
 local function updateWilds(dt: number)
 	if not setView() then
@@ -1722,6 +1930,9 @@ local function updateWilds(dt: number)
 			continue -- off screen, and still so
 		end
 		local seen, aimed = onScreen(e)
+		if e.hitOn and not aimed then
+			hitBody(e, nil, 0, nil, 1, nil, nil)
+		end
 		if seen then
 			stats.seen += 1
 		end
@@ -1734,8 +1945,9 @@ local function updateWilds(dt: number)
 				continue
 			end
 		end
-		updateOne(e, now, clock, dt, seen)
+		updateOne(e, now, clock, dt, seen, aimed)
 	end
+	updateShot(clock)
 	flush()
 	stats.ms = (os.clock() - clock) * 1000
 end
@@ -1749,8 +1961,11 @@ local function catchUp()
 	end
 	local now, clock = workspace:GetServerTimeNow(), os.clock()
 	for _, e in pairs(entries) do
-		if e.stale and not e.removed and not e.parked and onScreen(e) then
-			updateOne(e, now, clock, 0, true)
+		if e.stale and not e.removed and not e.parked then
+			local seen, aimed = onScreen(e)
+			if seen then
+				updateOne(e, now, clock, 0, true, aimed)
+			end
 		end
 	end
 	flush()

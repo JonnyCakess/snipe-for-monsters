@@ -110,6 +110,37 @@ for name, cf in pairs({ ownPlot = CFrame.lookAt(Vector3.new(37, 26, 55), Vector3
   mt.__newindex = old
   check(writes <= 4, "no flicker while standing (" .. writes .. " changes)")
 end
+-- 4b. v28: the nearest pets are drawn alive on this client (Weld C0 + mesh size); the Root stays the server's
+do
+  local solve = SOLVE_FROM
+  cam._p.CFrame = CFrame.lookAt(Vector3.new(37, 26, 55), Vector3.new(37, 12, 100))
+  PL.Step()
+  check(PL.Stats().live > 8 and PL.Stats().live <= 20, "some pets are alive: " .. PL.Stats().live)
+  local pet
+  for _, m in ipairs(plots:FindFirstChild("Plot4"):FindFirstChild("PenMonsters"):GetChildren()) do
+    local r = m.PrimaryPart.Position
+    if not pet or (r - cam.CFrame.Position).Magnitude < (pet.PrimaryPart.Position - cam.CFrame.Position).Magnitude then pet = m end
+  end
+  local root, body = pet.PrimaryPart, pet:FindFirstChild("Body")
+  local weld = body:FindFirstChild("BodyWeld")
+  local c0, size, r0 = weld.C0, body.Size, root.CFrame
+  local changed, far = 0, 0
+  local t0 = os.clock()
+  for i = 1, 240 do
+    if i % 4 == 0 and i <= 120 then root.CFrame = root.CFrame * CFrame.new(0, 0, -5 / 15) end -- (the server walks it)
+    local want = root.CFrame
+    PL.Frame(1 / 60)
+    check(root.CFrame == want, "the Root is never touched")
+    if (weld.C0.Position - c0.Position).Magnitude > 0.01 then changed += 1 end
+    far = math.max(far, ((root.CFrame * weld.C0).Position - (root.CFrame * c0).Position).Magnitude)
+  end
+  print(string.format("pens alive: %d pets, %.3f ms a frame, body up to %.2f studs from the server's pose", PL.Stats().live, (os.clock() - t0) * 1000 / 240, far))
+  check(changed > 200, "it moves all the time")
+  check(far < 3.5, "the body stays with its Root (prompt, name tag): " .. far)
+  cam._p.CFrame = CFrame.new(0, 40, 900)
+  PL.Step()
+  check(PL.Stats().live == 0 and (weld.C0.Position - c0.Position).Magnitude < 1e-6 and (body.Size - size).Magnitude < 1e-6, "far away: the server's pose and size again")
+end
 plots:FindFirstChild("Plot1"):FindFirstChild("PenMonsters"):GetChildren()[1]:Destroy()
 PL.Step()
 check(PL.Stats().pets == 107, "sold monster forgotten")

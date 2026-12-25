@@ -143,21 +143,45 @@ function M.Guns(content: Frame, snap: any, c: any, api: any)
 			TextSize = 27, S = S } :: { [string]: any }
 		if equipped then
 			place.Text, place.Color, place.Tick, place.Select, place.TextSize = "EQUIPPED", "blue", true, true, if cardW < 210 then 20 else 24
-			Art.StateWell(place)
+			local plate = Art.StateWell(place).Holder
+			if c.bought == i then -- bought just now
+				c.bought = nil
+				Kit.Stamp(body.Parent :: any, plate)
+			elseif c.equip == i then
+				c.equip = nil
+				Theme.Enter(plate, { from = 1.5, feel = { 5, 0.42 } })
+			end
 		elseif owned then
-			place.Text, place.Color, place.OnClick = "EQUIP", "blue", function() api.Action("EquipGun", i) end
-			Art.PriceButton(place)
+			place.Text, place.Color, place.OnClick = "EQUIP", "blue", function()
+				c.equip = i
+				api.Action("EquipGun", i)
+			end
+			local b = Art.PriceButton(place)
+			if c.bought == i then
+				c.bought = nil
+				Kit.Stamp(body.Parent :: any, b.Holder)
+			end
 			Art.Chip(body, "OWNED", UDim2.fromOffset(if small then 88 else 78, if small then 28 else 26), UDim2.fromOffset(-5, -7), Z + 6, { Max = T(16), Hue = "green", Stroke = 2.5 })
 		elseif can then
-			place.Text, place.OnClick = if cost <= 0 then "FREE" else Kit.Money(cost), function() api.Action("BuyGun", i) end
-			local b: any = Art.PriceButton(place)
+			local b: any
+			place.Text, place.OnClick = if cost <= 0 then "FREE" else Kit.Money(cost), function()
+				c.bought = i
+				task.delay(3, function() if c.bought == i then c.bought = nil end end) -- (the server said no)
+				Theme.Punch(b.Label, 0.25)
+				api.Action("BuyGun", i)
+			end
+			b = Art.PriceButton(place)
 			-- the one thing to do on this card: a slow shine
 			if Gloss.Tier() == "FULL" then
 				Art.Shine(b.Bubble.Face, UDim.new(0, b.Bubble.Radius), Z + 7, anim, { Alpha = 0.55, Period = 4.5, Sweep = 0.8, Phase = i * 0.4 })
 			end
 		else
-			place.Text, place.Color, place.OnClick = Kit.Money(cost), "red", function() api.Toast("Not enough cash!", Theme.FailRed) end
-			Art.StateWell(place)
+			local w: any
+			place.Text, place.Color, place.OnClick = Kit.Money(cost), "red", function()
+				Kit.Refuse(body.Parent :: any, w.Holder)
+				api.Toast("Not enough cash!", Theme.FailRed)
+			end
+			w = Art.StateWell(place)
 		end
 	end
 	-- only the cards in view (and half a window to each side) are built: 21 gun models at once would be ~4,900 instances
@@ -167,14 +191,7 @@ function M.Guns(content: Frame, snap: any, c: any, api: any)
 	end
 	if c.firstBuild or not c.scrollX then c.scrollX = list:Y(math.max(1, gun - 1)) end
 	list:Start(c.scrollX)
-	if c.firstBuild then
-		task.defer(function()
-			task.wait()
-			if scroll.Parent then
-				scroll.CanvasPosition = Vector2.new(c.scrollX * list:Ratio(), 0)
-			end
-		end)
-	end
+	if c.firstBuild then list:Hold(c.scrollX) end
 	-- (Panels puts the old position back after a rebuild: remember it so the right cards are built at once)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 		c.scrollX = scroll.CanvasPosition.X / list:Ratio()

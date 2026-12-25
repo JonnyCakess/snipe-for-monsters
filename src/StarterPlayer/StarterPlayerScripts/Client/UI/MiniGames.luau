@@ -642,15 +642,24 @@ end
 
 function MiniGames.Close()
 	if not win then return end
-	clear()
-	win.Overlay:Destroy()
+	stopRun()
+	token += 1
+	local old = win
 	win = nil
+	if Theme.Calm() then
+		old.Overlay:Destroy()
+	else -- out the way it came
+		pcall(function() (old.Overlay :: any).Interactable = false end)
+		old.Holder.Active, old.Main.Active = false, false
+		Theme.Tween(old.Holder, 0.13, { Position = Theme.Rest(old.Holder, "Position") - UDim2.fromOffset(geo.w + 40, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.14, function() old.Overlay:Destroy() end)
+	end
 	if onOpen then onOpen(false) end
 	MiniGames.Refresh()
 end
 
-local function star(parent: Instance, x: number, y: number, size: number, on: boolean, z: number)
-	Theme.Text({ Name = "Star", Text = "★", Size = off(size, size), Position = off(x, y), AnchorPoint = MID, Max = size, Stroke = 4, StrokeColor = if on then Color3.fromRGB(120, 60, 0) else INK,
+local function star(parent: Instance, x: number, y: number, size: number, on: boolean, z: number): TextLabel
+	return Theme.Text({ Name = "Star", Text = "★", Size = off(size, size), Position = off(x, y), AnchorPoint = MID, Max = size, Stroke = 4, StrokeColor = if on then Color3.fromRGB(120, 60, 0) else INK,
 		Color = if on then Theme.GoldText else Color3.fromRGB(96, 104, 176), ZIndex = z, Parent = parent })
 end
 
@@ -675,13 +684,32 @@ local function finished(def: any, res: any)
 	end
 	Theme.Text({ Text = if s.stars >= 3 then "PERFECT!" elseif s.stars == 2 then "GREAT!" elseif s.stars == 1 then "NICE!" else "TRY AGAIN!", Size = off(w, 44 * k), Position = off(0, 4), Max = 40 * k, Stroke = 4, StrokeColor = INK,
 		Color = Theme.GoldText, ZIndex = Z + 3, Parent = c })
-	for i = 1, 3 do star(c, mid + (i - 2) * 74 * k, 84 * k - (if i == 2 then 6 else 0), (if i == 2 then 74 else 62) * k, s.stars >= i, Z + 3) end
+	for i = 1, 3 do -- the stars slam in one after the other
+		local x, y, size = mid + (i - 2) * 74 * k, 84 * k - (if i == 2 then 6 else 0), (if i == 2 then 74 else 62) * k
+		star(c, x, y, size, false, Z + 3)
+		if s.stars >= i then
+			local at = 0.12 + i * 0.2
+			local l = star(c, x, y, size, true, Z + 6)
+			if not Theme.Calm() then
+				l.Visible = false
+				task.delay(at, function()
+					if not l.Parent then return end
+					l.Visible = true
+					Theme.Enter(l, { from = 2, turn = -50, feel = { 4.5, 0.42 } })
+					Theme.Sound("tab", 1 + i * 0.12)
+					task.delay(0.09, function()
+						if l.Parent then Theme.Burst(c, off(x, y), Z + 5, { Theme.GoldText, Theme.White }, 8, 58 * k) end
+					end)
+				end)
+			end
+		end
+	end
 	Theme.Text({ Text = "SCORE " .. s.score, Size = off(w, 32 * k), Position = off(0, 124 * k), Max = 29 * k, Stroke = 3, StrokeColor = INK, ZIndex = Z + 3, Parent = c })
 	Theme.Text({ Text = if s.new then "NEW BEST!" elseif s.stars < 3 then "BEST " .. s.best .. "   ·   " .. def.stars[s.stars + 1] .. " FOR THE NEXT STAR" else "BEST " .. s.best, Size = off(w, 22 * k), Position = off(0, 157 * k),
 		Max = 18 * k, Stroke = 2.5, StrokeColor = INK, Color = if s.new then Theme.OkGreen else Color3.fromRGB(206, 220, 255), ZIndex = Z + 3, Parent = c })
 	if (s.gain or 0) > 0 then
 		local pill = Gloss.Pill({ Parent = c, Name = "Gain", AnchorPoint = Vector2.new(0.5, 0), Position = off(mid, 186 * k), Size = off(math.min(w - 20, 270), 42 * k), Text = "+" .. Config.Format(s.gain) .. " RANGE", Max = 27 * k, Color = "red", ZIndex = Z + 3 })
-		if Gloss.Tier() ~= "OFF" then Theme.Bounce(pill.Holder, 1.2) end
+		Theme.Enter(pill.Holder, { from = 0.4, delay = 0.2 + s.stars * 0.2, feel = "bouncy" })
 	end
 	local bh = math.max(46, 54 * k)
 	Gloss.BubbleButton({ Parent = c, Name = "Again", Color = "green", Text = "PLAY AGAIN", Max = 26, Size = off(w * 0.56, bh), Position = off(0, h - bh - 4), ZIndex = Z + 3, OnClick = function() MiniGames.Play(def.id) end })
@@ -711,16 +739,15 @@ function MiniGames.Play(id: string)
 	g.live = function() return not over and ready <= 0 and token == my end
 	g.over = function() over = true end
 	g.shake = function()
-		if Gloss.Tier() == "OFF" then return end
-		for i, x in ipairs({ 7, -6, 4, 0 }) do
-			task.delay((i - 1) * 0.04, function() if token == my then field.Position = off(x, 38) end end)
-		end
+		Theme.Shake(field, 8)
 	end
 	g.add = function(n: number, x: number, y: number)
 		if over then return end
 		score = math.max(0, score + n)
 		pts:SetText(tostring(score))
 		local l = Theme.Text({ Text = (if n > 0 then "+" else "") .. n, Size = off(70, 40), AnchorPoint = MID, Position = off(x, y), Max = 32, Stroke = 4, StrokeColor = INK, Color = if n > 0 then Theme.GoldText else Theme.FailRed, ZIndex = Z + 14, Parent = field })
+		Theme.Spring(Theme.ScaleOf(l), { Scale = 1 }, "bouncy", { from = { Scale = 0.4 } })
+		Theme.Punch(pts.Holder, if n > 0 then 0.08 else -0.08)
 		Theme.Tween(l, 0.55, { Position = off(x, y - 34) })
 		task.delay(0.55, function() l:Destroy() end)
 	end
@@ -733,6 +760,7 @@ function MiniGames.Play(id: string)
 	end
 	run.clean = clean
 	local go = Theme.Text({ Name = "Ready", Text = "READY?", Size = off(w, 80), AnchorPoint = MID, Position = off(w / 2, fh / 2), Max = 62, Stroke = 6, StrokeColor = INK, Color = Theme.GoldText, ZIndex = Z + 15, Parent = field })
+	Theme.Enter(go, { from = 0.4 })
 	local function tap(input: InputObject)
 		if not g.live() then return end
 		if g.tap then g.tap() end
@@ -753,7 +781,11 @@ function MiniGames.Play(id: string)
 		dt = math.min(dt, 0.05)
 		if ready > 0 then
 			ready -= dt
-			if ready <= 0.3 and go.Text ~= "GO!" then go.Text = "GO!" Theme.Sound("tab") end
+			if ready <= 0.3 and go.Text ~= "GO!" then
+				go.Text = "GO!"
+				Theme.Sound("tab")
+				Theme.Enter(go, { from = 1.7, feel = "bouncy" })
+			end
 			if ready <= 0 then go:Destroy() end
 			return
 		end
@@ -850,7 +882,7 @@ end
 
 function MiniGames.Open()
 	if win or mode ~= "train" or not allowed then return end
-	local w = Kit.Window(hudFrame, { title = "Mini Games", header = "pink", icon = "gamepad", w = geo.w, h = geo.h, side = true, sideMargin = 0, onClose = function() MiniGames.Close() end })
+	local w = Kit.Window(hudFrame, { title = "Mini Games", header = "pink", icon = "gamepad", w = geo.w, h = geo.h, side = true, from = "left", sideMargin = 0, onClose = function() MiniGames.Close() end })
 	w.w, w.h = geo.w - 24, geo.h - (Kit.HEADER_H + 18)
 	w.Overlay.Position, w.Overlay.Size, w.Overlay.ZIndex = off(geo.x, geo.y), off(geo.w, geo.h), 8
 	w.Holder.Active = true -- (a tap on the window is not a shot at the dummy)

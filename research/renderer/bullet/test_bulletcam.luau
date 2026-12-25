@@ -581,7 +581,47 @@ do
 	RUN(0.5)
 	check(FX.bullets == b0 + 1, "K: plain bullet tracer")
 	check((cam.CFrame.Position - before).Magnitude < 0.5, "K: camera did not move")
+	-- v28 the kick: up, and exactly back on the line before the next shot may leave; the lean never moves the crosshair
+	local look, fov = cam.CFrame.LookVector, cam.FieldOfView
+	RUN(0.5)
+	local fired, maxUp, maxDown, free = FAKE_T, 0, 0, nil
+	binds.Shoot()
+	for _ = 1, 40 do
+		FRAME(1 / 60)
+		local d = cam.CFrame.LookVector.Y - look.Y
+		maxUp, maxDown = math.max(maxUp, d), math.min(maxDown, d)
+		if FAKE_T - fired >= Config.ShotCooldown - 1e-6 then
+			check((cam.CFrame.LookVector - look).Magnitude < 1e-6, "K: crosshair back on its line when the next shot is allowed")
+			check(math.abs(cam.FieldOfView - fov) < 1e-6, "K: zoom back")
+		end
+	end
+	print(string.format("   K kick: %.2f deg up, %.2f deg down", math.deg(maxUp), math.deg(maxDown)))
+	check(math.deg(maxUp) > 0.8 and maxDown < 0, "K: the kick is there, with tension and overshoot")
 	check(MC.IsCinematic() == false, "K: no cinematic")
+end
+
+-- K2: the monster is thrown back by the hit, stands still during the hit stop and is back on its path afterwards ---------
+SERVER = { kind = "MAX_RANGE", delay = 0.1 }
+do
+	RUN(0.5)
+	local still, away, prev, seen, e = 0, 0, nil, nil, nil
+	-- (what is on screen: after the render steps, before the wilds are posed again)
+	local conn = SERVICES.RunService.RenderStepped:Connect(function()
+		local ph = BulletCam.Phase()
+		if not e then return end
+		local c = e.part.CFrame.p
+		if ph == "impact" and seen == "impact" then still = math.max(still, (c - prev).Magnitude) end
+		if ph == "hold" then away = math.max(away, (c - (e.pos + Vector3.new(0, 3, 0))).Magnitude) end
+		prev, seen = c, ph
+	end)
+	local tl = shoot({ maxT = 6, onFrame = function(_, tl) e = tl.e end })
+	conn.Disconnect()
+	print(string.format("   K2 knock: %.3f studs in the hit stop, thrown %.1f studs", still, away))
+	check(still < 0.02, "K2: it stands still during the hit stop")
+	check(away > 1 and away < 6, "K2: thrown back")
+	RUN(0.3)
+	check((tl.e.part.CFrame.p - (tl.e.pos + Vector3.new(0, 3, 0))).Magnitude < 1e-6, "K2: back on its path")
+	scopeOK("K2")
 end
 
 -- L: catch while the roll queue is busy (Cinematic starts late) -> bullet cam gives the camera back after 2.5 s --------

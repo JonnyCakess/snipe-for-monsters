@@ -157,20 +157,28 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		if titles then Theme.Text({ Name = name .. "Title", Text = title, Size = UDim2.fromOffset(tw + 4, barH), Position = UDim2.fromOffset(x, 0), XAlign = "Left", Max = fs, Stroke = 1.8,
 			StrokeColor = Gloss.Colors.Window.Outline, Color = Gloss.Colors.Window.SubText, ZIndex = Z, Parent = content }) end
 		x += tw + 10
-		for _, def in ipairs(defs) do
+		for k, def in ipairs(defs) do
 			local on = (state :: any)[key] == def[1]
 			local w = math.ceil(Theme.TextWidth(def[2], fs)) + 22
 			local b = Gloss.BubbleButton({ Parent = content, Name = name .. def[1], Color = if on then "blue" else "indigo", Text = def[2], Max = fs, Size = UDim2.fromOffset(w, barH - 2),
 				Position = UDim2.fromOffset(x, 1), Radius = 11, Lip = 3, Shadow = false, Glint = false, ZIndex = Z, TextColor = if on then WHITE else Gloss.Colors.Window.SubText,
 				OnClick = function()
 					if (state :: any)[key] == def[1] then return end
-					(state :: any)[key] = def[1]
+					for i, d in ipairs(defs) do
+						if d[1] == (state :: any)[key] then c.slide = if i < k then 1 else -1 end -- (the list slides over from the side of the new tab)
+					end
+					c.chip = name .. def[1]
+					;(state :: any)[key] = def[1]
 					state.scrollY = 0
 					c.scroll = nil -- (start at the top again)
 					Theme.Sound("tab")
 					api.Refresh(true)
 				end })
 			Gloss.Touch(b.Btn, w, barH - 2, s)
+			if c.chip == name .. def[1] then
+				c.chip = nil
+				Theme.Enter(b.Holder, { from = 0.8, feel = "bouncy" })
+			end
 			x += w + 5
 		end
 		return x
@@ -206,7 +214,7 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		end)
 	end
 
-	local function renderRight()
+	local function renderRight(chosen: boolean?)
 		for _, ch2 in ipairs(right:GetChildren()) do ch2:Destroy() end
 		local e = byId[state.sel]
 		local p = e.p
@@ -223,6 +231,8 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		Kit.Rays(box.Holder, Z + 1, 7, 0.84)
 		Thumbs.Make({ Parent = box.Holder, Name = "Monster", s = p.s, m = m, spin = true, Size = UDim2.fromOffset(pic + 6, pic + 6), Position = UDim2.fromScale(0.5, 0.49),
 			AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 3 })
+
+		if chosen then Theme.Enter(box.Holder, { from = 0.82, feel = "bouncy" }) end
 
 		-- text column: under the picture, or right of it
 		local tx = if below then pic + 20 else 6
@@ -298,7 +308,8 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		local p = e.p
 		local _, rar, rc = rarityOf(p)
 		local m, z = tonumber(p.m) or 1, tonumber(p.z) or 1
-		local tile = Gloss.Tile({ Parent = row, Name = "Pet" .. tostring(p.id), Button = true, Color = rc, Size = UDim2.fromOffset(tw, th), Position = UDim2.fromOffset(col * (tw + gap), 0), Radius = 17,
+		local tile = Gloss.Tile({ Parent = row, Name = "Pet" .. tostring(p.id), Button = true, Color = rc, Size = UDim2.fromOffset(tw, th), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(col * (tw + gap) + tw / 2, th / 2), Radius = 17,
 			ZIndex = Z })
 		local face, ink = tile.Face, tile.Pal.ink
 		Thumbs.Make({ Parent = face, s = p.s, m = m, Size = UDim2.fromOffset(picH + 24, picH + 24), Position = UDim2.new(0.5, 0, 0, topH + picH / 2 - 1), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = Z + 1 })
@@ -325,12 +336,12 @@ function M.Backpack(content: Frame, snap: any, c: any, api: any)
 		text("Income", Kit.Money(e.inc) .. "/s", y + nameT * 1.25 - 1, incT * 1.25, incT, Color3.fromHex("d4ffb8"))
 		local t = { tile = tile }
 		tiles[p.id] = t
-		Theme.Press(tile.Btn, tile.Holder, 1.03, 0.95)
+		Theme.Press(tile.Btn, tile.Holder, 1.04, 0.93)
 		tile.Btn.Activated:Connect(function()
 			if state.sel == p.id then return end
 			state.sel = p.id
 			Theme.Sound("click")
-			renderRight()
+			renderRight(true)
 		end)
 		if state.sel == p.id then
 			tile:SetSelected(true)

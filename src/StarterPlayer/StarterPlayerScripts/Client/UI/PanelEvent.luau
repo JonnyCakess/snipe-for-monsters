@@ -165,12 +165,20 @@ function M.Event(content: Frame, snap: any, c: any, api: any)
 			Size = UDim2.new(1, -14, 0, bh - 4), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -9), ZIndex = Z + 24, OnClick = function()
 				if out then return end
 				if not can then
+					Kit.Refuse(card.Parent :: any, bal.Holder)
 					api.Toast("You need " .. it.price - (ev.candy or 0) .. " more candy canes!", Theme.FailRed)
 					return
 				end
 				Theme.Sound("purchase")
+				c.bought, c.boughtAt = it.key, got
 				api.Action("EventBuy", it.key)
 			end })
+		-- bought just now: the card is stamped
+		if c.bought == it.key and got > (c.boughtAt or 0) then
+			c.bought = nil
+			Kit.Stamp(card.Parent :: any, b.Holder)
+			Theme.Punch(bal.Holder, -0.1)
+		end
 		if not out then M.Cane(b.Holder, 28, UDim2.new(0, 19, 0.5, -2), Z + 34) end
 		Gloss.Touch(b.Btn, nil, bh)
 	end

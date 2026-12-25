@@ -3,6 +3,15 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v28 BETTER ANIMATIONS (four animators, Dec 24; brief: tools/anim/TEAM.md)
+- Hatch (EggShow, Cinematic, Dice, Card): layered light rays; a zig-zag crack races round the shell, the lid lifts; big shell pieces with an inside, black silhouette of the monster in the light, it slams down, words land one after the other, it lunges at the camera and keeps breathing. EGG_SHOW is 0.15 s longer than v27.
+- Monsters: new `Client/MonsterMotion.luau` (maths only): eight gaits (table GAITS, one letter per species, new species get one from size and feat), idle, panic, struggle. Used by WildRenderer, HoldPet, BossShow. Offsets are visual only; tests/perf and tests/hit check that what you see is what you hit. Script time on the bench: +1 % to +22 % by scene (scope +17 %).
+- Guns: BulletCam impact beat, scope kick, SO CLOSE! at a near miss, training dummy whips back and COMBO, gun drop catch.
+- Menus: one shared spring in `UI/Theme` (Spring / Punch / Shake / Enter / Leave / Burst / Nudge), flying money, popups one at a time. tests/motion.
+- Robux shop: jump to a section uses real pixels now.
+- Film tools of the animators: tools/anim/{hatch,monsters,guns}, UI films research/renderer/guifilm (they expect their working folders in /tmp/team and /tmp/guifilm).
+- Not seen in real Roblox by Claude.
+
 ## v27 THE NEW HATCH (research/EGG_HATCH_VIDEOS.md)
 - `EggShow`: soft light rays (`_rayPose`, Beams, own part) from the settled egg to the end of the reveal; the egg rocks; 3 glowing cracks with a hop and light beams (`_leak`); swell, white hot (`_heat`), implosion, burst. Rarity >= 5 or z >= 5: ball of light for 1.15 s (`_coreStart` / `_corePose`), `EggShow.HatchTiming(rarity, z)` = seconds from burst to reveal. Camera leans in at the cracks, cuts under the white, face first for rare ones. `fx.rays` = 14 PC / 10 phone / 8 LITE / 0 OFF.
 - `UI/Dice.white` draws the white screen under the words. `Card` has no 2D rays any more when the monster is staged; `Vfx.Reveal` has no frame brackets.

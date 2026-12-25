@@ -14,11 +14,11 @@
 -- FxTier: FULL everything; LITE smaller pools, fewer spikes, no screen strokes except for the rarest catches; OFF one small
 -- plain star per event and nothing else. Effects of other players (pri = 1) may use only a part of the pool.
 --
--- API: Muzzle(pos, dir, gun, opts?), Tracer(from, to, color), Hoop(pos, dir, color), Impact(pos, opts), Miss(pos, color?),
+-- API: Muzzle(pos, dir, gun, opts?), Tracer(from, to, color), Hoop(pos, dir, color), Impact(pos, opts), Miss(pos, color?, dir?),
 --   TooFar(pos), TooSlow(pos), Catch(pos, opts) , Swirl(center, opts) -> handle, Rays(center, opts) -> handle,
 --   Reveal(center, opts), EggCrack(pos, n, r, color), EggGrow(pos, r, z, opts), EggCrouch(foot, r), FloorCracks(ground, r) -> handle,
 --   LensHit(), EggPaint(pos, r), EggBurst(pos, r, opts), Star(pos, r, color, pri?), Bricks(pos, color, scale?, pri?),
---   TrainHit(pos, dummyIndex, manual) -> combo, CashPop(parent, x, y, z), PenUpgrade(cf, size), ZoneUnlocked(c1, c2),
+--   TrainHit(pos, dummyIndex, manual) -> combo, DummyHit(model, dir, power), NearMiss(pos, dir, gun), CashPop(parent, x, y, z), PenUpgrade(cf, size), ZoneUnlocked(c1, c2),
 --   FlightLines(on, color?), GunLook(gun), Watch(store), Clear(), Stats(). handle:Stop() lets a held shape leave.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -971,7 +971,7 @@ function Vfx.FlightLines(on: boolean, color: Color3?)
 			return
 		end
 		pcall(function()
-			flight = speedLines(16, light(vivid(color)), { held = true })
+			flight = speedLines(18, light(vivid(color)), { held = true, w = 1.7 })
 		end)
 	elseif not on and flight then
 		flight.stopAt = flight.stopAt or os.clock()
@@ -983,9 +983,13 @@ end
 -- hits and misses
 ----------------------------------------------------------------------------
 -- o: height (studs of the monster), color, color2 (monster), gun, model, ground (y), dir (bullet), pri
+local impactAt = -10
 function Vfx.Impact(pos: Vector3, opts: any?)
 	pcall(function()
 		local o = opts or {}
+		if (o.pri or 2) >= 2 then
+			impactAt = os.clock()
+		end
 		local h = clamp(tonumber(o.height) or 6, 1, 60)
 		local g = Vfx.GunLook(o.gun)
 		local main = vivid(o.color)
@@ -1013,14 +1017,46 @@ function Vfx.Impact(pos: Vector3, opts: any?)
 	end)
 end
 
-function Vfx.Miss(pos: Vector3, surface: Color3?)
+-- v28: the ground jumps up in one tall spout and the bent bullet sings away, end over end. dir = the way the shot came
+function Vfx.Miss(pos: Vector3, surface: Color3?, dir: Vector3?)
 	pcall(function()
 		local c = vivid(surface or rgb(120, 190, 90))
-		local r = onScreen(pos, 0.18, 0.6, 10)
-		star(pos, r, light(c), { n = 6, w = 0.4, core = PAPER, hold = 0.05, leave = 0.16 })
-		if tier() ~= "OFF" then
-			bricks(pos, { n = 5, colors = { c, c:Lerp(INK, 0.35) }, size = 0.26 * r, speed = 2.4 * r, up = 5 * r, g = 20 * r, floor = pos.Y, life = 0.5, spin = 1.4 })
+		local r = onScreen(pos, 0.28, 0.6, 12)
+		star(pos, r * 0.6, light(c), { n = 6, w = 0.4, core = PAPER, hold = 0.04, leave = 0.12 })
+		if tier() == "OFF" then
+			return
 		end
+		local on = if dir then V3(dir.X, 0, dir.Z) else V0
+		on = if on.Magnitude > 0.05 then on.Unit else V0
+		local wall = pos.Y > 0.5 -- hit a canyon wall: no ground under it
+		bricks(pos, { n = 7, colors = { c, c:Lerp(INK, 0.35), light(c) }, size = 0.3 * r, dir = (UP * 2.4 - on * 0.5).Unit, spread = 0.16, speed = 6.5 * r, up = 1.2 * r, g = 24 * r,
+			floor = if wall then nil else pos.Y, life = 0.62, spin = 1.4, scatter = 0.15 * r })
+		if not wall then
+			arcs("flat", pos + UP * 0.15, r * 0.95, { { r = 1, a = 0.3, span = 2, w = 0.16, c = c:Lerp(INK, 0.45) }, { r = 0.92, a = 2.4, span = 1.9, w = 0.13, c = light(c), layer = 1 }, { r = 1, a = 4.4, span = 1.8, w = 0.16, c = c:Lerp(INK, 0.45) } },
+				{ spin = 0, tin = 0.08, from = 0.2, hold = 0.04, leave = 0.24, grow = 0.4 })
+		end
+		if on ~= V0 then
+			local side = V3(-on.Z, 0, on.X) * (if rnd(0, 1) < 0.5 then -1 else 1)
+			local off = (on * 0.55 + side * 0.6 + UP * 0.75).Unit
+			if wall then
+				off = (UP * 0.8 - V3(if pos.X > 0 then 1 else -1, 0, 0) + on * 0.4).Unit
+			end
+			Vfx.Tracer(pos, pos + off * (5.5 * r), rgb(255, 214, 90))
+			bricks(pos, { n = 1, colors = { BRASS }, shape = SHELL * math.max(1, r * 0.8), dir = off, spread = 0, speed = 11 * r, up = 0, g = 17 * r, life = 0.85, spin = 2.2, scatter = 0 })
+		end
+	end)
+end
+
+-- the bullet went past a monster by a hair: two strokes bend round the spot, on the side it passed
+function Vfx.NearMiss(pos: Vector3, dir: Vector3, gun: any)
+	pcall(function()
+		local r = onScreen(pos, 0.16, 0.8, 9)
+		local g = Vfx.GunLook(gun)
+		if tier() == "OFF" then
+			return
+		end
+		arcs("face", pos, r, { { r = 1, a = -0.9, span = 1.8, w = 0.2, c = INK }, { r = 0.98, a = -0.8, span = 1.6, w = 0.12, c = g.b, layer = 1 },
+			{ r = 1, a = 2.25, span = 1.8, w = 0.2, c = INK }, { r = 0.98, a = 2.35, span = 1.6, w = 0.12, c = g.a, layer = 1 } }, { spin = 0, tin = 0.05, from = 0.35, hold = 0.06, leave = 0.2, grow = 0.7 })
 	end)
 end
 
@@ -1086,13 +1122,20 @@ function Vfx.Catch(pos: Vector3, opts: any?)
 			star(pos, r * 0.7, main, { n = 10 })
 			return
 		end
-		-- common: one dry hit, done
 		local front = -0.55 * (tonumber(o.height) or 6)
-		star(pos, r, main, { n = 7 + lv, hold = 0.05 + 0.012 * lv, leave = 0.16 + 0.015 * lv, back = front })
+		if os.clock() - impactAt < 1.2 then
+			-- v28: the bullet has just burst on it. No second burst: the air is sucked in round the monster and the funnel stands up
+			arcs("face", pos, r * 1.1, { { r = 1, a = 0.4, span = 1.7, w = 0.2, c = INK }, { r = 0.96, a = 0.5, span = 1.4, w = 0.12, c = main, layer = 1 }, { r = 1, a = 2.5, span = 1.7, w = 0.2, c = INK },
+				{ r = 0.96, a = 2.6, span = 1.4, w = 0.12, c = second, layer = 1 }, { r = 1, a = 4.6, span = 1.7, w = 0.2, c = INK }, { r = 0.96, a = 4.7, span = 1.4, w = 0.12, c = main, layer = 1 } },
+				{ spin = 7, from = 2.6, tin = 0.16, hold = 0, leave = 0.16, grow = -0.75, back = front })
+		else
+			-- common: one dry hit, done
+			star(pos, r, main, { n = 7 + lv, hold = 0.05 + 0.012 * lv, leave = 0.16 + 0.015 * lv, back = front })
+		end
 		bricks(pos, { n = 5 + 2 * lv, colors = { main, second }, size = 0.4 + 0.05 * lv, speed = 6 + lv, up = 8 + lv, floor = o.ground, life = 0.6 + 0.05 * lv })
-		if lv >= 2 then -- one cross cut, one more per tier
+		if lv >= 4 then -- rare ones are cut across, one cut more per tier
 			local list = {}
-			for i = 1, math.min(lv - 1, 5) do
+			for i = 1, math.min(lv - 3, 4) do
 				table.insert(list, { x = rnd(-0.2, 0.2), y = rnd(-0.2, 0.2), a = 0.55 + i * 2.2 + rnd(-0.15, 0.15), len = 2.4 + 0.2 * lv, w = 0.15 + 0.015 * lv, c = if i % 2 == 1 then main else PAPER, delay = 0.05 + i * 0.045 })
 			end
 			slashes("face", pos, r, list, { hold = 0.08, back = front * 1.2 })
@@ -1133,12 +1176,18 @@ function Vfx.Swirl(center: Vector3, opts: any?): any
 	local sc = tonumber(o.scale) or 1
 	local main, second = vivid(o.color), vivid(o.color2 or o.color)
 	local set = {}
-	local rings = if tier() == "OFF" then 1 else clamp(1 + floor(lv / 2.5), 1, if tier() == "LITE" then 2 else 4)
+	-- v28 a funnel: narrow and fast at the feet, wide and slower above, every ring leaning a little round the last
+	local rings = if tier() == "OFF" then 1 else clamp(3 + floor(lv / 2), 3, if tier() == "LITE" then 3 else 6)
 	for i = 1, rings do
 		pcall(function()
-			local list = ringArcs(if rings == 1 then 3 else math.min(3 + floor(lv / 2), 6), if i % 2 == 1 then main else second, PAPER, 0.075 + 0.006 * lv)
-			local tilt = CFrame.Angles(0, i * 2.1, 0) * CFrame.Angles(0.24 + 0.07 * i, 0, 0)
-			table.insert(set, arcs("tilt", center + UP * ((0.5 + 1.25 * (i - 1)) * sc), (3.5 + 0.8 * i) * sc, list, { dir = tilt.UpVector, held = true, spin = (if i % 2 == 1 then 2.4 else -1.9), tin = 0.22, leave = 0.35, delay = 0.1 * (i - 1) }))
+			local k = i / rings
+			local col = if i % 3 == 1 then main elseif i % 3 == 2 then INK else second
+			local w = 0.13 + 0.05 * k
+			local a = i * 1.9
+			local list = { { r = 1, a = a, span = 2.7, w = w, c = col }, { r = 0.97, a = a + math.pi, span = 2.5, w = w * 0.9, c = if col == INK then main else INK },
+				{ r = 0.9, a = a + 2.4, span = 1.5, w = w * 0.45, c = PAPER, layer = 1 } }
+			local tilt = CFrame.Angles(0, i * 1.3, 0) * CFrame.Angles(0.1 + 0.04 * (i % 2), 0, 0)
+			table.insert(set, arcs("tilt", center + UP * ((0.3 + 6.4 * (i - 1) / rings) * sc), (2 + 3.6 * k ^ 1.3) * sc, list, { dir = tilt.UpVector, held = true, spin = 9 - 4.5 * k, from = 1.5, tin = 0.2, leave = 0.35, delay = 0.05 * (rings - i) }))
 		end)
 	end
 	return { Stop = function()
@@ -1246,10 +1295,8 @@ MUT.Rainbow = function(at, r, o)
 	start(sh)
 end
 
--- a big one lands: the floor cracks from Huge on (v27: no frame brackets any more, the light rays carry the picture)
+-- a big one lands: the floor cracks from Huge on (v28: nothing is drawn across the screen, the monster itself fills it)
 local function sizeReveal(at: Vector3, r: number, z: number, ground: number?)
-	local names = { rgb(255, 255, 255), rgb(120, 230, 120), rgb(80, 170, 255), rgb(190, 110, 255), rgb(255, 176, 40), rgb(255, 96, 60), rgb(255, 50, 90), rgb(255, 80, 210) }
-	local col = names[clamp(z, 1, 8)]
 	if z >= 4 and ground then
 		local cr = {}
 		local n = clamp(z + 1, 5, 8)
@@ -1257,12 +1304,6 @@ local function sizeReveal(at: Vector3, r: number, z: number, ground: number?)
 			table.insert(cr, { pts = jag(0, 0, i / n * TAU + rnd(-0.25, 0.25), rnd(0.9, 1.4), 4, 0.14), w = 0.13, c = INK, taper = true })
 		end
 		paths("flat", V3(at.X, ground + 0.12, at.Z), r * 1.3, cr, { tin = 0.12, hold = 0.7, leave = 0.4, edge = false })
-		arcs("flat", V3(at.X, ground + 0.3, at.Z), r * 1.3, ringArcs(5, col, PAPER, 0.1), { spin = 1, grow = 0.6 })
-	end
-	if z >= 5 and tier() == "FULL" and not calm() then
-		-- Massive and up: two flat bars cross the whole screen once
-		local w = 0.05 + 0.012 * z
-		slashes("screen", nil, 1, { { x = 0, y = 0, a = 0, len = 5, w = w, c = col, bow = 0 }, { x = 0, y = 0, a = math.pi / 2, len = 3.2, w = w, c = PAPER, bow = 0, delay = 0.06 } }, { hold = 0.08, leave = 0.2 })
 	end
 end
 
@@ -1290,8 +1331,6 @@ function Vfx.Reveal(center: Vector3, opts: any?)
 			else
 				fire()
 			end
-		elseif z <= 1 then
-			star(center, r * 0.8, vivid(o.color), { n = 8 + level(o.rarity), hold = 0.06, back = r })
 		end
 		bricks(center + UP * r * 0.4, { n = 6 + 2 * level(o.rarity), colors = { vivid(o.color), PAPER, vivid(o.color2 or o.color) }, size = 0.34, speed = 7, up = 10, floor = o.ground, life = 0.9 })
 	end)
@@ -1300,20 +1339,12 @@ end
 ----------------------------------------------------------------------------
 -- eggs
 ----------------------------------------------------------------------------
--- crack n of 3: black splits run over the shell from where it was hit, further each time; they stay inside its outline
+-- crack n of 3: a short jolt mark on each side (the egg show does not call it since v28: its crack is built into the shell)
 function Vfx.EggCrack(pos: Vector3, n: number, r: number, color: Color3?)
 	pcall(function()
 		if tier() == "OFF" then
 			return
 		end
-		local list = {}
-		local a0 = rnd(0, TAU)
-		local arms = 2 + n
-		for i = 1, arms do
-			local a = a0 + i / arms * TAU + rnd(-0.25, 0.25)
-			table.insert(list, { pts = jag(cos(a) * 0.04, sin(a) * 0.04, a, (0.34 + 0.15 * n) * rnd(0.75, 1.05), 4, 0.085), w = 0.05 + 0.014 * n, c = INK, taper = true })
-		end
-		paths("face", pos, r * 1.15, list, { tin = 0.05, hold = 0.12, leave = 0.1, back = -r * 1.15, edge = false })
 		-- one short jolt mark on each side in the rarity colour
 		arcs("face", pos, r * (1.32 + 0.06 * n), { { r = 1, a = 0.55, span = 0.7, w = 0.05 + 0.015 * n, c = vivid(color) }, { r = 1, a = 0.55 + math.pi, span = 0.7, w = 0.05 + 0.015 * n, c = vivid(color) } }, { spin = 0, grow = 0.25, hold = 0.04, leave = 0.12, back = -r * 0.2 })
 	end)
@@ -1399,6 +1430,32 @@ function Vfx.EggPaint(pos: Vector3, r: number)
 	end)
 end
 
+-- a ring that races away over the ground, wide at first, a thread at the end. r = where it ends, k = how thick
+function Vfx.Shock(ground: Vector3, r: number, color: Color3?, k: number?)
+	pcall(function()
+		if tier() == "OFF" or calm() then
+			return
+		end
+		local sh = shape("flat", { at = ground, r = r, pri = 2, life = 0.42 })
+		for i = 1, 8 do
+			ink(sh, if i <= 4 then vivid(color) else PAPER, if i <= 4 then 0 else 1, true, if i <= 4 then 0.25 else 0)
+		end
+		local c = 4 / 3 * math.tan(math.pi / 8)
+		sh.step = function(s, t)
+			local u = clamp(t / 0.42, 0, 1)
+			local e = 0.14 + 0.86 * out3(u)
+			local w = 0.1 * (k or 1) * (1 - u) ^ 1.5
+			for i = 1, 8 do
+				local rr = if i <= 4 then e - w * 0.6 else e
+				local a0, a1 = i * math.pi / 2, (i + 1) * math.pi / 2
+				draw(s, i, cos(a0) * rr, sin(a0) * rr, cos(a1) * rr, sin(a1) * rr, if i <= 4 then w * 1.5 else w * 0.6, if i <= 4 then w * 1.5 else w * 0.6,
+					-sin(a0), cos(a0), -sin(a1), cos(a1), c * rr)
+			end
+		end
+		start(sh)
+	end)
+end
+
 -- the hatch: a drawn burst as big as the egg. o: color (rarity), colors (shell), level 0..3, ground,
 -- soft (v27: the egg show has its own light, only the ring on the floor and the speed lines are drawn)
 function Vfx.EggBurst(pos: Vector3, r: number, opts: any?)
@@ -1417,7 +1474,7 @@ function Vfx.EggBurst(pos: Vector3, r: number, opts: any?)
 			arcs("face", pos, r * 1.7, ringArcs(4 + 2 * lv, main, vivid(shell), 0.16), { delay = 0.05, spin = 2.5, grow = 0.5, hold = 0.08, back = -r * 0.1 })
 		end
 		if o.ground then
-			arcs("flat", V3(pos.X, o.ground + 0.3, pos.Z), r * 1.5, ringArcs(5, main, PAPER, 0.12), { delay = 0.04, spin = 1, grow = 0.9, hold = 0.06, leave = 0.3 })
+			Vfx.Shock(V3(pos.X, o.ground + 0.3, pos.Z), r * 5, light(main), 1.6)
 		end
 		if lv >= 2 and tier() == "FULL" and not calm() then
 			speedLines(20, light(main), { at = pos, life = 0.4 })
@@ -1460,6 +1517,124 @@ local DUMMY = {
 local COMBO_GAP = 1.1 -- seconds between taps that still count as one combo
 local combo, comboAt = 0, -10
 
+-- v28: the dummy stands on a spring. A hit throws it back, it whips past upright and swings out; the top trails behind the
+-- foot. Only the client's own copy moves (the server's parts are anchored and never change), and it ends exactly where it stood.
+local SWING_W, SWING_D = 15.5, 0.15 -- rad/s, damping
+local TIP_W, TIP_D = 27, 0.3
+local LEAN_MAX = 0.52 -- radians
+local swing: any = nil
+local restOf: { [Instance]: any } = setmetatable({}, { __mode = "k" }) :: any
+local function restPose(model: Instance): any
+	local parts, n = {}, 0
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and (d :: any).Anchored then
+			n += 1
+			if d.Name ~= "Base" then
+				table.insert(parts, d)
+			end
+		end
+	end
+	local old = restOf[model]
+	if old and old.n == n then
+		return old
+	end
+	local foot, top = math.huge, -math.huge
+	local cfs, at = {}, V0
+	for i, p in ipairs(parts) do
+		local cf: CFrame = (p :: any).CFrame
+		cfs[i] = cf
+		foot, top, at = math.min(foot, cf.Position.Y), math.max(top, cf.Position.Y), at + cf.Position
+	end
+	if #parts == 0 then
+		return nil
+	end
+	local base: any = model:FindFirstChild("Base")
+	local c = if base then base.Position else at / #parts
+	local y0 = if base then base.Position.Y - base.Size.Y / 2 else foot
+	local set = { n = n, parts = parts, cfs = cfs, foot = V3(c.X, y0, c.Z), k = {} }
+	for i, cf in ipairs(cfs) do
+		-- how much of the bend reaches this part: a little at the foot, all of it at the head
+		set.k[i] = 0.45 + 0.55 * clamp((cf.Position.Y - y0) / math.max(top - y0, 1), 0, 1)
+	end
+	restOf[model] = set
+	return set
+end
+
+-- power 1 = one tap. dir = the way the shot flies
+function Vfx.DummyHit(model: Instance?, dir: Vector3, power: number?)
+	if not model or not model.Parent or tier() == "OFF" then
+		return
+	end
+	pcall(function()
+		local w = swing
+		if not (w and not w.dead and w.model == model) then
+			if w and not w.dead then
+				w.life = 0 -- (another dummy stands there now)
+			end
+			local set = restPose(model :: Instance)
+			if not set then
+				return
+			end
+			-- x = lean along the shot, z = lean to the side, y = twist; tip = the same for the head, one step behind
+			w = shape(nil, { model = model, set = set, life = 1e9, x = 0, z = 0, y = 0, vx = 0, vz = 0, vy = 0, tx = 0, tz = 0, ux = 0, uz = 0, side = 1, squash = 0 })
+			w.done = function()
+				if set.parts[1] and model.Parent then
+					for i, p in ipairs(set.parts) do
+						p.CFrame = set.cfs[i]
+					end
+				end
+				if swing == w then
+					swing = nil
+				end
+			end
+			w.step = function(s, _, dt)
+				dt = math.min(dt, 0.05)
+				if not model.Parent then
+					s.life = 0
+					return
+				end
+				for _ = 1, 3 do -- small steps: the same swing at 30 and at 240 frames a second
+					local h = dt / 3
+					s.vx += (-SWING_W * SWING_W * s.x - 2 * SWING_D * SWING_W * s.vx) * h
+					s.vz += (-SWING_W * SWING_W * 0.8 * s.z - 2 * SWING_D * SWING_W * s.vz) * h
+					s.vy += (-150 * s.y - 4 * s.vy) * h
+					s.x, s.z, s.y = clamp(s.x + s.vx * h, -LEAN_MAX, LEAN_MAX), clamp(s.z + s.vz * h, -0.3, 0.3), clamp(s.y + s.vy * h, -0.5, 0.5)
+					s.ux += (TIP_W * TIP_W * (s.x - s.tx) - 2 * TIP_D * TIP_W * s.ux) * h
+					s.uz += (TIP_W * TIP_W * (s.z - s.tz) - 2 * TIP_D * TIP_W * s.uz) * h
+					s.tx, s.tz = clamp(s.tx + s.ux * h, -LEAN_MAX * 1.35, LEAN_MAX * 1.35), s.tz + s.uz * h
+				end
+				if math.abs(s.x) + math.abs(s.z) + math.abs(s.y) + math.abs(s.tx) < 0.003 and math.abs(s.vx) + math.abs(s.vz) + math.abs(s.vy) + math.abs(s.ux) < 0.05 then
+					s.life = 0
+					return
+				end
+				local foot = CFrame.new(set.foot) * s.look
+				local back = foot:Inverse()
+				for i, p in ipairs(set.parts) do
+					local k = set.k[i]
+					local e = (k - 0.45) / 0.55
+					local a, b = (s.x + (s.tx - s.x) * e) * k, (s.z + (s.tz - s.z) * e) * k
+					table.insert(moveParts, p)
+					table.insert(moveCFs, foot * CFrame.Angles(-a, s.y * k, -b) * back * set.cfs[i])
+				end
+			end
+			swing = w
+			start(w)
+		end
+		local flat = V3(dir.X, 0, dir.Z)
+		if flat.Magnitude > 0.05 and not w.look then
+			w.look = CFrame.lookAt(V0, flat.Unit)
+		end
+		w.look = w.look or CFrame.new()
+		local p = (tonumber(power) or 1) * (if calm() then 0.4 else 1)
+		-- away from the shooter however it was swinging, and a bit harder when it is caught coming back (that is what a combo feels like)
+		w.side = -w.side
+		w.vx = 5.8 * p + 0.35 * math.max(0, -w.vx)
+		w.vz += w.side * 4.4 * p
+		w.vy += w.side * 4.5 * p
+		w.x += 0.05 * p -- gives way in the very frame of the hit
+	end)
+end
+
 -- one hit on the training dummy. Only taps build the combo (auto fire stays small). Returns the combo count.
 function Vfx.TrainHit(pos: Vector3, dummy: any, manual: boolean?): number
 	local now = os.clock()
@@ -1487,10 +1662,12 @@ function Vfx.TrainHit(pos: Vector3, dummy: any, manual: boolean?): number
 		elseif k.bolt then
 			paths("face", pos, r, { { pts = jag(0, 0, rnd(0, TAU), 1.2, 4, 0.2), w = 0.2, c = k.b, taper = true }, { pts = jag(0, 0, rnd(0, TAU), 1.1, 4, 0.2), w = 0.2, c = c, taper = true } }, { tin = 0.03, hold = 0.05, leave = 0.1, back = -1.6 })
 		else
-			star(pos, r, c, { n = 6 + lv, core = PAPER, hold = 0.035, leave = 0.13, back = -1.2 })
+			-- small, on the target: the dummy that swings away is what the eye should follow
+			local big = count == 5 or (count > 0 and count % 15 == 0)
+			star(pos, r * (if big then 1.15 elseif manual then 0.6 else 0.42), c, { n = if big then 6 + lv else 6, core = PAPER, hold = 0.03, leave = if big then 0.16 else 0.09, back = -2.4 })
 		end
-		if lv >= 2 and count > 0 then
-			slashes("face", pos, r * 1.2, { { x = 0, y = 0, a = if count % 2 == 0 then 0.6 else 2.5, len = 2 + 0.3 * lv, w = 0.16, c = if lv >= 4 then RED elseif lv == 3 then rgb(255, 196, 50) else PAPER } }, { hold = 0.04, leave = 0.12, back = -1.8 })
+		if lv >= 3 and count % 2 == 0 then
+			slashes("face", pos, r * 1.1, { { x = 0, y = 0, a = if count % 2 == 0 then 0.6 else 2.5, len = 2 + 0.3 * lv, w = 0.16, c = if lv >= 4 then RED elseif lv == 3 then rgb(255, 196, 50) else PAPER } }, { hold = 0.04, leave = 0.12, back = -1.8 })
 		end
 		if count > 0 and (count == 5 or count % 15 == 0) then -- a step of the combo: the ring shows it once
 			arcs("face", pos, r * 1.7, ringArcs(6, if lv >= 4 then RED else c, k.b, 0.18), { spin = 4, grow = 0.6, hold = 0.08 })

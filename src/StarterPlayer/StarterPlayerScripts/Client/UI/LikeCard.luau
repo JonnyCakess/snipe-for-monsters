@@ -37,12 +37,15 @@ function Like.Show(ctx: any, layer: Instance)
 	local function close()
 		if shut then return end
 		shut = true
-		Theme.Tween(Theme.ScaleOf(hd), 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-		task.delay(0.2, function() hd:Destroy() end)
+		Theme.Leave(hd, 0.17, nil, 0, -60)
 	end
 	local ok = Gloss.BubbleButton({ Parent = hd, Name = "Ok", Color = "buy", Text = "OK!", Max = 24, Size = UDim2.fromOffset(120, 42), Position = UDim2.fromOffset(126, 74), ZIndex = 24, OnClick = close })
 	Gloss.Touch(ok.Btn, 120, 42)
-	Theme.Pop(hd, 0.3, 0.6)
+	Theme.Enter(hd, { from = 0.6, dy = -(h + 80), feel = "window" })
+	if not Theme.Calm() then -- the thumb goes up a beat later
+		Theme.Enter(box.Holder, { from = 0.3, delay = 0.1, feel = "bouncy" })
+		Theme.Enter(ok.Holder, { from = 0.4, delay = 0.18, feel = "bouncy" })
+	end
 	Theme.Sound("toast")
 	task.delay(L.show, close)
 end
@@ -60,7 +63,7 @@ function Like.Init(ctx: any, layer: Instance, mode: () -> string)
 			task.wait(1)
 			local snap = Store.Get()
 			if snap and snap.likeAsked == true then return end
-			local due = Like.Due(snap, os.clock() - t0, mode() ~= "base" or ctx.IsBusy())
+			local due = Like.Due(snap, os.clock() - t0, mode() ~= "base" or ctx.IsBusy() or (ctx.TopBusy ~= nil and ctx.TopBusy()))
 			calm = if due then calm + 1 else 0
 			if calm >= 4 then -- (a few quiet seconds in the lobby)
 				ctx.Action("LikeAsked")

@@ -518,6 +518,32 @@ do
 	end
 	check(welds > 0 and bad == 0, "fixed welds only: " .. welds .. "/" .. bad)
 end
+-- v28: a training shot jumps through the arm and gives every joint back, with and without an Animator, while a show wins
+for _, kind in ipairs({ "R15", "R6" }) do
+	for _, anim in ipairs({ true, false }) do
+		spawnMe(kind, 3)
+		RUN(0.5)
+		ANIMATE_ON = anim
+		RUN(0.1)
+		local key = if kind == "R15" then "RightUpperArm" else "Right Arm"
+		local arm0 = root.CFrame:Inverse() * part(key).CFrame
+		local most, conns = 0, SERVICES.RunService.PreSimulation:Count()
+		for i = 1, 12 do
+			GD.Kick(char, 1 + i / 12)
+			for _ = 1, 12 do
+				FRAME(1 / 60)
+				most = math.max(most, dist(root.CFrame:Inverse() * part(key).CFrame, arm0))
+			end
+		end
+		check(most > 0.25 and most < 2.2, string.format("%s arm kick %.2f", kind, most))
+		RUN(1)
+		check(dist(root.CFrame:Inverse() * part(key).CFrame, arm0) < 0.12, kind .. " arm back in place")
+		if not anim then check(dist(root.CFrame:Inverse() * part(key).CFrame, arm0) < 1e-3, kind .. " exactly, without an Animator") end
+		check(SERVICES.RunService.PreSimulation:Count() == conns, kind .. " kick step gone")
+		ANIMATE_ON = true
+	end
+end
+GD.Kick(nil, 1)
 check(#TASK_ERRORS == 0, "no task errors")
 print("GUNDROP CHECKS " .. N .. "  FAILS " .. FAILS)
 if FAILS > 0 then error("gun drop tests failed") end

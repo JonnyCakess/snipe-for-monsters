@@ -43,6 +43,7 @@ local equipped = false
 local pollT = 0
 local coreT = 0
 local lastSig = ""
+local had: { [string]: boolean }? = nil -- what lay in the bar at the last look (nil = never looked: nothing pops at the start)
 
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4,
@@ -105,7 +106,7 @@ end
 local function press(i: number)
 	local sl = slots[i]
 	if not sl or not sl.holder.Visible then return end
-	Theme.Bounce(sl.holder, 0.86)
+	Theme.Punch(sl.holder, -0.12, "snap")
 	if sl.kind == "tool" then
 		toggleTool()
 	elseif sl.kind == "pet" and sl.petId ~= nil then
@@ -213,7 +214,7 @@ local function hasTool(): boolean
 end
 
 -- put the used slots into centred rows, the first ones in the lower row (next to the thumbs)
-local function arrange()
+local function arrange(slide: boolean?, came: { [Instance]: UDim2 }?)
 	if not bar or not barScale then return end
 	local used = {}
 	for _, sl in ipairs(slots) do
@@ -224,7 +225,13 @@ local function arrange()
 	for k, holder in ipairs(used) do
 		local row = (k - 1) // cols
 		local n = math.min(cols, #used - row * cols)
-		holder.Position = UDim2.new(0.5, ((k - 1) % cols - (n - 1) / 2) * (SLOT + GAP), 1, -SLOT / 2 - row * (SLOT + GAP))
+		local at = UDim2.new(0.5, ((k - 1) % cols - (n - 1) / 2) * (SLOT + GAP), 1, -SLOT / 2 - row * (SLOT + GAP))
+		if slide and bar.Visible and not Theme.Calm() then
+			local from = came and came[holder] -- where this monster was before
+			if from or Theme.Rest(holder, "Position") ~= at then Theme.Spring(holder, { Position = at }, "part", if from then { from = { Position = from } } else nil) end
+		else
+			Theme.Place(holder, "Position", at)
+		end
 	end
 	local tall = rows * (SLOT + GAP) - GAP
 	bar.Size = UDim2.fromOffset(perRow * (SLOT + GAP) - GAP, tall)
@@ -256,6 +263,14 @@ local function refresh(snap: any)
 	local sig = table.concat(sigParts, ",")
 	if sig == lastSig then return end
 	lastSig = sig
+	-- a slot number is only a place: remember where every monster lay, so the ones that move up slide there and only a new one pops
+	local before: { [string]: UDim2 } = {}
+	for i = 2, 10 do
+		local sl = slots[i]
+		if sl.key2 and sl.holder.Visible then before[sl.key2] = sl.holder.Position end
+	end
+	local came: { [Instance]: UDim2 } = {}
+	local new: { any } = {}
 	-- slot 1: blaster (always shown once the tool exists)
 	local s1 = slots[1]
 	if tool then
@@ -272,12 +287,20 @@ local function refresh(snap: any)
 		local sl = slots[i]
 		local it = items[i - 1]
 		if it then
+			local id = if it.egg then "egg:" .. it.egg else "pet:" .. tostring(it.pet.id)
+			if sl.key2 ~= id then
+				if before[id] then came[sl.holder] = before[id] elseif had and not had[id] then table.insert(new, sl) end
+			elseif it.egg and sl.sig ~= it.sig and had then
+				table.insert(new, sl) -- (one egg more)
+			end
+			sl.key2 = id
 			if sl.sig ~= it.sig then
 				sl.sig = it.sig
 				if it.egg then buildEgg(sl, it.egg, it.n) else buildPet(sl, it.pet) end
 			end
 			sl.holder.Visible = true
 		else
+			sl.key2 = nil
 			if sl.sig then
 				sl.sig = nil
 				clearContent(sl)
@@ -285,7 +308,23 @@ local function refresh(snap: any)
 			sl.holder.Visible = false
 		end
 	end
-	arrange()
+	for _, sl in ipairs(new) do -- (it starts at its place, not at the one of the monster that lay there)
+		Theme.Stop(sl.holder, "Position")
+		came[sl.holder] = nil
+	end
+	arrange(had ~= nil, came)
+	had = {}
+	for i = 2, 10 do
+		if slots[i].key2 then (had :: any)[slots[i].key2] = true end
+	end
+	for i, sl in ipairs(new) do
+		if i > 3 or not visible then break end
+		Theme.Place(sl.holder, "Position", Theme.Rest(sl.holder, "Position"))
+		Theme.Enter(sl.holder, { from = 0, dy = -26, feel = "bouncy", delay = (i - 1) * 0.07 })
+		task.delay(0.14 + (i - 1) * 0.07, function()
+			if sl.holder.Visible and visible and not covered then Theme.Burst(sl.holder, UDim2.fromScale(0.5, 0.5), 1, { sl.tile.Pal.mid, sl.tile.Pal.hi, Color3.new(1, 1, 1) }, 8, 46) end
+		end)
+	end
 end
 
 local function onKey(input: InputObject, gpe: boolean)

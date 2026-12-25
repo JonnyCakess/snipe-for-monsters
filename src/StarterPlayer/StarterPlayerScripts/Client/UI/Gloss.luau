@@ -27,7 +27,7 @@
 -- Every part returns a table with Holder (the frame to place), Content (put your own children here) and SetColor(color).
 -- Budget (Roblox advice): < 300 UIStroke and < 100 UIShadow on screen. Repeated cells: Gloss.Tile (6 instances, 1 stroke).
 -- FxTier: FULL = everything; LITE = no soft shadows, no sweeps; OFF = also no motion (state changes are instant).
--- Nothing here runs per frame: motion is one-shot tweens started by input or by a value change.
+-- Motion: the shared springs of Theme (Theme.Spring / Punch / Shake / Enter), started by input or by a value change.
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -38,7 +38,7 @@ local Gloss = {}
 Gloss.On = Theme.Glossy == true -- false (set Theme.Glossy) = Widgets / PanelKit / Index / Pets draw the old look
 
 local WHITE = Color3.new(1, 1, 1)
-local Style, Dir = Enum.EasingStyle, Enum.EasingDirection
+local Style, Dir = Enum.EasingStyle, Enum.EasingDirection -- (only for the light sweep)
 local ROUND = UDim.new(0.5, 0)
 
 local function hex(h: string): Color3
@@ -48,16 +48,8 @@ end
 ----------------------------------------------------------------------------
 -- quality tier
 ----------------------------------------------------------------------------
-local fxTier: any = nil
 function Gloss.Tier(): string
-	if fxTier == nil then
-		local ok, mod = pcall(function()
-			local m = (script.Parent :: any).Parent:FindFirstChild("FxTier")
-			return if m then require(m) else nil
-		end)
-		fxTier = if ok and mod then mod else false
-	end
-	return if fxTier then fxTier.Get() else "FULL"
+	return Theme.Tier()
 end
 
 ----------------------------------------------------------------------------
@@ -457,23 +449,33 @@ local function jelly(b: any, hit: TextButton, o: any)
 	end
 	hit.SelectionImageObject = noSelection
 
-	local function pose(t: number, style: Enum.EasingStyle)
-		local s = if down then 0.96 elseif hot then 1.05 else 1
-		-- pressed: the face goes down onto its lip and gets a little wider and flatter
+	-- how = "press" (fast, no spring) | a feel of Theme.Feel (springs) | "now" (no motion)
+	local function pose(how: any)
+		local s = if down then 0.94 elseif hot then 1.05 else 1
+		-- pressed: the face goes down onto its lip and gets a little wider and flatter. Hover: it lifts off the lip
 		local rest = b.RestY or 0 -- tabs sit lower while they are not selected
-		local size = if down then UDim2.new(1, 4, 1, -trim - 2 - rest) else UDim2.new(1, 0, 1, -trim - rest)
-		local pos = if down then UDim2.fromOffset(-2, math.max(2, lip * 0.7) + rest) else UDim2.fromOffset(0, rest)
+		local y = if down then math.max(2, lip * 0.8) elseif hot then -math.min(3, lip * 0.4) else 0
+		local size = if down then UDim2.new(1, 6, 1, -trim - 2 - rest) else UDim2.new(1, 0, 1, -trim - rest)
+		local pos = UDim2.fromOffset(if down then -3 else 0, y + rest)
 		if inFace then size, pos = UDim2.new(1, 0, 1, -trim), UDim2.fromOffset(0, pos.Y.Offset) end -- (keeps the text size)
-		local text = UDim2.fromOffset(0, (if down then math.max(1, lip * 0.6) else 0) + rest * 0.5)
-		if Gloss.Tier() == "OFF" then
-			scale.Scale, b.Face.Size, b.Face.Position = s, size, pos
-			if not inFace then b.Content.Position = text end
+		local text = UDim2.fromOffset(0, y * 0.85 + rest * 0.5)
+		if how == "now" or how == "press" or Theme.Calm() then
+			local function set(o: Instance, props: { [string]: any })
+				if how == "press" and not Theme.Calm() then
+					Theme.Tween(o, 0.05, props)
+				else
+					for k, v in pairs(props) do Theme.Place(o, k, v) end
+				end
+			end
+			set(scale, { Scale = s })
+			set(b.Face, { Size = size, Position = pos })
+			if not inFace then set(b.Content, { Position = text }) end
 			return
 		end
-		Theme.Tween(scale, t, { Scale = s }, style, Dir.Out)
-		Theme.Tween(b.Face, t, { Size = size, Position = pos }, style, Dir.Out)
+		Theme.Spring(scale, { Scale = s }, how)
+		Theme.Spring(b.Face, { Size = size, Position = pos }, how)
 		-- the text only moves: resizing a TextScaled label would re-rasterise it every frame
-		if not inFace then Theme.Tween(b.Content, t, { Position = text }, style, Dir.Out) end
+		if not inFace then Theme.Spring(b.Content, { Position = text }, how) end
 	end
 	b.Pose = pose
 	local function letGo()
@@ -483,7 +485,7 @@ local function jelly(b: any, hit: TextButton, o: any)
 		end
 		if down then
 			down = false
-			pose(0.3, Style.Back) -- Back overshoots: the face jumps a little above its rest size, then settles
+			pose("release") -- the face jumps above its rest size, dips once and settles
 		end
 	end
 	hit.InputBegan:Connect(function(input)
@@ -493,7 +495,8 @@ local function jelly(b: any, hit: TextButton, o: any)
 			return
 		end
 		down = true
-		pose(0.06, Style.Quad)
+		Theme.Pressed(hit)
+		pose("press")
 		-- the finger / button may be released outside the button
 		release = UserInputService.InputEnded:Connect(function(i)
 			if i == input or (t ~= Enum.UserInputType.Touch and i.UserInputType == t and i.KeyCode == input.KeyCode) then letGo() end
@@ -503,28 +506,29 @@ local function jelly(b: any, hit: TextButton, o: any)
 		if b.Disabled or UserInputService:GetLastInputType() == Enum.UserInputType.Touch then return end
 		if o.Sound ~= false then Theme.Sound("hover") end
 		hot = true
-		if not down then pose(0.16, Style.Back) end
+		if not down then pose("snap") end
 	end)
 	hit.MouseLeave:Connect(function()
 		hot = false
-		if down then letGo() else pose(0.12, Style.Quad) end
+		if down then letGo() else pose("snap") end
 	end)
 	hit.SelectionGained:Connect(function()
 		hot, b.Ring = true, true
 		b.Outline.Color = WHITE
-		pose(0.16, Style.Back)
+		pose("snap")
 	end)
 	hit.SelectionLost:Connect(function()
 		hot, b.Ring = false, false
 		b.Outline.Color = b.Pal.ink
 		letGo()
-		pose(0.12, Style.Quad)
+		pose("snap")
 	end)
 	b.Holder.Destroying:Connect(function()
 		if release then release:Disconnect() end
 	end)
 	hit.Activated:Connect(function()
 		if b.Disabled then return end
+		Theme.Pressed(hit)
 		if o.Sound ~= false then Theme.Sound(o.Sound or "click") end
 		if o.OnClick then task.spawn(o.OnClick) end
 	end)
@@ -593,9 +597,10 @@ function Gloss.Tab(opts: { [string]: any }): any
 		if self.Label then self.Label.TextColor3 = if sel then WHITE else Gloss.Colors.Window.SubText end
 		self.RestY = if sel then 0 else math.floor(H * 0.12)
 		self.Lip.Position, self.Lip.Size = UDim2.fromOffset(0, self.RestY), UDim2.new(1, 0, 1, -self.RestY)
-		self.Pose(0.16, Style.Back)
+		self.Pose(if self.Built then "pop" else "now") -- (the chosen one jumps up, the old one sinks back)
 	end
 	b:SetSelected(opts.Selected == true)
+	b.Built = true
 	return b
 end
 
@@ -679,6 +684,7 @@ end
 ----------------------------------------------------------------------------
 -- opts: common + Value (0..1), Text, Max. 16 instances (+3 with Text), 3 strokes. At any value > 0 the fill is at least a full circle.
 -- bar:Set(value, text?, instant?) = the fill stretches thin, overshoots and settles while one shine runs over it
+-- bar:FillUp(delay?, from?) = the same from `from` (default empty) to its value: for a window that has just opened
 function Gloss.Bar(opts: { [string]: any }): any
 	local o = opts
 	local z = o.ZIndex or 1
@@ -713,20 +719,37 @@ function Gloss.Bar(opts: { [string]: any }): any
 	local function sizeAt(v: number): UDim2
 		return UDim2.new(v, (1 - v) * fh, 1, 0)
 	end
+	local function run(v: number, from: number, delay: number?)
+		-- how much it may run past the value: never over the end of the lane
+		local span = math.max(0.001, v - from)
+		local over = math.log(1 / math.clamp((1.01 - v) / span, 0.004, 0.22))
+		local feel = { 3, over / math.sqrt(math.pi * math.pi + over * over) }
+		local now = fill.Size
+		if v > from then now = UDim2.new(now.X.Scale, now.X.Offset, 0.76, 0) end -- thin while it stretches
+		Theme.Spring(fill, { Size = sizeAt(v) }, feel, { from = { Size = now }, delay = delay })
+	end
+	function self:FillUp(delay: number?, from: number?)
+		local v, f = self.Value, from or 0
+		if Theme.Calm() or v - f < 0.002 then return end
+		Theme.Place(fill, "Size", sizeAt(f))
+		run(v, f, delay)
+		task.delay((delay or 0) + 0.1, function()
+			if fill.Parent then Gloss.Sweep(fill, ROUND, z + 1, 0.7) end
+		end)
+	end
 	function self:Set(v: number, text: string?, instant: boolean?)
 		v = math.clamp(v, 0, 1)
-		local grew = v > self.Value
+		local was = self.Value
 		self.Value = v
 		if text and self.Label then self.Label.Text = text end
 		fill.Visible = v > 0.001
-		if instant or Gloss.Tier() == "OFF" then
-			fill.Size = sizeAt(v)
+		if instant or Theme.Calm() then
+			Theme.Place(fill, "Size", sizeAt(v))
 			return
 		end
-		if grew then fill.Size = UDim2.new(fill.Size.X.Scale, fill.Size.X.Offset, 0.76, 0) end -- thin while it stretches
-		-- Back would run past the end of the lane near 100 %
-		Theme.Tween(fill, 0.4, { Size = sizeAt(v) }, if v < 0.9 then Style.Back else Style.Quad, Dir.Out)
-		if grew then Gloss.Sweep(fill, ROUND, z + 1, 0.7) end
+		if v == was then return end
+		run(v, was)
+		if v > was then Gloss.Sweep(fill, ROUND, z + 1, 0.7) end
 	end
 	function self:SetColor(c: any)
 		fg.Color = bodySeq(Gloss.Palette(c))
@@ -929,25 +952,14 @@ function Gloss.Toast(opts: { [string]: any }): any
 	if text then
 		b.Label = label(o, b.Content, b.Pal.ink, z, UDim2.new(1, -left - H * 0.3, 1, -H * 0.2), UDim2.new(0, left, 0.5, 0), Vector2.new(0, 0.5), o.Max or math.floor(H * 0.48), text)
 	end
-	local scale = Theme.ScaleOf(b.Holder)
 	local gone = false
 	function b:Dismiss()
 		if gone then return end
 		gone = true
-		if Gloss.Tier() == "OFF" then
-			b.Holder:Destroy()
-			return
-		end
-		Theme.Tween(scale, 0.16, { Scale = 0 }, Style.Back, Dir.In)
-		task.delay(0.18, function() b.Holder:Destroy() end)
+		Theme.Leave(b.Holder, 0.14, nil, 0, -H * 0.3)
 	end
-	if Gloss.Tier() ~= "OFF" then
-		local rest = b.Holder.Position
-		b.Holder.Position = rest - UDim2.fromOffset(0, H)
-		scale.Scale = 0.6
-		Theme.Tween(b.Holder, 0.34, { Position = rest }, Style.Back, Dir.Out)
-		Theme.Tween(scale, 0.34, { Scale = 1 }, Style.Back, Dir.Out)
-	end
+	Theme.Enter(b.Holder, { from = 0.55, dy = -H * 0.9 })
+	if b.Icon and not Theme.Calm() then Theme.Punch(b.Icon.Holder, 0.22, "bouncy", 0.08) end
 	local t = o.Time or 2.6
 	if t > 0 then task.delay(t, function() b:Dismiss() end) end
 	return b
