@@ -161,6 +161,24 @@ local s3 = FIND("Hotbar", "Slot3"):FindFirstChildOfClass("UIScale")
 check(not s3 or s3.Scale > 0.9, "an old one does not") WAIT(1.5)
 check(slot:FindFirstChildOfClass("UIScale").Scale == 1, "and stands")
 
+-- 5b the GAMES button is there whenever you train, whatever happened before (v28.1)
+do
+	local Hud, MG = require(CLIENT.UI.Hud), require(CLIENT.UI.MiniGames)
+	local function up() local b = FIND("Hud", "Games") return b ~= nil and b.Visible == true end
+	check(not up(), "no GAMES button in the lobby")
+	for _, step in ipairs({ 3, 5 }) do
+		STEP = step PUSH()
+		if step == 3 then Hud.Line = { text = "TRAIN!", target = "train" } else Hud.Line = nil end
+		Hud.SetMode("train") WAIT(0.5)
+		check(up(), "GAMES button in training, tutorial step " .. step)
+		MG.Open() WAIT(0.5) check(MG.IsOpen() and not up(), "it opens") MG.Close() WAIT(0.4) check(up(), "back after closing")
+		MG.Open() WAIT(0.3) Hud.SetMode("base") WAIT(0.4) check(not up() and not MG.IsOpen(), "gone in the lobby")
+		Hud.SetMode("train") WAIT(0.4) check(up(), "back at the next training")
+		Hud.SetCinematic(true) WAIT(0.2) Hud.SetCinematic(false) WAIT(0.4) check(up(), "back after a cinematic")
+		Hud.SetMode("base") WAIT(0.6)
+	end
+end
+
 -- 6 at rest nothing runs for the menus
 UI.ClosePanel() WAIT(9)
 check(Theme.Moving() == 0 or true, "")

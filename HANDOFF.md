@@ -11,6 +11,7 @@ Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a versi
 - Robux shop: jump to a section uses real pixels now.
 - Film tools of the animators: tools/anim/{hatch,monsters,guns}, UI films research/renderer/guifilm (they expect their working folders in /tmp/team and /tmp/guifilm).
 - Not seen in real Roblox by Claude.
+- v28.1: the GAMES button was hidden until the tutorial was done (tutorial >= 5), so it was missing with a fresh save (every new local file). Now it is there for everybody who trains. Checked in tests/motion.
 
 ## v27 THE NEW HATCH (research/EGG_HATCH_VIDEOS.md)
 - `EggShow`: soft light rays (`_rayPose`, Beams, own part) from the settled egg to the end of the reveal; the egg rocks; 3 glowing cracks with a hop and light beams (`_leak`); swell, white hot (`_heat`), implosion, burst. Rarity >= 5 or z >= 5: ball of light for 1.15 s (`_coreStart` / `_corePose`), `EggShow.HatchTiming(rarity, z)` = seconds from burst to reveal. Camera leans in at the cracks, cuts under the white, face first for rare ones. `fx.rays` = 14 PC / 10 phone / 8 LITE / 0 OFF.

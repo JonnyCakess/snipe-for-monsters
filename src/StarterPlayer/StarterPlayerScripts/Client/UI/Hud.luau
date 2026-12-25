@@ -1489,7 +1489,7 @@ function Hud.Step(dt: number, modal: boolean?)
 	end
 	show(E.invite.Holder, inviteShown(), 0, -90)
 	show(E.rewards.Holder, inviteShown(), 0, -90)
-	MiniGames.SetAllowed((tonumber(snap.tutorial) or 5) >= 5 and Hud.Line == nil)
+	MiniGames.SetAllowed(true) -- (v28.1: for everybody who trains, also in the tutorial)
 	E.eventOn = type(snap.ev) == "table" and (tonumber(snap.tutorial) or 5) >= 2
 	show(E.event.Holder, eventShown(), 0, -90)
 	local ca = if type(snap.ev) == "table" then Config.Format(tonumber(snap.ev.candy) or 0) else "0"

@@ -11,7 +11,7 @@ function SERVER_SNAP()
 	local now = os.time()
 	return { cash = ME_CASH, income = ME_INC, range = RANGE, unlocked = 6, gun = GUN, ownedGuns = GUN, guns = table.create(GUN, true), dum = DUM, cashMul = 1, rangeMul = 1, luckyCharges = 0, lucky = 60, luckyN = 200, luckyOn = true, cap = 10,
 		pen = {}, bag = table.clone(BAG), idx = IDX, eggs = {}, eggSlots = {}, objective = nil, nextEvent = { id = "Blizzard", at = now + 209 }, seen = true, quests = QUESTS, questRewards = table.clone(QCL), questsDone = 1, questsReset = now + 5 * 3600 + 700,
-		ev = { candy = 512, buys = {} }, streak = table.clone(STREAK), group = { id = 1, done = false }, tutorial = 5, tutSkip = true, passes = {}, codes = {}, boostEnd = 0, chestAt = 0, diceUp = {}, productAmounts = {}, plot = 3, paidRandom = true, mini = {}, likeAsked = true, trophies = {}, friends = 0 }
+		ev = { candy = 512, buys = {} }, streak = table.clone(STREAK), group = { id = 1, done = false }, tutorial = STEP or 5, tutSkip = true, passes = {}, codes = {}, boostEnd = 0, chestAt = 0, diceUp = {}, productAmounts = {}, plot = 3, paidRandom = true, mini = {}, likeAsked = true, trophies = {}, friends = 0 }
 end
 function SERVER(remoteName, name, arg)
 	table.insert(SENT, { remoteName, name, arg })

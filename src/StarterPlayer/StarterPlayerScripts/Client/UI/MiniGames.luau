@@ -29,7 +29,7 @@ local hudFrame: any = nil
 local button: any = nil
 local onOpen: any = nil
 local mode = "base"
-local allowed = false
+local allowed = true
 local quiet = false -- a catch cinematic runs
 local geo = { x = 14, y = 70, w = 400, h = 430 }
 local win: any = nil      -- the open window
