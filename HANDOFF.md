@@ -3,6 +3,8 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## TIKTOK 2 "What is hiding in ZONE 18?" (Dec 24): `tools/trailer/cut2.py` + `audio2.py` (run from /tmp/film), hatch part = tools/anim/hatch/film.py --aspect 0.5625. Race through all zones, reveal at the end, 26 s.
+
 ## v28 BETTER ANIMATIONS (four animators, Dec 24; brief: tools/anim/TEAM.md)
 - Hatch (EggShow, Cinematic, Dice, Card): layered light rays; a zig-zag crack races round the shell, the lid lifts; big shell pieces with an inside, black silhouette of the monster in the light, it slams down, words land one after the other, it lunges at the camera and keeps breathing. EGG_SHOW is 0.15 s longer than v27.
 - Monsters: new `Client/MonsterMotion.luau` (maths only): eight gaits (table GAITS, one letter per species, new species get one from size and feat), idle, panic, struggle. Used by WildRenderer, HoldPet, BossShow. Offsets are visual only; tests/perf and tests/hit check that what you see is what you hit. Script time on the bench: +1 % to +22 % by scene (scope +17 %).
