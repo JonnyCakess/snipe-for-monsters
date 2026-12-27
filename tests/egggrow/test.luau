@@ -244,6 +244,41 @@ end, TAPS = function()
 	end
 	check(#TASK_ERRORS == 0, "no task errors")
 end, REVEAL = function()
+	-- the eight entrances: smooth over every beat, never below the pedestal, and each one different
+	for _, T in ipairs({ EggShow.RevealTiming(1, 1), EggShow.RevealTiming(7, 8) }) do
+		local sums = {}
+		for _, g in ipairs({ "S", "W", "T", "H", "K", "C", "L", "F" }) do
+			local last, sum = nil, 0
+			for f = 0, 300 do
+				local a = f / 60
+				local e = { EggShow._entrance({}, g, a, T, 7, 100 + a) }
+				check(#e == 7, "entrance " .. g .. " gives seven")
+				for i, v in ipairs(e) do
+					check(v == v and math.abs(v) < 4.5, "entrance " .. g .. " value " .. i)
+					if last then
+						-- (a blow may start at once: landing and roar)
+						local beat = math.abs(a - T.land) < 0.03 or math.abs(a - T.roar) < 0.12
+						check(math.abs(v - last[i]) < (if i == 1 or i >= 6 then 0.75 else 0.3) or beat, string.format("entrance %s value %d jumps %.2f at %.2f", g, i, v - last[i], a))
+					end
+					sum += math.abs(v)
+				end
+				last = e
+			end
+			sums[g] = sum
+			check(g == "W" or sum > 1.5, "entrance " .. g .. " does something " .. sum)
+		end
+	end
+	for _, g in ipairs({ "W", "S", "T", "H", "K", "C", "L", "F" }) do -- played for real
+		local s for i = 1, 150 do if require(CLIENT:FindFirstChild("MonsterMotion")).GaitOf(i, nil) == g then s = i break end end
+		PLAY({ s = s, z = 1 })
+		while not DONE do FRAME(1 / 60) end
+		STAGEFN("reveal", RESULT)
+		local sh = SHOW()
+		check(sh.revKind == g, "species " .. s .. " enters as " .. g .. ": " .. tostring(sh.revKind))
+		local prev
+		for _ = 1, 200 do FRAME(1 / 60) local b = (sh.rev.parts[2] or sh.rev.parts[1]).CFrame.p check(b == b and b.Y > -1, "entrance body " .. g) local fall = sh:Now() - sh.revAt - sh.revT.land if prev then check((b - prev).Magnitude < (if (fall > -0.14 and fall < 0.05) or math.abs(fall + sh.revT.land - sh.revT.roar) < 0.1 then 3.6 else 1.6), "entrance " .. g .. " jumps " .. (b - prev).Magnitude .. " at " .. fall .. " from landing, down " .. (prev.Y - b.Y)) end prev = b end
+		finish()
+	end
 	-- v28: the entrance of the monster and the words of the card on its times, for a common, a Legendary, a giant and a bought egg
 	local Card = require(CLIENT_UI:FindFirstChild("Card"))
 	for _, q in ipairs({ { s = 1 }, { s = FIRST(5) }, { s = 8, z = 6 }, { s = 1, calm = true }, { s = 1, tier = "Lite" }, { s = 1, z = 2, tier = "Off" } }) do

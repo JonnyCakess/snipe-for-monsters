@@ -3,6 +3,13 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v32 (Dec 27): PROJECT TITAN, everything that can be done without Studio (user: "finish it alll then I will review everything")
+- State of every phase: research/titan/REPORT.md; per monster: SPECIES_REPORT.csv.
+- MonsterMotion: HABITS (14 idle moves), `Motion.Signature(s)` one favourite per species, naps, `m.mood` = what head / jaw / arms / tail / wings / one foot do (CreatureRig reads it).
+- EggShow `_entrance`: eight ways out of the egg by gait, same times as before. Cinematic: the caught monster digs in, then the vortex pulls it up and spins it faster.
+- PenLod: with bones it steps when it turns. PenEggs: Rainbow floats and turns, Monster Egg is knocked from inside.
+- OPEN: import test in Studio by the user (TITAN_test_4.glb), then the six packs; phone frame time; his review.
+
 ## v31 (Dec 27): the user: "I want the screen to move farther back the bigger the egg is to give it that suspenseful effect"
 - EggShow `_pull`: PULL 0.88 * size ^ 0.62 (Titanic = 1.63 x as far as size 1). Hit slams to ~90 % of the screen, 0.12 s later the camera backs away for 0.5 s; the egg at rest still climbs 44 -> 63 %.
   A ray keeps it out of walls behind it. Reduced motion: camera still. This replaces the old rule "camera never moves between landing and hatch" (tests/egggrow updated).

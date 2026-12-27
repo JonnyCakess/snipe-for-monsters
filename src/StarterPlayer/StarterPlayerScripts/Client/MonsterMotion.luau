@@ -47,6 +47,19 @@ local TRAIT = {
 	F = { stride = 1, lo = 3, hi = 9, breath = 1.6, look = 3.2, snap = 0.6, act = "swoop", turn = 1.8 },
 }
 Motion.Trait = TRAIT
+-- PROJECT TITAN: what it does by itself while it stands. Every species has ONE favourite (its signature, Motion.Signature) that it
+-- shows most; the others of its kind now and then. In between it only breathes, shifts its weight and looks round
+local HABITS = {
+	S = { "stomp", "roar", "yawn", "shake" },
+	W = { "stomp", "sniff", "scratch", "stretch", "roar" },
+	T = { "scratch", "sniff", "stretch", "shake", "lunge" },
+	H = { "jump", "sniff", "shake", "rear" },
+	K = { "lurk", "lunge", "rear", "roar" },
+	C = { "lunge", "shake", "rear", "sniff" },
+	L = { "rear", "lunge", "yawn", "shake" },
+	F = { "swoop", "spin", "roar", "bow" },
+}
+Motion.Habits = HABITS
 
 local function ss(a: number, b: number, x: number): number
 	x = clamp((x - a) / (b - a), 0, 1)
@@ -109,12 +122,20 @@ function Motion.GaitOf(s: number, feat: any, h: number?): string
 	return if legs == 1 then "T" else "W"
 end
 
+-- the one thing this species does most while it stands
+function Motion.Signature(s: number, gait: string?): string
+	local list = HABITS[gait or Motion.GaitOf(s, nil)]
+	return list[1 + floor(hash(s * 1.37 + 2) * #list)]
+end
+
 -- one monster. seed: any number that is the same for everybody (wild seed, pet id); h, hw, hd = height, half width, half length
 function Motion.New(s: number, feat: any, seed: number, h: number, hw: number, hd: number, slack: number?): any
 	local gait = Motion.GaitOf(s, feat, h)
 	local t = TRAIT[gait]
 	local r1, r2, r3 = hash(seed % 10007 + s), hash(seed % 9973 * 1.7 + 11), hash(seed % 7919 * 0.61 + 5)
 	return {
+		-- its habits, the signature first; mood: see Motion.Act
+		sign = Motion.Signature(s, gait), habits = HABITS[gait], mood = {}, nap = 0,
 		gait = gait, t = t, h = h, hw = hw, hd = hd,
 		stride = clamp(t.stride * h, t.lo, t.hi) * (0.9 + 0.2 * r1), -- nobody has quite the same step
 		u0 = floor(r2 * 64) * 2 + r3 * 2, -- where in its walk it starts
@@ -215,13 +236,62 @@ function Motion.Stand(m: any, pitch: number, roll: number): number
 end
 
 -- one thing a standing monster does now and then, t seconds after it began: returns the seven + how long it takes
-local ACT_T = { stomp = 1.15, jump = 1.05, lunge = 0.95, swoop = 1.5, twitch = 0.45 }
+local ACT_T = { stomp = 1.15, jump = 1.05, lunge = 0.95, swoop = 1.5, twitch = 0.45, roar = 1.7, yawn = 2.4, sniff = 2, stretch = 2.6, shake = 0.95, scratch = 1.7, lurk = 2.8, rear = 2.1, spin = 1.7, bow = 1.8 }
 Motion.ActTime = ACT_T
 local J_SY = { 0, 1, 0.24, 0.78, 0.34, 1.14, 0.5, 1.02, 0.66, 1.06, 0.7, 0.98, 0.76, 0.8, 0.9, 1.03, 1.05, 1 }
 function Motion.Act(m: any, name: string, t: number, dir: number): (number, number, number, number, number, number, number)
 	local h = m.h
-	if name == "stomp" then -- rears back onto one side, holds, brings the foot down
+	-- mood: what jaw, head, arms, tail, wings and one foot do with it (CreatureRig; a mesh without bones only moves as a whole)
+	local d = m.mood
+	d.dir = dir
+	if name == "roar" then -- breathes in, throws its head up and open, shakes, closes
+		local inn = ss(0, 0.4, t) * (1 - ss(0.45, 0.6, t))
+		local out = ss(0.45, 0.62, t) * (1 - ss(1.25, 1.7, t))
+		d.jaw, d.headP, d.arm, d.wing, d.tail = 0.75 * out, 0.5 * out - 0.25 * inn, 0.8 * out, 0.8 * out, out
+		return 0, 0, 0.03 * h * out, 0.16 * out - 0.12 * inn + 0.02 * out * sin(t * 47), 0, 0.03 * out * sin(t * 61), 1 - 0.05 * inn + 0.05 * out
+	elseif name == "yawn" then
+		local o = ss(0.2, 0.9, t) * (1 - ss(1.6, 2.1, t))
+		local set = ss(2, 2.15, t) * (1 - ss(2.15, 2.4, t))
+		d.jaw, d.headP, d.arm = 0.55 * o, 0.28 * o - 0.1 * set, 0.2 * o
+		return 0, 0, 0, 0.12 * o - 0.05 * set, 0, 0.06 * dir * o, 1 + 0.06 * o - 0.03 * set
+	elseif name == "sniff" then -- nose down, three short breaths, looks up
+		local low = ss(0, 0.4, t) * (1 - ss(1.45, 1.9, t))
+		d.headP, d.headY, d.tail = -0.5 * low, dir * 0.35 * low * sin(t * 2.6), 0.5 * low
+		return 0, 0, 0.03 * h * low, -0.15 * low, dir * 0.2 * low * sin(t * 2.6), 0, 1 + 0.02 * low * sin(t * 17)
+	elseif name == "stretch" then -- chest down and forward, long back, then up again
+		local a = ss(0, 0.7, t) * (1 - ss(1.4, 1.9, t))
+		local up = ss(1.5, 1.95, t) * (1 - ss(2.1, 2.6, t))
+		d.headP, d.arm, d.wing, d.tail, d.jaw = 0.35 * a, 0.5 * a, 0.6 * a, 0.4 * a, 0.2 * a
+		return 0, 0, (0.05 * a - 0.02 * up) * h, -0.22 * a + 0.1 * up, 0, 0.02 * sin(t * 20) * a, 1 - 0.07 * a + 0.04 * up
+	elseif name == "shake" then -- like a wet dog: starts at the head and runs down
+		local e = ss(0, 0.12, t) * (1 - ss(0.5, 0.95, t))
+		d.headR, d.tail, d.wing, d.arm = 0.35 * e * sin(t * 40), 1.4 * e, 0.4 * e, 0.12 * e
+		return 0, 0, 0, 0, 0.09 * e * sin(t * 37), 0.13 * e * sin(t * 40 - 0.9), 1 - 0.03 * e
+	elseif name == "scratch" then -- one foot comes up and rakes the ground
+		local e = ss(0, 0.25, t) * (1 - ss(1.35, 1.7, t))
+		d.paw, d.rake, d.headP = 0.5 * e, e * sin(max(0, t - 0.25) * 13), -0.2 * e
+		return 0, -dir * 0.025 * h * e, 0, -0.05 * e, dir * 0.05 * e, dir * 0.05 * e, 1
+	elseif name == "lurk" then -- sinks down, dead still, only the head follows something
+		local e = ss(0, 0.8, t) * (1 - ss(2.35, 2.8, t))
+		d.headY, d.headP, d.tail = dir * 0.5 * e * (ss(0.9, 1.1, t) - 2 * ss(1.6, 1.75, t)), 0.1 * e, -0.7 * e
+		return 0, 0, -0.03 * h * e, -0.04 * e, 0, 0, 1 - 0.13 * e
+	elseif name == "rear" then -- as tall as it can, sways, comes down
+		local e = ss(0, 0.5, t) * (1 - ss(1.5, 1.8, t))
+		local hit = ring(t - 1.78, 0.32)
+		d.arm, d.headP, d.wing, d.jaw = 0.75 * e, -0.12 * e, 0.7 * e, 0.25 * e
+		return 0, 0, -0.02 * h * e, 0.23 * e - 0.07 * hit, 0, 0.08 * e * sin(t * 5), 1 + 0.08 * e - 0.08 * hit
+	elseif name == "spin" then -- floaters: once round
+		local e = ss(0.1, 1.45, t)
+		d.spin = dir * TAU * e
+		d.wing, d.arm = sin(pi * e) * 0.8, sin(pi * e) * 0.5
+		return 0.08 * h * sin(pi * e), 0, 0, 0, dir * TAU * e, -dir * 0.16 * sin(pi * e), 1
+	elseif name == "bow" then
+		local e = ss(0, 0.5, t) * (1 - ss(1.1, 1.6, t))
+		d.headP, d.arm, d.wing = -0.3 * e, 0.6 * e, 0.4 * e
+		return -0.5 * m.hover * e, 0, 0, -0.22 * e, 0, 0, 1
+	elseif name == "stomp" then -- rears back onto one side, holds, brings the foot down
 		local up = if t < 0.55 then ss(0, 0.48, t) else 1 - min(1, (t - 0.55) / 0.12) ^ 2
+		d.paw, d.arm = up, 0.3 * up
 		local hit = ring(t - 0.65, 0.5)
 		return 0.015 * h * up, -dir * 0.02 * h * up, 0.03 * h * hit, 0.13 * up - 0.12 * hit, dir * 0.12 * up, dir * 0.14 * up, 1 + 0.05 * up - 0.14 * hit
 	elseif name == "jump" then
@@ -230,6 +300,7 @@ function Motion.Act(m: any, name: string, t: number, dir: number): (number, numb
 	elseif name == "lunge" then -- coils back, strikes, holds the bite, draws back
 		local coil = ss(0, 0.32, t) * (1 - ss(0.36, 0.43, t))
 		local go = ss(0.36, 0.45, t) * (1 - ss(0.58, 0.93, t))
+		d.jaw, d.headP, d.arm = 0.5 * ss(0.3, 0.4, t) * (1 - ss(0.44, 0.48, t)) + 0.1 * go, 0.12 * go - 0.12 * coil, 0.45 * go
 		return 0.04 * h * go, 0, (0.21 * go - 0.09 * coil) * h, -0.13 * coil + 0.17 * go - 0.12 * ring(t - 0.44, 0.35), 0, dir * 0.08 * go, 1 - 0.17 * coil + 0.08 * go
 	elseif name == "swoop" then
 		local p = t / 1.5
@@ -262,7 +333,18 @@ end
 -- standing. face = nil or the yaw (from its heading) of something it stares at instead of looking round; calm = no stomps, lunges, twitches
 function Motion.Idle(m: any, clock: number, face: number?, calm: boolean?): (number, number, number, number, number, number, number)
 	local t, h = m.t, m.h
+	table.clear(m.mood)
+	-- a nap now and then (only where nobody looks: calm = false); wakes up when somebody comes
+	local z = clock / 74 + m.o * 1.7
+	local doze = not calm and m.gait ~= "F" and hash(floor(z) % 997 + m.n0) < 0.4 and z % 1 > 0.55 and z % 1 < 0.8
+	local dt = clamp(clock - (m.clock or clock), 0, 0.2)
+	m.clock = clock
+	m.nap = clamp(m.nap + dt * (if doze then 0.7 else -3), 0, 1)
+	local nap = ss(0, 1, m.nap)
 	local b = sin(clock * t.breath * m.k + m.o)
+	if nap > 0 then -- slower and deeper
+		b += (1.8 * sin(clock * 1.05 + m.o) - b) * nap
+	end
 	local shift = sin(clock * 0.47 * m.k + m.o * 2)
 	shift *= 1.5 - 0.5 * shift * shift -- rests on one side, then on the other
 	local lift, side, surge, pitch, yaw, roll, sy = 0, shift * 0.012 * h, 0, 0.012 * b, face or Motion.Look(m, clock), -shift * 0.03, 1 + 0.026 * b
@@ -274,13 +356,19 @@ function Motion.Idle(m: any, clock: number, face: number?, calm: boolean?): (num
 	elseif m.gait == "L" then
 		yaw += 0.05 * sin(clock * 1.3 + m.o)
 	end
-	if not calm then
+	if nap > 0 then
+		pitch -= 0.05 * nap
+		yaw *= 1 - nap
+		sy -= 0.09 * nap
+		m.mood.headP, m.mood.headR, m.mood.tail = -0.42 * nap, 0.12 * nap, -0.8 * nap
+	end
+	if not calm and nap < 0.02 then
 		local x = clock / m.every + m.o
 		local n = floor(x)
 		local at = (x - n) * m.every
-		if at < 1.5 then
+		if at < 2.8 then
 			local r = hash(n % 4001 + m.n0 + 3)
-			local name = if r < 0.42 then t.act elseif r < 0.8 then "twitch" else nil
+			local name = if r < 0.34 then m.sign elseif r < 0.56 then m.habits[1 + floor((r - 0.34) / 0.22 * 0.999 * #m.habits)] elseif r < 0.8 then "twitch" else nil
 			if name and at < ACT_T[name] then
 				local a1, a2, a3, a4, a5, a6, a7 = Motion.Act(m, name, at, if r * 100 % 2 < 1 then 1 else -1)
 				lift += a1

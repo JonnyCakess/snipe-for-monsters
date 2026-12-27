@@ -377,7 +377,23 @@ local function stepRec(rec: any, now: number, dt: number, camPos: Vector3?)
 	end
 	local roll = 0.035 * math.sin(t * 2.1) + 0.075 * e * math.sin(t * 13)
 	local pitch = 0.02 * math.sin(t * 1.6 + 1) + 0.03 * e * math.sin(t * 9)
-	rec.root.CFrame = rec.base * CFrame.new(0, y, 0) * CFrame.Angles(pitch, 0, roll) * rec.rootRel
+	local turn = 0
+	if rec.kind == "Rainbow" then -- light as a balloon: it floats and turns
+		y += 0.16 + 0.1 * math.sin(t * 1.5)
+		turn = 0.35 * math.sin(t * 0.55) + 0.12 * e * math.sin(t * 5)
+		roll *= 0.7
+	else -- something knocks against the shell from inside: two blows, a pause, then another
+		local k = (t % 5.2) / 0.16
+		for _, at in ipairs({ 0, 1.9, 5.6 }) do
+			local q = k - at
+			if q > 0 and q < 3 then
+				local b = math.exp(-1.7 * q) * math.sin(q * 5) * (0.5 + 0.5 * e)
+				roll += 0.11 * b * (if at == 1.9 then -1 else 1)
+				pitch += 0.05 * b
+			end
+		end
+	end
+	rec.root.CFrame = rec.base * CFrame.new(0, y, 0) * CFrame.Angles(pitch, turn, roll) * rec.rootRel
 	local pulse = 0.5 + 0.5 * math.sin(t * (2.4 + 4 * e))
 	rec.light.Brightness = 0.5 + 0.7 * pulse + 1.4 * e
 	-- colours at a low rate

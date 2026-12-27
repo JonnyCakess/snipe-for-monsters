@@ -170,9 +170,12 @@ local function drawPet(r: any, l: any, dt: number, clock: number, me: Vector3?)
 	l.speed += (v - l.speed) * b
 	l.rate += (dy / math.max(dt, 1e-3) - l.rate) * b
 	l.nod += (math.clamp(slower * 0.035, -0.1, 0.14) - l.nod) * b -- it stops: the head goes on; it starts: it sits back
-	local going = l.speed > 0.7
+	local going = l.speed > 0.7 or (l.bones and math.abs(l.rate) > 0.7) -- (with legs it steps round when it turns on the spot)
 	l.amp += ((if going then 1 else 0) - l.amp) * (1 - math.exp(-dt * (if going then 9 else 5)))
 	l.walked += moved * (if l.bones then 1 else 1.25) -- (small and slow in the pen: a little more step than way; feet on the ground: exactly the way)
+	if l.bones and l.speed <= 0.7 then
+		l.walked += math.abs(dy) * 0.6 * math.max(m.hd, m.hw)
+	end
 
 	-- somebody close?
 	local face = 0

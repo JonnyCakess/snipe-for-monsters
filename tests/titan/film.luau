@@ -12,6 +12,16 @@ for f = 0, NF - 1 do
 		local a, b, d, e, g, h, k
 		if MODE == "idle" then amp = 0 a, b, d, e, g, h, k = Motion.Idle(m, t + 20, nil, false)
 		else a, b, d, e, g, h, k = Motion.Pose(m, w, t) end
+		if MODE == "act" then -- its signature, over and over
+			amp = 0
+			local long = Motion.ActTime[m.sign] + 0.7
+			local q = (t + i * 0.37) % long - 0.35
+			a, b, d, e, g, h, k = Motion.Idle(m, t + 20, 0, true)
+			if q > 0 and q < Motion.ActTime[m.sign] then
+				local x1, x2, x3, x4, x5, x6, x7 = Motion.Act(m, m.sign, q, m.left)
+				a, b, d, e, g, h, k = a + x1, b + x2, d + x3, e + x4, g + x5, h + x6, k + x7 - 1
+			end
+		end
 		local T
 		if OLD then T = CFrame.new(b, a + Motion.Stand(m, e, h), -d) * CFrame.Angles(0, g, 0) * CFrame.Angles(e, 0, h) Rig.Rest(r)
 		else T = Rig.Pose(r, m, w, t, amp, a, b, d, e, g, h, k, scare) end

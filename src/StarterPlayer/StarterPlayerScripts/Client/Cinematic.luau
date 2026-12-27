@@ -571,8 +571,22 @@ local function onRender(dt: number)
 	end
 
 	if standIn and standIn.model.Parent then
-		local spin = t * 2.5
-		standIn.model:PivotTo(standIn.base * CFrame.Angles(0, spin, 0) * standIn.rel)
+		-- it digs in first (the heavy ones and the stalkers longest), then the vortex has it: up, tipped over, faster and faster
+		local f = standIn.fight or 0.3
+		local pull = math.clamp((t - f) / 0.8, 0, 1)
+		pull = pull * pull * (3 - 2 * pull)
+		local brace = math.clamp(t / 0.1, 0, 1) * (1 - pull)
+		local spin = 0.5 * t + 3.4 * math.max(0, t - f) + 1.6 * math.max(0, t - f) ^ 2
+		if standIn.calm then
+			spin, pull, brace = t * 2.5, 0, 0
+		end
+		local hh = standIn.h or 6
+		local at = standIn.base * CFrame.new(0, 0.16 * hh * pull, 0) * CFrame.Angles(0, spin, 0) * CFrame.new(0, 0.5 * hh, 0)
+			* CFrame.Angles(0.42 * pull + 0.16 * brace, 0, 0.1 * brace * math.sin(t * 34) + 0.12 * pull * math.sin(t * 9)) * CFrame.new(0, -0.5 * hh, 0)
+		standIn.model:PivotTo(at * standIn.rel)
+		if standIn.bones then
+			standIn.Rig.Flail(standIn.bones, standIn.motion, now, 0.25 + 0.75 * pull)
+		end
 	end
 
 	if egg and egg.model.Parent then
@@ -812,10 +826,18 @@ local function begin(result)
 			m.Parent = getFolder()
 			local ok, base, rel, size = pcall(placeOnGround, m, center, faceDir)
 			if ok then
-				standIn = { model = m, base = base, rel = rel }
+				standIn = { model = m, base = base, rel = rel, calm = eggFx().calm }
 				if typeof(size) == "Vector3" then
 					h = size.Y
 				end
+				standIn.h = h
+				pcall(function()
+					local Motion = require(Client:WaitForChild("MonsterMotion", 1)) :: any
+					local g = Motion.GaitOf(s, nil, h)
+					standIn.fight = if g == "S" then 0.5 elseif g == "K" or g == "L" then 0.4 elseif g == "C" or g == "F" then 0.2 else 0.3
+					standIn.Rig = require(Client:WaitForChild("CreatureRig", 1)) :: any
+					standIn.bones, standIn.motion = standIn.Rig.Of(m)
+				end)
 			else
 				m:Destroy()
 			end

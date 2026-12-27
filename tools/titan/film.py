@@ -6,7 +6,7 @@ strip=out.endswith('.jpg'); N=len(ids); rows=-(-N//cols)
 os.environ['SZ']='260x220' if strip else '1280x720'
 import eng,skin,cv2,io,ctypes
 from PIL import Image
-nf=int(sec*30); hd='/tmp/titan/h.luau'; open(hd,'w').write(f'LIST={{{",".join(map(str,ids))}}} NF={nf} MODE="{"idle" if mode=="idle" else "walk"}" OLD={"true" if mode=="old" else "false"} SPEED=8.5\n')
+nf=int(sec*30); hd='/tmp/titan/h.luau'; open(hd,'w').write(f'LIST={{{",".join(map(str,ids))}}} NF={nf} MODE="{mode if mode in("idle","act") else "walk"}" OLD={"true" if mode=="old" else "false"} SPEED=8.5\n')
 subprocess.check_call(['python3',R+'/tests/titan/bundle.py','/tmp/titan/f.luau',hd,R+'/tests/titan/film.luau']); L=subprocess.run(['/tmp/luau/luau','-O2','/tmp/titan/f.luau'],capture_output=True,text=True,check=True).stdout.split('\n')
 FR=[];
 for l in L:
@@ -47,14 +47,14 @@ if strip:
         ims=[]
         for c in range(cols):
             f=int(c*nf/cols); _,k,w,M=FR[f][i]; m=mesh(i,s,k,M,0); H=np.ptp(C[s][0][:,1])*k; Wd=max(np.ptp(C[s][0][:,2]),np.ptp(C[s][0][:,0]))*k; D=max(H*1.2,Wd)*2.2
-            g=fl('g',tiles(w if mode!='idle' else 0,-12,-24,24,12)); Rm=eng.rot(-np.pi/2+.0); h=eng.head(eng.look((D*.45,H*.62+1,D),(0,H*.45,0)),34,light,14,D); ims.append(eng.shoot(h,[I(g),I(m,(0,0,0),Rm)]))
+            g=fl('g',tiles(w if mode not in('idle','act') else 0,-12,-24,24,12)); Rm=eng.rot(-np.pi/2+.0); h=eng.head(eng.look((D*.45,H*.62+1,D),(0,H*.45,0)),34,light,14,D); ims.append(eng.shoot(h,[I(g),I(m,(0,0,0),Rm)]))
         cv2.putText(ims[0],'S%03d'%s,(4,14),0,.45,(255,255,255),1); rowsI.append(np.hstack(ims))
     cv2.imwrite(out,cv2.cvtColor(np.vstack(rowsI),cv2.COLOR_RGB2BGR),[1,88])
 else:
     ff=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s','1280x720','-r','30','-i','-','-c:v','libx264','-crf','20','-preset','veryfast','-pix_fmt','yuv420p',out],stdin=subprocess.PIPE)
-    dx,dz=17,17
+    dx,dz=(17,17) if rows>1 else (15,17)
     for f in range(nf):
-        ins=[I(fl('g',tiles(FR[f][0][2] if mode!='idle' else 0,-dz*rows-6,-60,60,14)))]
+        ins=[I(fl('g',tiles(FR[f][0][2] if mode not in('idle','act') else 0,-dz*rows-6,-60,60,14)))]
         for i,(s,k,w,M) in enumerate(FR[f]): ins.append(I(mesh(i,s,k,M,0),((i%cols-(cols-1)/2)*dx,0,-(i//cols)*dz),eng.rot(-np.pi/2+.0)))
-        h=eng.head(eng.look((9,13+5*rows,24+cols*6),(0,3.5,-dz*(rows-1)/2)),40,light,45,46); ff.stdin.write(eng.shoot(h,ins).tobytes())
+        h=eng.head(eng.look((9,13+5*rows,24+cols*6),(0,3.5,-dz*(rows-1)/2)) if rows>1 else eng.look((14,9,40),(0,3.6,0)),40 if rows>1 else 13+cols*7,light,45,46); ff.stdin.write(eng.shoot(h,ins).tobytes())
     ff.stdin.close(); ff.wait()

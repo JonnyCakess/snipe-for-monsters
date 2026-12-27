@@ -35,6 +35,10 @@
 --      EggShow.GrowPlan(z, quick, m), EggShow.ScaleAt(plan, t, over), EggShow.PoopTotal(mode, quick), EggShow.PoopLeft(),
 --      EggShow.HatchTiming(), EggShow.RevealTiming(rarity, z, calm), EggShow.Intensity(rarity), EggShow.Current (the live show, read by UI/Dice).
 local Rig: any = nil -- (Client/CreatureRig: limbs, for meshes with bones)
+local Motion: any = nil -- (Client/MonsterMotion: which kind of walker it is)
+pcall(function()
+	Motion = require(script.Parent:FindFirstChild("MonsterMotion") :: ModuleScript)
+end)
 pcall(function()
 	Rig = require(script.Parent:FindFirstChild("CreatureRig") :: ModuleScript)
 end)
@@ -1984,6 +1988,9 @@ function EggShow:Reveal(model: Model, now: number)
 	self.revBack = math.max(self.rev.hi.X - self.rev.lo.X, self.rev.hi.Z - self.rev.lo.Z) * 0.5 + 1.5
 	self:_silhouette(model, now)
 	self.revLanded, self.revRoared = false, false
+	-- how this one enters (see _entrance): by the way it walks
+	local s = tonumber(model:GetAttribute("Species")) or self.species
+	self.revKind = if s and Motion then Motion.GaitOf(s, nil) else "W"
 	self:Step(now)
 end
 
@@ -2369,6 +2376,76 @@ function EggShow:_pedPose(now: number)
 	moveParts(parts, cfs)
 end
 
+-- PROJECT TITAN: everybody comes out in his own way, on the same times (the camera and the words of the card hang on them).
+-- a = seconds since the reveal, x = since it landed. Adds to y, yaw, pitch, roll, q (flat > 0), fwd, side
+function EggShow:_entrance(kind: string, a: number, T: any, H: number, now: number): (number, number, number, number, number, number, number)
+	local x = a - T.land
+	local up = inOut(clamp01((a - T.rear) / (T.roar - T.rear)))
+	local go = outCubic(clamp01((a - T.roar) / 0.09))
+	local off = inOut(clamp01((a - T.calm + 0.25) / 0.4))
+	local wait = 1 - go -- landed, has not struck yet
+	local h = math.min(H, 9)
+	if kind == "S" then -- heavy: leans over, one foot up, and the roar is a second stomp
+		if x < 0 then
+			return 0, 0, 0, 0, 0, 0, 0
+		end
+		local hit = a - T.roar
+		return 0, 0, 0, 0.13 * up * wait, (if hit > 0 then 0.24 * math.exp(-hit / 0.12) * math.cos(17 * hit) else 0), 0, 0
+	elseif kind == "T" then -- runner: skids in and digs its claws into the ground
+		if x < 0 then
+			return 0, 0, 0, 0, 0, -0.3 * h * clamp01(a / T.rise), 0
+		end
+		local s = 1 - outCubic(clamp01(x / 0.3))
+		return 0, 0.35 * s, 0.16 * s, 0, 0, -0.3 * h * s, 0
+	elseif kind == "H" then -- hopper: springs at you, and never stands still for long
+		if x < 0 then
+			return 0, 0, 0, 0, 0, 0, 0
+		end
+		local b = (a - T.roar) / 0.42
+		local y, q = 0, 0
+		if b > 0 and b < 1 then
+			y, q = 0.3 * h * 4 * b * (1 - b), -0.14 * math.sin(math.pi * b)
+		elseif b >= 1 then
+			local c = (b - 1) * 0.42
+			q = 0.26 * math.exp(-c / 0.1) * math.cos(20 * c)
+			local n = ((a - T.calm) % 1.9) / 0.36
+			if a > T.calm + 0.3 and n < 1 then
+				y, q = y + 0.09 * h * 4 * n * (1 - n), q - 0.06 * math.sin(math.pi * n)
+			end
+		end
+		return y, 0, 0, 0, q + 0.1 * up * wait, 0, 0
+	elseif kind == "K" then -- stalker: lands low, stays down, dead still ... and strikes far
+		if x < 0 then
+			return 0, 0, 0, 0, 0, 0, 0
+		end
+		local low = outCubic(clamp01(x / 0.12)) * wait
+		return 0, 0, -0.26 * up * wait, 0, 0.17 * low, 0.1 * h * go * (1 - off), 0
+	elseif kind == "C" then -- scuttler: a dash to one side, a dash to the other
+		if x < 0 then
+			return 0, 0, 0, 0, 0, 0, 0
+		end
+		local span = math.max(0.1, T.roar - T.land)
+		local u = clamp01(x / span)
+		local s = math.sin(TAU * u) * (0.6 + 0.4 * math.sign(math.sin(TAU * u))) * wait
+		return 0, 0.45 * math.cos(TAU * u) * wait * u, 0, 0.05 * math.sin(now * 55) * wait * u, 0, 0, 0.16 * h * s
+	elseif kind == "L" then -- slime and snake: pours down, wobbles, and rises swaying
+		if x < 0 then
+			local v = clamp01((a - T.rise) / (T.drop - T.rise))
+			return 0, 0, 0, 0.1 * math.sin(v * 7), -0.1 * v, 0, 0
+		end
+		local sway = up * (1 - 0.6 * go)
+		return 0, 0.1 * sway * math.sin(now * 3.1), 0, 0.12 * sway * math.sin(now * 4.4), 0.2 * math.exp(-x / 0.28) * math.cos(13 * x), 0, 0.03 * h * sway * math.sin(now * 4.4)
+	elseif kind == "F" then -- flyer: touches down, spreads its wings and is up again; it swoops at you
+		if x < 0 then
+			return 0, 0, 0, 0.12 * math.sin(a * 9), 0, 0, 0
+		end
+		local f = inOut(clamp01((x - 0.05) / 0.35))
+		local dive = go * (1 - off)
+		return f * h * (0.13 + 0.035 * math.sin(now * 2.7) - 0.05 * dive), 0, -0.1 * dive, 0.06 * f * math.sin(now * 1.35), -0.12 * f * math.exp(-x / 0.3), 0, 0.05 * h * f * math.sin(now * 1.35)
+	end
+	return 0, 0, 0, 0, 0, 0, 0
+end
+
 function EggShow:_revealPose(now: number)
 	local rev = self.rev
 	if not rev or not rev.model then
@@ -2436,6 +2513,11 @@ function EggShow:_revealPose(now: number)
 			end
 		end
 	end
+	local aside = 0
+	if not self.calm then
+		local e1, e2, e3, e4, e5, e6, e7 = self:_entrance(self.revKind, a, T, H, now)
+		y, yaw, pitch, roll, q, fwd, aside = math.max(0, y + e1), yaw + e2, pitch + e3, roll + e4, q + e5, fwd + e6, e7
+	end
 	if a >= T.land and not self.revLanded then
 		self.revLanded = true
 		self.landAt = now
@@ -2460,6 +2542,10 @@ function EggShow:_revealPose(now: number)
 	end
 	if a >= T.roar and not self.revRoared and not self.calm then
 		self.revRoared = true
+		if self.revKind == "S" and self.chips > 0 then -- the second stomp
+			self.vfx("Shock", self.center + UP * (self:_pedTop(now) + 0.15), 3 + math.max(rev.hi.X, rev.hi.Z), self:_glow(now), 1)
+			self.sound("egg_land", 0.7, 1)
+		end
 		self.sound("drop_roar", if self.I >= 2 or self.z >= 5 then 0.6 else 0.95, 1.5)
 		self.sound("egg_strain", 0.5, 1.4)
 	end
@@ -2489,7 +2575,7 @@ function EggShow:_revealPose(now: number)
 	end
 	y += math.abs(math.sin(pitch)) * deep * 0.3 -- it tips over its edge, not into the pedestal
 	local dir = self.toCam
-	local pos = self.center + UP * (self:_pedTop(now) + y) + self.revDir * fwd
+	local pos = self.center + UP * (self:_pedTop(now) + y) + self.revDir * fwd + self.side * aside
 	self.revY = y
 	poseRig(rev, CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, roll) * limbs, squash(math.clamp(q, -0.35, 0.45), k))
 end

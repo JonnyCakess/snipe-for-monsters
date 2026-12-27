@@ -154,6 +154,13 @@ function CreatureRig.From(body: any, rest: CFrame, s: number): any
 			end
 		end
 	end
+	pcall(function() -- debug view: workspace attribute TitanDebug = true before Play shows every joint in Studio
+		if workspace:GetAttribute("TitanDebug") == true then
+			for _, j in ipairs(r.list) do
+				j.b.Visible = true
+			end
+		end
+	end)
 	r.clear = (tonumber(pf.clear) or 0) / h -- free height under the belly, part of the height
 	r.lying = #r.spine == 3 and abs(r.spine[3].p.Z - r.spine[1].p.Z) > abs(r.spine[3].p.Y - r.spine[1].p.Y)
 	-- who steps when: across and front to back in turn (two legs: left, right; four: crosswise; six: in threes)
@@ -170,6 +177,11 @@ function CreatureRig.From(body: any, rest: CFrame, s: number): any
 	end
 	for _, l in ipairs(r.legs) do
 		l.hind = #r.legs > 2 and l.c.p.Z > (z0 + z1) / 2
+	end
+	r.paws = {} -- the foremost foot of each side
+	for _, l in ipairs(r.legs) do
+		local i = if l.side > 0 then 1 else 2
+		r.paws[i] = r.paws[i] or l
 	end
 	local hy = 0
 	for _, l in ipairs(r.legs) do
@@ -321,6 +333,9 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 	local h, g = m.h, m.gait
 	local fear = scare or 0
 	local still = 1 - amp
+	local mood = m.mood or {}
+	local spin = mood.spin or 0 -- once round: all of it, legs too
+	yaw -= spin
 	local u = walked / m.stride + m.u0
 	if g == "K" or g == "C" then
 		u = (walked + surge) / m.stride
@@ -348,7 +363,7 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 	local tip = ANG(0, yaw, 0) * ANG(pitch, 0, roll)
 	local T = CN(side, lift + hy, -surge) * tip * CN(0, -hy, 0)
 	if r.skip then -- small on the screen: the limbs only every other frame (the caller says when)
-		return T
+		return if spin ~= 0 then T * ANG(0, spin, 0) else T
 	end
 	if n > 0 then
 		local Ti = T:Inverse()
@@ -393,6 +408,11 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 				y *= amp
 				fp *= amp * (if l.stub then 0.5 else 1)
 			end
+			if mood.paw and still > 0.5 and l == r.paws[if (mood.dir or 1) > 0 then 1 else 2] then -- one foot up: stomps, rakes the ground
+				y += mood.paw * (if l.stub then 0.09 else 0.16) * h * still * (1 - 0.6 * max(0, mood.rake or 0))
+				z += (mood.rake or 0) * 0.1 * h * still
+				fp -= 0.3 * mood.paw * still
+			end
 			y += 0.85 * (air or 0) -- (leaps aside: the feet come along)
 			y += max(0, fear * 0.02 * h * sin(clock * 38 + l.rank + l.side)) -- (trembles)
 			if l.stub then
@@ -422,7 +442,7 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 	-- head: stays level while the body rocks, nods with the step, looks
 	if r.head then
 		local nod = (if r.two then 0.05 * cos(2 * a + 0.6) else 0.06 * sin(a + 2.2)) * amp + 0.02 * b * still
-		local q = ANG(clamp(nod - 0.6 * pitch, -0.45, 0.45), turnHead, clamp(-0.6 * roll + 0.12 * turnHead, -0.4, 0.4))
+		local q = ANG(clamp(nod - 0.6 * pitch + (mood.headP or 0) * still, -0.6, 0.55), clamp(turnHead + (mood.headY or 0) * still, -0.95, 0.95), clamp(-0.6 * roll + 0.12 * turnHead + (mood.headR or 0) * still, -0.45, 0.45))
 		set(r.head, q)
 		r.headCF = CN(r.head.p) * q * CN(-r.head.p)
 	end
@@ -431,7 +451,7 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 		local x = clock / (3.6 * m.k) + m.o
 		local q = (x - floor(x)) * 3.6 * m.k
 		local snap = if q < 0.7 then abs(sin(q / 0.7 * TAU)) else 0
-		local open = 0.05 + 0.05 * b + 0.06 * amp * (0.5 + 0.5 * sin(2 * a)) + 0.3 * snap * still + 0.42 * fear
+		local open = 0.05 + 0.05 * b + 0.06 * amp * (0.5 + 0.5 * sin(2 * a)) + 0.3 * snap * still * (if mood.jaw or m.nap and m.nap > 0.1 then 0 else 1) + 0.42 * fear + (mood.jaw or 0) * still
 		set(r.jaw, ANG(-open, 0, 0))
 	end
 	for i, q in ipairs(r.arms) do
@@ -439,19 +459,19 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 		local w = if g == "H" then -0.6 * sin(pi * clamp((u - floor(u) - 0.35) / 0.65, 0, 1)) else 0.42 * s * cos(a + (i > 2 and 1 or 0))
 		local shake = fear * sin(clock * 21 + s) * 0.25
 		local down = clamp(-q.down * 1.2, 0.35, 1) -- arms held out swing less than arms that hang
-		set(q.a, ANG(w * amp * down + 0.04 * b + 0.7 * fear + shake, 0.05 * s * b * still, s * (0.05 + 0.03 * b + 0.25 * fear)))
+		set(q.a, ANG(w * amp * down + 0.04 * b + 0.7 * fear + 0.8 * (mood.arm or 0) * still + shake, 0.05 * s * b * still, s * (0.05 + 0.03 * b + 0.25 * fear + 0.2 * (mood.arm or 0) * still)))
 		if q.b then
 			set(q.b, ANG(0.14 * amp * (1 + w) + 0.05 * sin(clock * 1.7 + m.o + s) * still + 0.35 * fear, 0, 0))
 		end
 	end
 	for i, j in ipairs(r.tail) do
 		local w = sin((if amp > 0.5 then a else clock * 1.6 * m.k + m.o) - 0.85 * i)
-		set(j, ANG(0.05 * cos(clock * 1.1 + m.o - 0.7 * i) - 0.25 * pitch + 0.12 * fear, (0.13 + 0.05 * i) * w - 0.35 * yaw, 0))
+		set(j, ANG(0.05 * cos(clock * 1.1 + m.o - 0.7 * i) - 0.25 * pitch + 0.12 * fear, (0.13 + 0.05 * i) * w * (1 + (mood.tail or 0) * still) - 0.35 * clamp(yaw, -1, 1), 0))
 	end
 	for _, q in ipairs(r.wings) do
 		local s = q.side
 		local w = if g == "F" then 0.42 * sin(clock * 6.2 * m.k + m.o) else 0.06 * b + 0.12 * amp * sin(a * 2)
-		set(q.a, ANG(0, 0, s * (w + 0.35 * fear * (1 + sin(clock * 24)))))
+		set(q.a, ANG(0, 0, s * (w + 0.7 * (mood.wing or 0) * still + 0.35 * fear * (1 + sin(clock * 24)))))
 	end
 	if #r.spine == 3 then
 		local f = if g == "F" then clock * 1.7 * m.k + m.o elseif amp > 0.5 then a else clock * 1.1 * m.k + m.o
@@ -465,7 +485,7 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 		end
 	end
 	twins(r)
-	return T
+	return if spin ~= 0 then T * ANG(0, spin, 0) else T
 end
 
 -- off the ground: thrown by a shot or held in two hands. w 0..1 = how hard it kicks
