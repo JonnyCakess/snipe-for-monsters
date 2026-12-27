@@ -57,10 +57,14 @@ local function run(o, acts, dt)
 				local h = HEIGHT()
 				local gt = sh:T(sh:Now())
 				if gt >= dt * 2 then
-					-- the camera does not move between landing and hatch
+					-- between landing and hatch the camera only backs away, on one straight line, as far as the size says
 					local pos = CAMERA.CFrame.p
 					lockPos = lockPos or pos
-					local d = (pos - lockPos).Magnitude
+					local pull = sh:_pull(sh:Now())
+					out.pull0 = out.pull0 or pull
+					check(pull >= (out.pull or 0) - 1e-9, tag .. ": the camera came nearer")
+					out.pull = pull
+					local d = (pos - (sh.center + (lockPos - sh.center) * (pull / out.pull0))).Magnitude
 					if not (sh.knockAt and sh:Now() - sh.knockAt < 0.52) then out.cam = math.max(out.cam, d) end
 					check(d < 0.95, tag .. ": knock too big")
 				end
@@ -172,10 +176,11 @@ end, FULL = function()
 		local pk, rs = "", ""
 		for k = 1, z do
 			pk ..= string.format(" %3.0f", o.peaks[k] * 100) rs ..= string.format(" %3.0f", o.rests[k] * 100)
-			if k > 1 then check(o.peaks[k] > o.peaks[k - 1] + 0.02, "screen peak climbs " .. k) check(o.rests[k] > o.rests[k - 1] + (if k <= 5 then 0.06 else 0.045), "screen rest climbs " .. k .. " z" .. z) end
+			if k > 1 then check(o.peaks[k] > 0.85, "every hit slams into the picture " .. k) check(o.rests[k] > o.rests[k - 1] + 0.012, "screen rest climbs " .. k .. " z" .. z) end
 		end
-		print(string.format("z%d %.2f s  peaks%%%s  rests%%%s  camera %.2f studs, %d strokes, %d egg + pedestal parts", z, o.time, pk, rs, o.cam, o.strokes, o.parts))
-		check(z < 8 or (o.rests[8] > 0.84 and o.rests[8] < 0.92), "Titanic rests at 84 to 92 %")
+		print(string.format("z%d %.2f s  peaks%%%s  rests%%%s  camera back x%.2f, off its line %.2f studs, %d strokes, %d egg + pedestal parts", z, o.time, pk, rs, o.pull / o.pull0, o.cam, o.strokes, o.parts))
+		check(z < 2 or math.abs(o.pull / o.pull0 - EggShow.Scales[z] ^ 0.62) < 0.02, "farther back the bigger: " .. o.pull)
+		check(z < 8 or (o.rests[8] > 0.55 and o.rests[8] < 0.75), "Titanic rests at 55 to 75 %")
 		finish()
 	end
 	check(#TASK_ERRORS == 0 and (WARNS or 0) == 0, "no errors")

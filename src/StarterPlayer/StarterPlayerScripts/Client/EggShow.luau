@@ -61,6 +61,9 @@ local HAPPY_AT = 0.05 -- after the plop the monster hops to the side
 -- locked camera: studs from the egg axis, studs over the ground, look up, field of view. EGG_H = the egg it is made for
 local CAM_D, CAM_Y, CAM_UP, CAM_FOV, EGG_H = 18.9, 3.2, math.rad(15), 50, 6.55
 local CAM_SIDE = math.rad(14)
+-- the bigger the egg, the farther back the camera: PULL * size ^ PULL_GROW. Under 1, so it still gets bigger on the screen while
+-- everything round it gets small. It waits PULL_WAIT after the hit (the egg slams into the picture), then backs away
+local PULL, PULL_GROW, PULL_WAIT, PULL_T = 0.88, 0.62, 0.12, 0.5
 local SPIN = math.rad(12) -- the egg turns slowly while it grows
 local MON_SIDE, MON_BACK = 7, 1 -- where the small monster stands beside the egg
 
@@ -583,6 +586,19 @@ function EggShow.new(o: any)
 	self.eggH = math.max(1, self.egg.hi.Y)
 	self.eggR = math.max(0.6, self.egg.hi.X, self.egg.hi.Z, -self.egg.lo.X, -self.egg.lo.Z)
 	self.camK = math.clamp(self.eggH / EGG_H, 0.6, 1.7)
+	self.pull0, self.pull1, self.pullAt = PULL, PULL, -math.huge
+	self.pullMax = math.huge
+	pcall(function() -- never through a wall behind the camera
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { self.folder }
+		rp.RespectCanCollide = true
+		local far = CAM_D * self.camK
+		local hit = workspace:Raycast(self.center + UP * (CAM_Y * self.camK), self.camDir * (far * 1.6), rp)
+		if hit then
+			self.pullMax = math.max(1, ((hit.Position - self.center):Dot(self.camDir) - 1.5) / far)
+		end
+	end)
 	self.shells = {}
 	self.eggColors = {}
 	self.meshEgg = egg:GetAttribute("IsMesh") == true
@@ -1361,6 +1377,7 @@ function EggShow:Grow(k: number, now: number)
 		local quiet = self.plan.jump == true and n < k
 		self.k = n
 		self.hitAt[n] = now
+		self.pull0, self.pull1, self.pullAt = self:_pull(now), math.min(PULL * EggShow.Scales[n] ^ PULL_GROW, self.pullMax), now
 		self:_mark(n, now, quiet)
 		if not quiet then
 			local top = self.center + UP * self:_pedTop(now)
@@ -2591,8 +2608,15 @@ end
 -- camera: goal frame, field of view, shake offset (applied in camera space), follow speed (1 / s)
 ----------------------------------------------------------------------------
 -- the locked pose: low and close, looking up; the foot of the egg stays near the lower edge, so it can only grow upward
-function EggShow:_lockedCamera(d: number): CFrame
-	local k = self.camK
+function EggShow:_pull(now: number): number
+	if self.calm then
+		return 1
+	end
+	return self.pull0 + (self.pull1 - self.pull0) * inOut(clamp01((now - self.pullAt - PULL_WAIT) / PULL_T))
+end
+
+function EggShow:_lockedCamera(d: number, now: number): CFrame
+	local k = self.camK * self:_pull(now)
 	local pos = self.center + self.camDir * (d * k) + UP * (CAM_Y * k)
 	return CFrame.lookAt(pos, pos - self.camDir * math.cos(CAM_UP) + UP * math.sin(CAM_UP))
 end
@@ -2674,20 +2698,20 @@ function EggShow:Camera(now: number): (CFrame, number, CFrame, number)
 			-- (it stays where it is, the lens narrows and turns to the middle of the egg)
 			local w = math.clamp(1.6 - 0.6 * self.S, 0.3, 1)
 			fov -= z * w
-			goal = self:_lockedCamera(d)
+			goal = self:_lockedCamera(d, now)
 			local mid = c + UP * (self:_pedTop(now) + self.eggH * self.S * 0.53)
 			goal = goal:Lerp(CFrame.lookAt(goal.Position, mid), math.min(1, z * w / 11))
 		else
-			goal = self:_lockedCamera(d)
+			goal = self:_lockedCamera(d, now)
 		end
 		speed = 1000 -- exactly there: from here on only the egg moves
 	elseif self.nest then
-		goal = self:_lockedCamera(CAM_D)
+		goal = self:_lockedCamera(CAM_D, now)
 	elseif now < self.plopAt then
 		-- nearer to the monster, on the same line: one straight pull-back follows
-		goal = self:_lockedCamera(math.min(CAM_D, 12 + 0.5 * math.max(0, self.Hm - 5)))
+		goal = self:_lockedCamera(math.min(CAM_D, 12 + 0.5 * math.max(0, self.Hm - 5)), now)
 	else
-		goal = self:_lockedCamera(CAM_D)
+		goal = self:_lockedCamera(CAM_D, now)
 		speed = 13 / self.tf
 	end
 	-- shake

@@ -3,6 +3,10 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v31 (Dec 27): the user: "I want the screen to move farther back the bigger the egg is to give it that suspenseful effect"
+- EggShow `_pull`: PULL 0.88 * size ^ 0.62 (Titanic = 1.63 x as far as size 1). Hit slams to ~90 % of the screen, 0.12 s later the camera backs away for 0.5 s; the egg at rest still climbs 44 -> 63 %.
+  A ray keeps it out of walls behind it. Reduced motion: camera still. This replaces the old rule "camera never moves between landing and hatch" (tests/egggrow updated).
+
 ## v30 (Dec 27): claws through the shell, footsteps, held things (user: "Just keep working on everything else" = did not say yes to taking over Studio)
 - EggShow `_claws/_clawPose`: at crack 2 and 3 a hand of three claws comes through the hole, hooks and pulls. Same claws for every egg (no spoiler). Works with the OLD meshes too.
 - `Client/Footfall.luau`: thud + dust on the beat of the feet (max 9 a second, near and heavy first; sounds mon_stomp / mon_step / mon_patter in Audio). Works with the old meshes too.
