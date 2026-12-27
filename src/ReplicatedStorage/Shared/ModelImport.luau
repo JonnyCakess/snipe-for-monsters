@@ -45,6 +45,17 @@ end
 local function file(kind: string, name: string, body: BasePart, low: BasePart?, unit: number?)
 	local f = folder(kind)
 	local old = f:FindFirstChild(name)
+	if old and not low and kind == "M" and body:FindFirstChildWhichIsA("Bone", true) then
+		-- a mesh with bones (PROJECT TITAN) comes without its far-away version: the one of the old import stays
+		local far, was = old:FindFirstChild("Far"), old:FindFirstChild("Body")
+		if far and was then
+			local k = body.Size.Magnitude / was.Size.Magnitude
+			far.Size *= k
+			far.CFrame = CFrame.new(far.Position * k) * far.CFrame.Rotation
+			low = far :: BasePart
+			low.Parent = nil
+		end
+	end
 	if old then
 		old:Destroy()
 	end
@@ -160,6 +171,26 @@ function ModelImport.Adopt(roots: { Instance }?): number
 	end
 	if count > 0 then
 		print(("[ModelImport] %d imported 3D models ready"):format(count))
+		local boned, lost = 0, {}
+		for _, e in pairs(found) do
+			local b: any = e.kind == "M" and e.body
+			if b and b:FindFirstChildWhichIsA("Bone", true) then
+				boned += 1
+			elseif b then
+				local ok, skinned = pcall(function()
+					return b.HasSkinnedMesh
+				end)
+				if ok and skinned then
+					table.insert(lost, e.name)
+				end
+			end
+		end
+		if boned > 0 then
+			print(("[ModelImport] %d monsters with bones"):format(boned))
+		end
+		if #lost > 0 then
+			warn("[ModelImport] skinned, but their bones are somewhere else: " .. table.concat(lost, ", "))
+		end
 	end
 	return count
 end

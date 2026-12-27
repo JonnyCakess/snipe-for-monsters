@@ -28,9 +28,11 @@ local MM = optional(Shared, "MonsterMeshes")
 local FxTier = optional(Client, "FxTier")
 local Effects = optional(Client, "Effects")
 local UI = optional(Client, "UI")
+local Rig: any = nil -- (Client/CreatureRig)
 local Motion: any = nil -- (Client/MonsterMotion; without it the monster hangs still)
 pcall(function()
 	Motion = require(Client:FindFirstChild("MonsterMotion") :: ModuleScript)
+	Rig = require(Client:FindFirstChild("CreatureRig") :: ModuleScript)
 end)
 
 local HoldPet = {}
@@ -280,7 +282,13 @@ local function scaleTo(b: any, k: number)
 	if b.k == k then
 		return
 	end
+	if b.bones == nil then -- PROJECT TITAN: it kicks with its own legs
+		b.bones = Rig and Rig.Of(b.model) or false
+	end
 	b.k = k
+	if b.bones then
+		Rig.Scale(b.bones, k)
+	end
 	for _, e in ipairs(b.parts) do
 		e.part.Size = e.size * k
 		if e.weld then
@@ -621,6 +629,11 @@ local function pose(s: any, dt: number)
 		end
 		if s.over then -- (over the head there is less room under it)
 			pitch, roll = pitch * 0.6, roll * 0.7
+		end
+		if b.bones and not (b.rig and b.rig.on) then
+			local kick = math.clamp(math.abs(yaw) * 3.5 + math.abs(roll) * 3 + math.abs(pitch) * 2, 0, 1)
+			s.kick = (s.kick or 0) + (kick - (s.kick or 0)) * math.min(1, dt * 8)
+			Rig.Flail(b.bones, m, os.clock(), if s.calm then 0 else s.kick)
 		end
 		local mid = CF(0, s.h / 2, 0)
 		b.grip.C0 = CF(at + V3(side, lift, 0)) * mid * ANG(0, yaw * 0.7, 0) * ANG(pitch, 0, roll) * mid:Inverse() * CF(-at) * place(at, b, k)

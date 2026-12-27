@@ -30,6 +30,7 @@ local recs: { [Instance]: any } = {}
 local stats = { pets = 0, low = 0, live = 0 }
 local MM: any = nil
 local Motion: any = nil
+local Rig: any = nil
 local Config: any = nil
 local FxTier: any = nil
 local live: { any } = {} -- pets drawn by this script now
@@ -88,7 +89,29 @@ local function buildLife(model: any, r: any): any
 	end
 	local seed = (tonumber(string.match(model.Name, "%d+")) or 1) * 131 + math.floor(math.abs(r.root.Position.X) / 37) * 17 + s
 	local m = Motion.New(s, (Config.Species[s] or {}).feat, seed, h, w / 2, d / 2, 0.8)
-	return { m = m, weld = weld, c0 = weld.C0, feet = feet.Position, restPos = rest.Position, restRot = rest.Rotation * weld.C1, skins = skins, give = if extra then 0.35 else 1,
+	-- PROJECT TITAN: a mesh with bones walks on its legs
+	local bones = if Rig then Rig.From(body, rest, s) else nil
+	if bones then
+		Rig.Tune(bones, m)
+		-- crown and halo go with the head (only here: the server knows no poses)
+		if bones.head then
+			for _, p in ipairs(model:GetChildren()) do
+				if p:IsA("BasePart") and (string.sub(p.Name, 1, 5) == "Crown" or p.Name == "Halo") then
+					local wc = p:FindFirstChildOfClass("WeldConstraint")
+					local at = rest * body.CFrame:ToObjectSpace(p.CFrame)
+					local w2 = Instance.new("Weld")
+					w2.Part0, w2.Part1 = body, p
+					w2.C0 = rest:Inverse() * at
+					if wc then
+						wc:Destroy()
+					end
+					w2.Parent = p
+					table.insert(bones.hats, { weld = w2, at = at, c0 = w2.C0 })
+				end
+			end
+		end
+	end
+	return { bones = bones, rest = rest, m = m, weld = weld, c0 = weld.C0, feet = feet.Position, restPos = rest.Position, restRot = rest.Rotation * weld.C1, skins = skins, give = if extra then 0.35 else 1,
 		w = 0, sy = 1, walked = 0, amp = 0, speed = 0, rate = 0, nod = 0, face = 0, acc = 0, x = nil :: number? }
 end
 
@@ -111,6 +134,12 @@ local function release(r: any)
 		l.x, l.w = nil, 0
 		pcall(function()
 			l.weld.C0 = l.c0
+			if l.bones then
+				Rig.Rest(l.bones)
+				for _, q in ipairs(l.bones.hats) do
+					q.weld.C0 = q.c0
+				end
+			end
 			setSize(l, 1)
 		end)
 	end
@@ -143,7 +172,7 @@ local function drawPet(r: any, l: any, dt: number, clock: number, me: Vector3?)
 	l.nod += (math.clamp(slower * 0.035, -0.1, 0.14) - l.nod) * b -- it stops: the head goes on; it starts: it sits back
 	local going = l.speed > 0.7
 	l.amp += ((if going then 1 else 0) - l.amp) * (1 - math.exp(-dt * (if going then 9 else 5)))
-	l.walked += moved * 1.25 -- (small and slow in the pen: a little more step than way)
+	l.walked += moved * (if l.bones then 1 else 1.25) -- (small and slow in the pen: a little more step than way; feet on the ground: exactly the way)
 
 	-- somebody close?
 	local face = 0
@@ -194,11 +223,26 @@ local function drawPet(r: any, l: any, dt: number, clock: number, me: Vector3?)
 	if r.d > 60 then
 		sy = 1
 	end
-	lift += Motion.Stand(m, pitch, roll)
-	local sxz = 1 / math.sqrt(sy)
-	local sn, cs = math.sin(l.yaw), math.cos(l.yaw) -- side and surge are along its own heading
-	local T = CFrame.new(l.x + side * cs - surge * sn, ground + lift, l.z - side * sn - surge * cs) * CFrame.Angles(0, l.yaw + yaw, 0) * CFrame.Angles(pitch, 0, roll)
+	local T: CFrame
 	local q = l.restPos
+	local sxz = 1
+	if l.bones and not (r.rig and r.rig.on) then
+		T = CFrame.new(l.x, ground, l.z) * CFrame.Angles(0, l.yaw, 0)
+			* Rig.Pose(l.bones, m, l.walked, clock, amp, lift, side, surge, pitch, yaw, roll, sy, if l.act and clock >= l.act then 0.8 else 0)
+		sy = 1
+		local head = l.bones.headCF
+		if head and r.d < 60 then
+			local inv = l.rest:Inverse()
+			for _, k in ipairs(l.bones.hats) do
+				k.weld.C0 = inv * head * k.at
+			end
+		end
+	else
+	lift += Motion.Stand(m, pitch, roll)
+	sxz = 1 / math.sqrt(sy)
+	local sn, cs = math.sin(l.yaw), math.cos(l.yaw) -- side and surge are along its own heading
+	T = CFrame.new(l.x + side * cs - surge * sn, ground + lift, l.z - side * sn - surge * cs) * CFrame.Angles(0, l.yaw + yaw, 0) * CFrame.Angles(pitch, 0, roll)
+	end
 	local c0 = R:Inverse() * (T * CFrame.new(q.X * sxz, q.Y * sy, q.Z * sxz) * l.restRot)
 	if l.w < 1 then
 		l.w = math.min(1, l.w + dt * 3)
@@ -322,6 +366,9 @@ function PenLod.Init()
 	Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 	pcall(function()
 		Motion = require(script.Parent:FindFirstChild("MonsterMotion") :: ModuleScript)
+	end)
+	pcall(function()
+		Rig = require(script.Parent:FindFirstChild("CreatureRig") :: ModuleScript)
 	end)
 	pcall(function()
 		FxTier = require(script.Parent:FindFirstChild("FxTier") :: ModuleScript)

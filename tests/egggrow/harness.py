@@ -15,7 +15,7 @@ def bundle(driver, out, prefix=''):
         o.append('MODSRC["%s"] = %s\nmakeModule(%s, "%s", "%s")' % (path, lstr(rd(src)), parent, name, path))
     for f in sorted(os.listdir(SH)):
         if f.endswith('.luau'): mod('SHARED_FOLDER', f[:-5], 'Shared/' + f[:-5], SH + f)
-    for n in ('FxTier', 'Vfx', 'Effects', 'EggShow', 'Cinematic'): mod('CLIENT', n, n, CL + n + '.luau')
+    for n in ('FxTier', 'Vfx', 'Effects', 'MonsterMotion', 'CreatureRig', 'EggShow', 'Cinematic'): mod('CLIENT', n, n, CL + n + '.luau')
     for f in sorted(os.listdir(CL + 'UI')):
         if f.endswith('.luau') and f not in ('init.luau', 'Thumbs.luau'): mod('CLIENT_UI', f[:-5], 'UI/' + f[:-5], CL + 'UI/' + f)
     o += [rd(GUI + 'stubs.luau'), prefix, rd(D + '/play.luau'), rd(driver)]

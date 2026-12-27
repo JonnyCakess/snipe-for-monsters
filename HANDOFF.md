@@ -3,6 +3,17 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v29 PROJECT TITAN: bones (Dec 27; the user's spec = "Ultimate creature animation overhaul", phases TITAN-0..11)
+- Finding: every monster was ONE stiff mesh, so legs could not move. All 150 came from our own Blender scripts, so the joints were recovered from there.
+- Tools (tools/titan): `dump_parts.py` (runs the build scripts, saves parts to /tmp/titan/parts), `rig.py` + `rig_fix.py` (joints, corrections per species), `sheet.py` (colour sheets = debug view),
+  `skin.py OUT.glb 1-150` (same mesh and texture as in the game packs + bones; also writes Shared/CreatureProfiles.luau when all 150 are made), `film.py` (films/strips of walking).
+- Runtime: `Client/CreatureRig.luau` on top of MonsterMotion. Foot planting is analytic (distance walked), two-bone legs, no rays. Pose / Flail (shot, held) / Curl (in the egg) / Scale / Of(model).
+  Used by WildRenderer, PenLod, HoldPet, EggShow, BossShow. NO BONES IN THE MESH = everything exactly as v28.1 (that is the rollback: do not import, or Config.UseMeshes; git tag v28.1-before-titan).
+- Tests: tests/titan/run.sh (150 species walk + stand, + real lane code with bones). research/titan/{rigs.json,SPECIES_REPORT.csv}.
+- STATE: the game still has the OLD meshes. Test packs TITAN_test_1.glb / TITAN_test_4.glb are in the user's folder. UNKNOWN until imported in Studio: does File > Import 3D keep bones from this GLB, also with several
+  rigs in one file; do bones scale with MeshPart.Size (code sets them itself either way); real cost on a phone.
+- Next: import test -> pack all 150 (skin.py ranges, ~108 MB total, split in 4+) -> import -> save place -> new merge source. Then TITAN-6 (claws through the shell first), 7 audio footsteps, 9 performance.
+
 ## TIKTOK 3 "one run of the whole game" (Dec 25): real game screens in 9:16 (gun drop, shot, dice board, egg, training, 4 mini games, flight through 18 zones). tools/trailer/{cut3.py,audio3.py,dice.py,cut.sh}, research/renderer/guifilm/scene_mini.luau
 
 ## TIKTOK 2 "What is hiding in ZONE 18?" (Dec 24): `tools/trailer/cut2.py` + `audio2.py` (run from /tmp/film), hatch part = tools/anim/hatch/film.py --aspect 0.5625. Race through all zones, reveal at the end, 26 s.

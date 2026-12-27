@@ -1,3 +1,5 @@
+do local new=CFrame.new CFrame.new=function(x,y,z,a,b,c,d) if d==nil then return new(x,y,z) end
+ return CFrame.fromMatrix(Vector3.new(x,y,z),Vector3.new(1-2*(b*b+c*c),2*(a*b+c*d),2*(a*c-b*d)),Vector3.new(2*(a*b-c*d),1-2*(a*a+c*c),2*(b*c+a*d)),Vector3.new(2*(a*c+b*d),2*(b*c-a*d),1-2*(a*a+b*b))) end end
 -- ARG = { s, z, m, luck, t0, t1, fps, tap, after, glb = {sx,sy,sz}, tier, calm }
 if TIER then FxTier.Set(TIER) end
 if CALM then game:GetService("GuiService").ReducedMotionEnabled = true end
@@ -18,6 +20,17 @@ if ARG.glb then
 		r.PivotOffset = CFrame.new(0, -0.1, 0)
 		local b = Instance.new("MeshPart") b.Name = "Body" b.Size = Vector3.new(ARG.glb[1], ARG.glb[2], ARG.glb[3]) b.CFrame = CFrame.new(0, ARG.glb[2] / 2, 0) b.Parent = mo
 		mo.PrimaryPart = r
+		if ARG.bones then
+			mo:SetAttribute("IsMesh", true) mo:SetAttribute("Species", s) mo:SetAttribute("MeshW", ARG.glb[1]) mo:SetAttribute("MeshH", ARG.glb[2]) mo:SetAttribute("MeshD", ARG.glb[3])
+			local L = {}
+			for i, q in ipairs(ARG.bones) do
+				local B = Instance.new("Bone") B.Name = q[1]
+				local up = ARG.bones[q[2]]
+				local p = Vector3.new(q[3], q[4], q[5]) - (if up then Vector3.new(up[3], up[4], up[5]) else Vector3.new(0, 0, 0))
+				B.CFrame = CFrame.new(p) B.Position = p B.Transform = CFrame.new() B.Parent = L[q[2]] or b L[i] = B
+			end
+			BONED = BONED or {} BONED[b] = L
+		end
 		return mo
 	end
 end
@@ -44,6 +57,11 @@ local function dump(t)
 			local p = rawget(o, "_props")
 			local st = function(k) return tostring(p[k] or "") end
 			print(table.concat({ "X", o.ClassName, st("Shape"), cfs(o.CFrame), v3s(o.Size), col(o.Color), f(o.Transparency), st("Material"), st("TopSurface"), o.Parent and o.Parent.Name == "GLB" and "GLB" or "" }, "|"))
+			if BONED and BONED[o] then
+				local W, out = {}, {}
+				for i, B in ipairs(BONED[o]) do W[i] = (W[ARG.bones[i][2]] or o.CFrame) * CFrame.new(B.Position) * B.Transform out[i] = cfs(W[i]) end
+				print("K|" .. table.concat(out, ";"))
+			end
 		end
 	end
 	gui_dump(SCREEN)

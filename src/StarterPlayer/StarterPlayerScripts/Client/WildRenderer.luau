@@ -52,6 +52,7 @@ local WildPath = require(Shared:WaitForChild("WildPath"))
 local Effects = require(script.Parent:WaitForChild("Effects"))
 local Store = require(script.Parent:WaitForChild("Store"))
 local Motion = require(script.Parent:WaitForChild("MonsterMotion")) :: any
+local Rig = require(script.Parent:WaitForChild("CreatureRig")) :: any
 
 local _player = Players.LocalPlayer
 
@@ -462,6 +463,7 @@ local function drawPose(e, walked: number, clock: number, squash: boolean): (num
 	else
 		lift, side, surge, pitch, yaw, roll, sy = Motion.Idle(m, clock, nil, true)
 	end
+	local scare, air = 0, 0
 	if e.flinchAt then
 		local t = clock - e.flinchAt
 		if t >= Motion.PANIC_T then
@@ -475,6 +477,19 @@ local function drawPose(e, walked: number, clock: number, squash: boolean): (num
 			yaw += a5
 			roll += a6
 			sy = math.max(0.74, sy + a7 - 1)
+			scare, air = math.clamp(1.3 * (1 - t / Motion.PANIC_T), 0, 1) * e.flinchAmt, a1
+		end
+	end
+	if e.bones then -- PROJECT TITAN: legs that step
+		if e.low or not squash then
+			if e.boned then
+				e.boned = false
+				Rig.Rest(e.bones)
+			end
+			sy = 1
+		else
+			e.boned = true
+			return 0, Rig.Pose(e.bones, m, walked, clock, amp, lift, side, surge, pitch, yaw, roll, sy, scare, air), 1
 		end
 	end
 	if not squash then
@@ -652,12 +667,19 @@ local function poseRig(e, P: CFrame, lift: number, phase: number, A: number, h: 
 	local hit = rig.hit
 	local skip = if e.low then nil else rig.far -- (the hidden low-triangle version stays where it is)
 	local n = if outParts then #outParts else 0
+	local hats, head = nil, nil
+	if e.boned then
+		hats, head = e.bones.hats, e.bones.headCF
+	end
 	for j = 1, rig.n do
 		if skip and skip[j] or hit and hit[j] then
 			continue
 		end
 		local b = bone[j]
 		local T = if b == 0 then P elseif b == -1 then Tb else legT[b]
+		if head and hats[j] then
+			T *= head
+		end
 		local cf = if sq and b == -1 then T * CFrame.new(rig.restPos[j] * sq) * rig.restRot[j] else T * rest[j]
 		if outParts then
 			n += 1
@@ -1384,6 +1406,17 @@ local function buildEntry(d, early: boolean?)
 		fx = nil :: any,
 		fxOn = true,
 	}
+	if mg and body and p.body then
+		e.bones = Rig.From(body, rig.rest[p.body], d.s)
+		if e.bones then
+			Rig.Tune(e.bones, e.motion)
+			for j, part in ipairs(rig.parts) do
+				if string.sub(part.Name, 1, 5) == "Crown" or part.Name == "Halo" then
+					e.bones.hats[j] = true
+				end
+			end
+		end
+	end
 	if rig.far then
 		local mm = require(Shared:WaitForChild("MonsterMeshes")) :: any
 		e.farRig = mm.FarRig(model)
@@ -1880,6 +1913,10 @@ local function updateShot(clock: number)
 		local to = CFrame.Angles(0, yawOf(e.away.X, e.away.Z), 0) -- turns over away from the shooter, about its middle
 		local mid = Vector3.new(0, h * 0.5, 0)
 		local T = CFrame.new(e.drawn + e.away * back + Vector3.new(0, up, 0) + mid) * to * CFrame.Angles(-tip, 0, 0) * to:Inverse() * CFrame.new(-mid) * CFrame.Angles(0, e.drawnYaw, 0)
+		if e.bones and not e.low then -- its limbs fly; a mesh with bones keeps its size
+			sy, k = 1, 1
+			Rig.Flail(e.bones, e.motion, clock * 1.3, 1)
+		end
 		local sxz = 1 / math.sqrt(sy)
 		local sq = Vector3.new(sxz, sy, sxz) * math.max(k, 0.02)
 		local rig = e.rig

@@ -10,6 +10,7 @@ a=argparse.ArgumentParser(); A=a.add_argument
 A("name");A('--z',type=int,default=1);A('--s',type=int,default=1);A('--m',type=int,default=1);A('--luck',type=int,default=36);A('--t0',type=float,default=0);A('--t1',type=float,default=8)
 A('--fps',type=float,default=30);A('--w',type=int,default=480);A('--vh',type=int,default=720);A('--before',action='store_true');A('--voxel',action='store_true');A('--cols',type=int,default=6);A('--cw',type=int,default=320)
 A('--tier',default='');A('--calm',action='store_true');A('--tap',type=float);A('--egg',action='store_true');A('--pos',default='6,0,-110');A('--every',type=int,default=2);A('--aspect',type=float,default=16/9);A('--nosheet',action='store_true');A('--fast',action='store_true');A('--crop',default='');A('--nest',default='')
+A('--bones',action='store_true')
 a=a.parse_args()
 if a.fast: a.w=400; a.vh=540; a.fps=15; a.every=1
 P='/tmp/team/hatch/_%s_'%a.name
@@ -29,11 +30,17 @@ if not a.voxel:
     lo,hi=v.min(0),v.max(0); k=h/(hi-lo)[1]; v=(v-(lo+hi)/2)*k; dim=(hi-lo)*k
     t=np.zeros((len(f),20),np.float32); t[:,0:9]=v[f].reshape(-1,9); t[:,9:13]=1; t[:,14:20]=uv[f].reshape(-1,6)
     im=np.ascontiguousarray(np.array(g.visual.material.baseColorTexture.convert('RGB')),np.uint8)
+    BA=''
+    if a.bones:
+        import io; sys.path.insert(0,ROOT+'/tools/titan'); import skin
+        S=skin.source('S%03d'%a.s); P_=S['P'].astype(float); bn,bp,bx,BJ,BW,_l,_r=skin.rig('S%03d'%a.s,P_,S['F']); lo,hi=P_.min(0),P_.max(0); k=h/(hi-lo)[1]; ctr=(lo+hi)/2; dim=(hi-lo)*k
+        BV=(P_-ctr)*[-1,1,-1]*k; bx=(np.array(bx)-ctr)*[-1,1,-1]*k; f=S['F'].reshape(-1,3).astype(int); uv=S['UV'].copy(); uv[:,1]=1-uv[:,1]; t=np.zeros((len(f),20),np.float32); t[:,0:9]=BV[f].reshape(-1,9); t[:,9:13]=1; t[:,14:20]=uv[f].reshape(-1,6)
+        im=np.ascontiguousarray(np.array(Image.open(io.BytesIO(S['img'])).convert('RGB')),np.uint8); BA=',bones={'+','.join('{"%s",%d,%f,%f,%f}'%(n,p+1,*q) for n,p,q in zip(bn,bp,bx))+'}'; BT=t.copy(); BF=f
     MON=(addm(t,L.add_tex(im.ctypes.data_as(ctypes.c_void_p),im.shape[1],im.shape[0])),dim)
     glbarg='{%f,%f,%f}'%tuple(dim)
 if a.before: harness.SH=D+'/before/src/ReplicatedStorage/Shared/'; harness.CL=D+'/before/src/StarterPlayer/StarterPlayerScripts/Client/'
 vh=a.vh; vw=round(vh*a.aspect)
-arg='{ s=%d, z=%d, m=%d, luck=%d, t0=%f, t1=%f, fps=%f, tap=%s, egg=%s, glb=%s, nest=%s }'%(a.s,a.z,a.m,a.luck,a.t0,a.t1,a.fps,a.tap or 'nil',str(a.egg or bool(a.nest)).lower(),glbarg,'"%s"'%a.nest if a.nest else 'nil')
+arg='{ s=%d, z=%d, m=%d, luck=%d, t0=%f, t1=%f, fps=%f, tap=%s, egg=%s, glb=%s, nest=%s '%(a.s,a.z,a.m,a.luck,a.t0,a.t1,a.fps,a.tap or 'nil',str(a.egg or bool(a.nest)).lower(),glbarg,'"%s"'%a.nest if a.nest else 'nil')+(BA if not a.voxel else '')+'}'
 harness.bundle(D+'/rec.luau',P+'rec.luau','VW, VH, TIER, CALM, ARG = %d, %d, %s, %s, %s'%(vw,vh,'"%s"'%a.tier if a.tier else 'nil',str(a.calm).lower(),arg))
 s=open(P+'rec.luau').read().replace('HITPOS = Vector3.new(4, 0, -300)','HITPOS = Vector3.new(%s)'%a.pos); open(P+'rec.luau','w').write(s)
 r=subprocess.run(['/tmp/luau/luau',P+'rec.luau'],capture_output=True,text=True)
@@ -46,6 +53,7 @@ for l in r.stdout.splitlines():
     t=l.split('|')
     if t[0]=='F': cur=dict(t=float(t[1]),cf=np.array(fl(t[2])),fov=float(t[3]),X=[],B=[],G=[],Hi=[]); frames.append(cur)
     elif t[0]=='X': cur['X'].append(t[1:])
+    elif t[0]=='K': cur['K']=np.array([fl(q) for q in t[1].split(';')]).reshape(-1,4,3)
     elif t[0]=='B': cur['B'].append(t[1:])
     elif t[0]=='H': cur['Hi'].append(t[1:])
     elif t[0]=='S': snd.append(l)
@@ -92,6 +100,11 @@ for n,fr in enumerate(frames):
         al=1-float(q[1]); hi=(*fl(q[0]),1+al) if al>.01 else hi
     for x in fr['X']:
         if x[8]=='GLB' and MON:
+            if a.bones and 'K' in fr:
+                K=fr['K']; q=np.zeros_like(BV)
+                for j_ in range(4):
+                    m_=BW[:,j_]>0; b_=BJ[m_,j_]; k_=np.array(fl(x[3]))/MON[1]; d_=(BV[m_]-bx[b_])*k_; Kb=K[b_]; q[m_]+=BW[m_,j_,None]*(Kb[:,0]+Kb[:,1]*d_[:,:1]+Kb[:,2]*d_[:,1:2]+Kb[:,3]*d_[:,2:])
+                BT[:,0:9]=q[BF].reshape(-1,9); tt=np.ascontiguousarray(BT); L.set_mesh(MON[0],fp(tt),len(tt)); ins.append(inst(MON[0],ID,hi)); continue
             c=np.array(fl(x[2])); k=np.array(fl(x[3]))/MON[1]; m=np.zeros((3,4)); m[:,0]=c[3:6]*k[0]; m[:,1]=c[6:9]*k[1]; m[:,2]=c[9:12]*k[2]; m[:,3]=c[:3]; ins.append(inst(MON[0],m,hi))
         else: box_tris(x)
     for b in fr['B']: beam(b,eye)

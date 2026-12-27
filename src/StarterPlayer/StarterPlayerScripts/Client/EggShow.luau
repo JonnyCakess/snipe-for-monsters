@@ -34,6 +34,10 @@
 --      show:Crack(n, now); show:Hatch(now, model?); show:Reveal(model, now); show:Destroy().
 --      EggShow.GrowPlan(z, quick, m), EggShow.ScaleAt(plan, t, over), EggShow.PoopTotal(mode, quick), EggShow.PoopLeft(),
 --      EggShow.HatchTiming(), EggShow.RevealTiming(rarity, z, calm), EggShow.Intensity(rarity), EggShow.Current (the live show, read by UI/Dice).
+local Rig: any = nil -- (Client/CreatureRig: limbs, for meshes with bones)
+pcall(function()
+	Rig = require(script.Parent:FindFirstChild("CreatureRig") :: ModuleScript)
+end)
 local EggShow = {}
 EggShow.__index = EggShow
 EggShow.Current = nil :: any
@@ -364,7 +368,7 @@ end
 -- model pivot so the model can be posed with a non-uniform squash-and-stretch scale.
 local function makeRig(model: Model)
 	local pivot = model:GetPivot()
-	local rig = {
+	local rig: any = {
 		model = model,
 		parts = {},
 		rels = {},
@@ -408,6 +412,9 @@ local function makeRig(model: Model)
 	if lo.X <= hi.X then
 		rig.lo, rig.hi = lo, hi
 	end
+	if Rig then -- PROJECT TITAN: its limbs move too
+		rig.bones, rig.motion = Rig.Of(model)
+	end
 	return rig
 end
 
@@ -433,6 +440,14 @@ end
 
 -- pose: pivot frame cf, scale S in model axes (X side, Y up, Z depth) about the pivot
 local function poseRig(rig, cf: CFrame, S: Vector3)
+	if rig.bones then -- a mesh with bones only grows evenly; its knees and back do the squashing
+		local g = (S.X * S.Y * S.Z) ^ (1 / 3)
+		S = Vector3.new(g, g, g)
+		if math.abs(g - (rig.g or 1)) > 1e-4 then
+			rig.g = g
+			Rig.Scale(rig.bones, g)
+		end
+	end
 	local resize = math.abs(S.X - rig.S.X) + math.abs(S.Y - rig.S.Y) + math.abs(S.Z - rig.S.Z) > 1e-4 or rig.dirty
 	local cfs = table.create(#rig.parts)
 	for i, p in ipairs(rig.parts) do
@@ -452,6 +467,12 @@ local function poseRig(rig, cf: CFrame, S: Vector3)
 	rig.S = S
 	rig.dirty = false
 	moveParts(rig.parts, cfs)
+end
+
+-- stands on its own feet: q = how flat (> 0) or long (< 0) it would be squashed, roar 0..1. Returns where the body goes
+local function stand(rig, now: number, q: number, pitch: number, roll: number, roar: number): CFrame
+	local T = Rig.Pose(rig.bones, rig.motion, 0, now, 0, 0, 0, 0, pitch, 0, roll, 1 - q, roar)
+	return CFrame.new(T.Position * (rig.g or 1)) * T.Rotation
 end
 
 function EggShow:_part(name: string, size: Vector3, cf: CFrame, color: Color3, material: any?, transparency: number?, studs: boolean?): Part
@@ -1067,6 +1088,9 @@ function EggShow:_corePose(now: number)
 		local g = math.max(0.05, fit * (0.42 + 0.5 * u) * (1 + 0.1 * pulse) * outQuad(clamp01(a / 0.18)))
 		local p = core.at - UP * (h * 0.5 * g) + jit * 1.5
 		local yaw = if self.calm then 0 else 0.5 * math.sin(a * 3.1) + 0.06 * math.sin(now * 50) * pulse
+		if rig.bones then
+			Rig.Curl(rig.bones, 1.05 - 0.3 * pulse) -- kicks against the shell with every beat
+		end
 		poseRig(rig, CFrame.lookAt(p, p + self.camDir) * CFrame.Angles(0.14 * pulse, yaw, 0), squash(0.1 - 0.16 * pulse, g))
 	end
 end
@@ -1959,6 +1983,9 @@ function EggShow:_monsterPose(now: number)
 	end
 	self.monPos = pos
 	local cf = CFrame.lookAt(pos, pos + self.camDir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(look, 0, roll)
+	if mon.bones then
+		cf *= stand(mon, now, q, 0, 0, 0)
+	end
 	poseRig(mon, cf, squash(q))
 end
 
@@ -2366,11 +2393,25 @@ function EggShow:_revealPose(now: number)
 			self.sil.OutlineTransparency = 0.15 + 0.85 * u
 		end
 	end
+	local limbs = CFrame.new()
+	if rev.bones then
+		if a < T.land and not self.calm then
+			-- out of the shell curled up, then arms, legs, wings and tail burst open while it hangs, and reach for the ground
+			local open = inOut(clamp01((a - 0.25 * T.rise) / (0.85 * T.rise)))
+			local down = inOut(clamp01((a - T.drop) / (T.land - T.drop)))
+			Rig.Curl(rev.bones, 1 - 1.4 * open + 0.4 * down)
+		else
+			-- on its feet: they stay where they landed while the body gives, rears back, roars and comes at you
+			local roar = clamp01((a - T.roar) / 0.09) * (1 - inOut(clamp01((a - T.calm + 0.25) / 0.4)))
+			limbs = stand(rev, now, math.clamp(q, -0.35, 0.45), pitch, roll, if self.calm then 0 else roar)
+			pitch, roll = 0, 0
+		end
+	end
 	y += math.abs(math.sin(pitch)) * deep * 0.3 -- it tips over its edge, not into the pedestal
 	local dir = self.toCam
 	local pos = self.center + UP * (self:_pedTop(now) + y) + self.revDir * fwd
 	self.revY = y
-	poseRig(rev, CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, roll), squash(math.clamp(q, -0.35, 0.45), k))
+	poseRig(rev, CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, roll) * limbs, squash(math.clamp(q, -0.35, 0.45), k))
 end
 
 function EggShow:_fxPose(now: number)

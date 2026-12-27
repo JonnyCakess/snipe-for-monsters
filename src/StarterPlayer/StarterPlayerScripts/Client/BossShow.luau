@@ -152,6 +152,21 @@ local function put(c: any, cf: CFrame, sy: number)
 		if c.model then c.model:PivotTo(cf) end
 		return
 	end
+	if c.bones == nil then -- PROJECT TITAN: it stands on its own legs
+		local ok, r, m = pcall(function()
+			return (require(Client:WaitForChild("CreatureRig")) :: any).Of(c.model)
+		end)
+		c.bones, c.motion = ok and r or false, m
+	end
+	if c.bones then
+		local Rig = require(Client:WaitForChild("CreatureRig")) :: any
+		if c.falls then
+			Rig.Flail(c.bones, c.motion, os.clock() * 0.6, 0.8)
+		else
+			cf *= Rig.Pose(c.bones, c.motion, 0, os.clock(), 0, 0, 0, 0, 0, 0, 0, sy, c.roar or 0)
+		end
+		sy = 1
+	end
 	local sxz = 1 / math.sqrt(sy)
 	local resize = math.abs(sy - (c.sy or 1)) > 0.0015
 	if resize then c.sy = sy end
@@ -329,6 +344,8 @@ local function die(c: any, t: number)
 	local sway = ss(0.3, 0.6, t) * (1 - ss(1.05, TIP, t))
 	local rear = ss(0.9, TIP, t)
 	local f = math.max(0, t - TIP)
+	c.falls = f > 0.05
+	c.roar = ss(0.9, TIP, t)
 	local side = c.side or 1
 	local tip = math.min(1.75, 0.3 * f + 1.5 * f * f) -- sideways, so that everybody sees it go over
 	local pitch = 0.3 * jolt + 0.22 * rear + 0.35 * math.min(1, f)
@@ -375,6 +392,7 @@ end
 
 -- time is up: a deep crouch, then it leaps off and takes its rock with it
 local function leap(c: any, t: number)
+	c.falls = t > 0.62
 	local gather = ss(0, 0.5, t) * (1 - ss(0.55, 0.65, t))
 	local f = math.max(0, t - 0.6)
 	local up = 150 * f * f + 26 * f

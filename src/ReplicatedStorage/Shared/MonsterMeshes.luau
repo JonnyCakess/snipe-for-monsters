@@ -252,12 +252,21 @@ local function boundsOf(parts: { BasePart }, R: CFrame): (Vector3, Vector3)
 	return lo, hi
 end
 
+-- p.Size *= k with everything inside it. (The places are read first and written as numbers: it makes no difference whether the
+-- engine moves bones along with the size or not)
 local function scaleInner(p: BasePart, k: number)
-	for _, d in ipairs(p:GetChildren()) do
+	local was = {}
+	for _, d in ipairs(p:GetDescendants()) do -- (bones hang on bones)
+		if d:IsA("Attachment") then
+			was[d] = d.Position
+		end
+	end
+	p.Size *= k
+	for _, d in ipairs(p:GetDescendants()) do
 		if d:IsA("SpecialMesh") then
 			d.Scale = d.Scale * k
 		elseif d:IsA("Attachment") then
-			d.Position = d.Position * k
+			d.Position = was[d] * k
 		end
 	end
 end
@@ -338,7 +347,6 @@ local function makeTemplate(s: number, asset: Instance, helpers): Model?
 				named[a.Name] = (wp - centre) * k + Vector3.new(0, dy, 0)
 			end
 		end
-		p.Size = p.Size * k
 		scaleInner(p, k)
 		p.CFrame = newCf
 		p.Anchored = false
@@ -487,13 +495,15 @@ end
 local function overlay(model: Model, body: BasePart, src: BasePart, color: Color3, reflect: number, transparency: number): BasePart
 	local o = src:Clone()
 	for _, c in ipairs(o:GetChildren()) do
-		c:Destroy()
+		if not c:IsA("Bone") then -- (the shell moves with the limbs)
+			c:Destroy()
+		end
 	end
 	o.Name = "MutationSkin"
 	pcall(function()
 		(o :: any).TextureID = ""
 	end)
-	o.Size = src.Size * OVERLAY_GROW
+	scaleInner(o, OVERLAY_GROW)
 	o.CFrame = src.CFrame
 	o.Color = color
 	o.Material = Enum.Material.SmoothPlastic
