@@ -115,6 +115,10 @@ local SOUNDS: { [string]: any } = {
 	drop_catch   = { id = FILE.thud, pitch = 2.0, volume = 0.6, also = { "tick_lo" } },
 	-- v16 gun drop (GunDrop): falling whistle, feet hitting the strip, flip, spin, monster gun bucking, second hand, ready
 	drop_whistle = { id = FILE.wind, pitch = 2.1, volume = 0.45, loop = true },
+	-- monster feet (Client/Footfall)
+	mon_stomp    = { id = FILE.thud, pitch = 0.7, volume = 0.5, gap = 0.09, jitter = 0.08 },
+	mon_step     = { id = FILE.thud, pitch = 1.15, volume = 0.3, gap = 0.07, jitter = 0.08 },
+	mon_patter   = { id = FILE.tick, pitch = 0.55, volume = 0.16, gap = 0.06, jitter = 0.1 },
 	drop_stomp   = { id = FILE.thud, pitch = 0.75, volume = 0.75, gap = 0.1 },
 	drop_toss    = { id = FILE.hop, pitch = 1.9, volume = 0.3, gap = 0.1 },
 	drop_spin    = { id = FILE.tick, pitch = 1.1, volume = 0.22, seq = { 1, 1.1, 1.2, 1.35 }, step = 0.055, jitter = 0, gap = 0.2 },

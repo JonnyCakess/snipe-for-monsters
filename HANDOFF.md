@@ -3,6 +3,13 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v30 (Dec 27): claws through the shell, footsteps, held things (user: "Just keep working on everything else" = did not say yes to taking over Studio)
+- EggShow `_claws/_clawPose`: at crack 2 and 3 a hand of three claws comes through the hole, hooks and pulls. Same claws for every egg (no spoiler). Works with the OLD meshes too.
+- `Client/Footfall.luau`: thud + dust on the beat of the feet (max 9 a second, near and heavy first; sounds mon_stomp / mon_step / mon_patter in Audio). Works with the old meshes too.
+- skin.py `held()`: what a hand holds moves with the hand (club, balloons, ball); far bone monsters move their limbs every other frame.
+- All 150 packs: `for r in 1-25 26-50 51-75 76-100 101-125 126-150: skin.py TITAN_pack_$r.glb $r` (needs /tmp/titan from dump_parts + rig). Not sent to the user yet: first the test with TITAN_test_4.glb.
+- Rollback of the bones: commit 6d5e056 = v28.1 (the git tag could not be pushed).
+
 ## v29 PROJECT TITAN: bones (Dec 27; the user's spec = "Ultimate creature animation overhaul", phases TITAN-0..11)
 - Finding: every monster was ONE stiff mesh, so legs could not move. All 150 came from our own Blender scripts, so the joints were recovered from there.
 - Tools (tools/titan): `dump_parts.py` (runs the build scripts, saves parts to /tmp/titan/parts), `rig.py` + `rig_fix.py` (joints, corrections per species), `sheet.py` (colour sheets = debug view),

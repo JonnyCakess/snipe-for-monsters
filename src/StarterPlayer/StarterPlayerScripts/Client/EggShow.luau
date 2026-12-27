@@ -1563,6 +1563,9 @@ function EggShow:Crack(n: number, now: number)
 	for _, q in ipairs(HOLES[n]) do
 		self:_hole(th00 + math.rad(q[1]), line + q[2] * H, now, light)
 	end
+	if #HOLES[n] > 0 and self.holes then
+		self:_claws(self.holes[#self.holes], now + 0.1)
+	end
 	for j = 1, if self.nRays >= 14 then 2 elseif self.nRays > 0 then 1 else 0 do
 		self:_leak(made[math.clamp(math.floor((j - 0.3) / 2 * #CRACK_PATHS[n][1] / 2) + 1, 1, #made)].lp, now, n)
 	end
@@ -1600,12 +1603,69 @@ function EggShow:_lidLine(): number
 	return self.lidY
 end
 
+-- PROJECT TITAN: three claws come through a hole, hook round its edge and pull. The same dark claws for every egg: they
+-- tell nobody what is inside
+local CLAW, CLAW_TIP = Color3.fromRGB(38, 32, 44), Color3.fromRGB(214, 203, 180)
+function EggShow:_claws(hole: CFrame, t0: number)
+	local k = 1.6 * self.eggH / EGG_H
+	local hand = { hole = hole, t0 = t0, k = k, f = {} }
+	for i = -1, 1 do
+		local long = if i == 0 then 1.12 else 0.95
+		table.insert(hand.f, {
+			x = 0.34 * i, long = long, late = 0.035 * (i + 1),
+			a = self:_eggPart("Claw", Vector3.new(0.24, 0.26, 0.62 * long) * k, hole, CLAW),
+			b = self:_eggPart("Claw", Vector3.new(0.2, 0.2, 0.5 * long) * k, hole, CLAW),
+			c = self:_eggPart("Claw", Vector3.new(0.13, 0.13, 0.42 * long) * k, hole, CLAW_TIP),
+		})
+	end
+	for _, f in ipairs(hand.f) do
+		for _, i in ipairs({ f.a, f.b, f.c }) do
+			self.egg.parts[i].Transparency = 1
+		end
+	end
+	self.hands = self.hands or {}
+	table.insert(self.hands, hand)
+end
+
+function EggShow:_clawPose(now: number, egg: any)
+	for _, h in ipairs(self.hands) do
+		local a = now - h.t0
+		if a >= 0 then
+			if not h.on then
+				h.on = true
+				self.sound("egg_crack", 1.7, 0.45)
+				for _, f in ipairs(h.f) do
+					for _, i in ipairs({ f.a, f.b, f.c }) do
+						egg.parts[i].Transparency = 0
+					end
+				end
+			end
+			local k = h.k
+			for _, f in ipairs(h.f) do
+				local out = outBack(clamp01((a - f.late) / 0.13)) -- shoots out
+				local hook = inOut(clamp01((a - f.late - 0.1) / 0.12)) -- grips the edge
+				local pull = if self.calm then 0 else 0.07 * math.sin(now * 31 + f.x * 5) * hook
+				local L1, L2, L3 = 0.62 * f.long * k, 0.5 * f.long * k, 0.42 * f.long * k
+				local root = h.hole * CFrame.new(f.x * k * (1 + 0.25 * hook), 0.1 * k, (0.75 - 0.85 * out + 0.4 * hook) * k) * CFrame.Angles(0.35 - 0.3 * hook + pull, -0.18 * f.x, 0)
+				local knuckle = root * CFrame.new(0, 0, -L1) * CFrame.Angles(-0.25 - 0.95 * hook - pull, 0, 0)
+				local tip = knuckle * CFrame.new(0, 0, -L2) * CFrame.Angles(-0.2 - 0.45 * hook, 0, 0)
+				egg.rels[f.a] = root * CFrame.new(0, 0, -L1 / 2)
+				egg.rels[f.b] = knuckle * CFrame.new(0, 0, -L2 / 2)
+				egg.rels[f.c] = tip * CFrame.new(0, 0, -L3 / 2)
+			end
+			egg.dirty = true
+		end
+	end
+end
+
 -- a plate of the shell breaks off and leaves a hole with light in it
 function EggShow:_hole(th: number, y: number, now: number, light: Color3)
 	local d = Vector3.new(math.sin(th), 0, -math.cos(th))
 	local k = self.eggH / EGG_H
 	local p = Vector3.new(0, y, 0) + d * (self:_surface(y, d) - 0.02)
 	local cf = CFrame.lookAt(p, p + d)
+	self.holes = self.holes or {}
+	table.insert(self.holes, cf)
 	-- three bricks are missing, so the hole has a ragged edge
 	local side = if y > self:_lidLine() then 1 else -1
 	for _, q in ipairs({ { 0, 0, 0.62, 0.5 }, { 0.42, -0.26 * side, 0.42, 0.36 }, { -0.4, 0.24 * side, 0.36, 0.34 } }) do
@@ -2135,6 +2195,9 @@ end
 
 -- the crack runs on, gapes wider with every bite, and the top of the shell lifts off its line
 function EggShow:_crackPose(now: number, egg: any)
+	if self.hands then
+		self:_clawPose(now, egg)
+	end
 	local open = 0
 	for i = 1, 3 do
 		if self.crackAt[i] then

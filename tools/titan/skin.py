@@ -29,11 +29,28 @@ def source(sid):
     raise KeyError(sid)
 gl=lambda v:np.array([v[0],v[2],-v[1]],float)
 def smooth(t): t=np.clip(t,0,1); return t*t*(3-2*t)
+def held(labels,Q,own,H):
+    """what a hand holds (club, lantern) or a leg wears must move with it: 'body' pieces that touch the rest of the body only through a limb go to that limb"""
+    L=list(labels); t=cKDTree(Q); n=len(L); pr=t.query_pairs(.013*H,output_type='ndarray'); a,b=own[pr[:,0]],own[pr[:,1]]; k=a!=b
+    C=coo_matrix((np.ones(k.sum()),(a[k],b[k])),(n,n)).tocsr(); C=C+C.T; size=np.bincount(own,minlength=n); body=np.array([x=='body' for x in L]); moved=[]
+    if not body.any(): return L,moved
+    ids=np.where(body)[0]; nc,c=connected_components(C[ids][:,ids]); w=np.bincount(c,size[ids]); main=w.argmax()
+    for q in range(nc):
+        if q==main or w[q]>.35*w[main]: continue
+        g=ids[c==q]; row=np.asarray(C[g].sum(0)).ravel(); touch={}
+        for i in np.where(row>0)[0]:
+            if L[i]!='body': touch[labels[i]]=touch.get(labels[i],0)+row[i]
+        if touch:
+            to=max(touch,key=touch.get)
+            for i in g: L[i]=to
+            moved.append((to,len(g),int(w[q])))
+    return L,moved
 def rig(sid,P,F):
     f=glob.glob(f'{RIG}/{sid}_*.json')[0]; j=json.load(open(f)); l=np.load(f[:-5]+'.lab.npz')
     raw=np.load(f'/tmp/titan/parts/{os.path.basename(f)[:-5]}.npz'); V=l['V']; own=l['own']; T=raw['tri']; A=V[T]; ar=np.linalg.norm(np.cross(A[:,1]-A[:,0],A[:,2]-A[:,0]),axis=1)/2
     rng=np.random.default_rng(1); n=np.minimum(400,np.ceil(ar/(V[:,2].max()*.012)**2).astype(int)); k=np.repeat(np.arange(len(T)),n); u,v=rng.random((2,len(k))); w=u+v>1; u[w],v[w]=1-u[w],1-v[w]   # points on every surface
     Q=np.r_[V,A[k,0]+u[:,None]*(A[k,1]-A[k,0])+v[:,None]*(A[k,2]-A[k,0])]; o_=np.r_[own,own[T[k,0]]]; Q=np.c_[Q[:,0],Q[:,2],-Q[:,1]]
+    j['labels'],moved=held(j['labels'],Q,o_,P[:,1].max())
     d,ix=cKDTree(Q).query(P,k=1,workers=-1); ls,li=np.unique(np.array(j['labels']),return_inverse=True); vl=li[o_[ix]]
     # a separate piece (a claw, a stud, a tooth) goes with ONE part of the body
     _,inv=np.unique(P.round(4),axis=0,return_inverse=True); inv=inv.ravel(); E=inv[F.reshape(-1,3).astype(int)]; m_=inv.max()+1
@@ -89,7 +106,7 @@ def rig(sid,P,F):
     for i,x in enumerate(j['wings']):
         r=gl(x['root']); put(lab==f'wing{i}',bone(f'Wing{i}',pr(r),r))
     Wt/=Wt.sum(1,keepdims=True); used=np.unique(Jt[Wt>0])
-    return names,par,np.array(pos),Jt,Wt,legs,dict(clear=float(np.quantile(P[(lab=='body')|(lab=='jaw')|(lab=='head')][:,1],.004)) if (lab=='body').any() else 0.,lo=P.min(0).tolist(),hi=P.max(0).tolist(),H=float(H),mixed=mixed,pieces=int(nc),far=float(np.quantile(d,.99)),head=bool(j['head']),jaw='Jaw' in names,arms=len(j['arms']),wings=len(j['wings']),tail='Tail1' in names,legless=legless,unused=[names[i] for i in range(len(names)) if i not in used and i])
+    return names,par,np.array(pos),Jt,Wt,legs,dict(moved=moved,clear=float(np.quantile(P[(lab=='body')|(lab=='jaw')|(lab=='head')][:,1],.004)) if (lab=='body').any() else 0.,lo=P.min(0).tolist(),hi=P.max(0).tolist(),H=float(H),mixed=mixed,pieces=int(nc),far=float(np.quantile(d,.99)),head=bool(j['head']),jaw='Jaw' in names,arms=len(j['arms']),wings=len(j['wings']),tail='Tail1' in names,legless=legless,unused=[names[i] for i in range(len(names)) if i not in used and i])
 def main(out,ids):
     g=G.GLTF2(); g.asset=G.Asset(version='2.0',generator='SFM titan'); g.samplers=[G.Sampler()]; blob=bytearray(); info={}; tops=[]
     def view(b,target=None):
@@ -128,6 +145,7 @@ if __name__=='__main__':
         L=['-- made by tools/titan/skin.py: h = height the rig was made at, clear = free height under the belly, legs = one letter each (l bends at the knee, s stub)','return {']
         for k,v in inf.items(): L.append(f"\t[{int(k[1:])}] = {{ h = {v['H']:.2f}, clear = {max(0,v['clear']):.2f}, legs = \"{''.join(l['kind'][0] for l in v['legs'])}\" }},")
         open(R+'/src/ReplicatedStorage/Shared/CreatureProfiles.luau','w').write('\n'.join(L)+'\n}\n')
+    print('held pieces:',{v['name'][6:]:[(a,b) for a,b,c in v['moved'] if c>250] for v in inf.values() if any(c>250 for a,b,c in v['moved'])})
     for k,v in inf.items():
         w=[f"leg{i} {l['n']} verts" for i,l in enumerate(v['legs']) if l['n']<25]
         if v['far']>.03*v['H'] or v['mixed']>.04*v['pieces'] or w or v['unused']: print('CHECK',v['name'],v['mixed'],'of',v['pieces'],f"far {v['far']/v['H']:.3f}",w,v['unused'])

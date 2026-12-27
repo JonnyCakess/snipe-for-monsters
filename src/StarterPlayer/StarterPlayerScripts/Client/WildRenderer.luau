@@ -52,6 +52,11 @@ local WildPath = require(Shared:WaitForChild("WildPath"))
 local Effects = require(script.Parent:WaitForChild("Effects"))
 local Store = require(script.Parent:WaitForChild("Store"))
 local Motion = require(script.Parent:WaitForChild("MonsterMotion")) :: any
+local boneFrame = 0
+local Footfall: any = nil
+pcall(function()
+	Footfall = require(script.Parent:FindFirstChild("Footfall") :: ModuleScript)
+end)
 local Rig = require(script.Parent:WaitForChild("CreatureRig")) :: any
 
 local _player = Players.LocalPlayer
@@ -488,6 +493,7 @@ local function drawPose(e, walked: number, clock: number, squash: boolean): (num
 			end
 			sy = 1
 		else
+			e.bones.skip = e.boned and e.half2 == true and (boneFrame + (tonumber(e.id) or 0)) % 2 == 0
 			e.boned = true
 			return 0, Rig.Pose(e.bones, m, walked, clock, amp, lift, side, surge, pitch, yaw, roll, sy, scare, air), 1
 		end
@@ -1837,7 +1843,11 @@ local function updateOne(e, now: number, clock: number, dt: number, seen: boolea
 		if aimed then
 			local l, t, y = 0, nil :: CFrame?, 1
 			if animate then
+				e.half2 = screenFrac < 3 * MESH_SQUASH_SCREEN
 				l, t, y = meshPose(e, walked, clock, screenFrac >= MESH_SQUASH_SCREEN)
+				if Footfall and seen and e.motion then
+					Footfall.Step(e, e.motion, walked, 0, P.Position, e.motion.h, dist)
+				end
 			end
 			if e.parked then
 				hitBody(e, P, l + hop, t, y, nil, nil)
@@ -1934,6 +1944,7 @@ end
 
 local lastCamZ: number? = nil
 local function updateWilds(dt: number)
+	boneFrame += 1
 	if not setView() then
 		return
 	end

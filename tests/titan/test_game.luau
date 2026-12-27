@@ -29,6 +29,9 @@ for s = 1, 150 do
 	end
 end
 workspace._p.BulkMoveTo = function(_, parts, cfs) for i, p in ipairs(parts) do p._p.CFrame = cfs[i] end end
+local FF, STEPS, HEARD = MOD('Footfall'), 0, 0
+local ffs = FF.Step
+FF.Step = function(...) STEPS += 1 local r = ffs(...) if r then HEARD += 1 end return r end
 local WR = MOD("WildRenderer")
 WR.Init()
 SERVER_TIME = 5002
@@ -68,5 +71,7 @@ for f = 1, 600 do
 end
 local n = 0 for _ in pairs(shown) do n += 1 end
 print("lane: feet standing " .. still .. ", stepping " .. moved .. ", monsters seen walking " .. n)
+print('footfall asked ' .. STEPS .. ', heard ' .. HEARD .. ' in 11 s')
+check(HEARD > 5 and HEARD <= 9 * 13, 'footsteps are heard, not too many')
 check(n >= 4 and still > 0.25 * moved, "feet in the lane stand and step")
 print(string.format("titan in the game: %d passed, %d failed", pass, fail))

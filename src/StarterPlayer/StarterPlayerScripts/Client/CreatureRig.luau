@@ -347,6 +347,9 @@ function CreatureRig.Pose(r: any, m: any, walked: number, clock: number, amp: nu
 	end
 	local tip = ANG(0, yaw, 0) * ANG(pitch, 0, roll)
 	local T = CN(side, lift + hy, -surge) * tip * CN(0, -hy, 0)
+	if r.skip then -- small on the screen: the limbs only every other frame (the caller says when)
+		return T
+	end
 	if n > 0 then
 		local Ti = T:Inverse()
 		local back = tip:Inverse()

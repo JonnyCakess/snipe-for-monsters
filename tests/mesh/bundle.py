@@ -22,6 +22,7 @@ mods = [  # (name, folder global, path)
     ('CreatureProfiles', 'SHARED', SH + 'CreatureProfiles.luau'),
     ('MonsterMotion', 'CLIENT', CL + 'MonsterMotion.luau'),
     ('CreatureRig', 'CLIENT', CL + 'CreatureRig.luau'),
+    ('Footfall', 'CLIENT', CL + 'Footfall.luau'),
     ('WildRenderer', 'CLIENT', CL + 'WildRenderer.luau'),
     ('EggShow', 'CLIENT', CL + 'EggShow.luau'),
     ('Theme', 'UI', D + '/stubs/Theme.luau'),
