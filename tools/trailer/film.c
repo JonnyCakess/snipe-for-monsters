@@ -15,6 +15,7 @@ static inline v3 sub(v3 a,v3 b){return V(a.x-b.x,a.y-b.y,a.z-b.z);}static inline
 static inline v3 cr(v3 a,v3 b){return V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}static inline v3 nrm(v3 a){float m=sqrtf(dot(a,a));return m>1e-12f?V(a.x/m,a.y/m,a.z/m):a;}
 void init(int w,int h){W=w;H=h;free(Z);free(ID);free(C);Z=malloc(4L*w*h);ID=malloc(4L*w*h);C=malloc(12L*w*h);if(!SMAP)SMAP=malloc(4L*SM*SM);}
 int add_mesh(float*d,int n,int tex){T*t=malloc(sizeof(T)*(n+1));for(int i=0;i<n;i++){float*b=d+i*20;for(int k=0;k<3;k++)t[i].p[k]=V(b[k*3],b[k*3+1],b[k*3+2]);t[i].r=b[9];t[i].g=b[10];t[i].b=b[11];t[i].a=b[12];t[i].fl=(int)b[13];memcpy(t[i].uv,b+14,24);}M[nM]=(Mesh){n,t,tex};return nM++;}
+void set_mesh(int id,float*d,int n){int k=add_mesh(d,n,M[id].tex);free(M[id].t);M[id]=M[k];nM--;}
 int add_tex(unsigned char*d,int w,int h){unsigned char*c=malloc(w*h*3);memcpy(c,d,w*h*3);X[nX]=(Tex){w,h,c};return nX++;}
 static float lut[1024];static int lutok;
 static inline float lin(float c){if(c<0)c=0;if(c>1)c=1;return lut[(int)(c*1023)];}

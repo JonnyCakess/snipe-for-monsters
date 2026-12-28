@@ -10,6 +10,16 @@ local function col(c) return if c then v3s(Vector3.new(c.R, c.G, c.B)) else "0.6
 local function key0(b) local c = b.Color return if c.Keypoints then c.Keypoints[1].Value else c[1] end
 local function seq(b) local c = b.Transparency local o = {} if type(c) ~= "table" or not c.Keypoints then return "0,0;1,0" end
 	for _, k in ipairs(c.Keypoints) do table.insert(o, f(k.Time) .. "," .. f(k.Value)) end return table.concat(o, ";") end
+if ARG.bones then -- (Roblox scales the joints of a mesh too)
+	local old = METHODS.ScaleTo
+	METHODS.ScaleTo = function(self, x)
+		local k = x / METHODS.GetScale(self)
+		old(self, x)
+		for _, b in ipairs(METHODS.GetDescendants(self)) do
+			if b.ClassName == "Bone" then b.Position *= k end
+		end
+	end
+end
 if ARG.glb then
 	local MB = require(SHARED_FOLDER:FindFirstChild("MonsterBuilder"))
 	local old = MB.Build

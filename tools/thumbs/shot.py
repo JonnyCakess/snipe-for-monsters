@@ -1,0 +1,23 @@
+import sys; sys.path.insert(0,'/tmp/thumb'); from kit import *
+FINAL='final' in sys.argv; scene(FINAL,samples=20 if FINAL else 16)
+# sniper close on the left, turned three-quarter to us and grinning; rex charges out of the depth on the right
+camera((0,-12,3.4),(0,0,4.3),lens=30,focus=(-2.6,-4.2,4.5),fstop=.8,roll=-4)
+a=avatar('sniper',at=(-3.0,-3.6,.1),yaw=22,face='evil',look=(.6,.05),head=1.5,pose=dict(rarm=(-.42,-.35,-1),larm=(.62,-.75,.12),head=(3,4,-4),lean=(3,0)))
+m=monster('S102',at=(4.9,5.0,-1.0),yaw=-22,height=11.8,tilt=8,pose=dict(Jaw=(26,0,0),Head=(6,6,0),Leg0A=(-38,0,0),Leg0B=(30,0,0),Leg1A=(28,0,0)),glow=1.0,jaw_fill=True)
+g=gun('Turbo_Zapper',a.hand('L',-1.45)+V((.0,-.45,.1)),aim=(.10,.12,1),scale=.46,roll=70)   # held upright: Roblox forbids aiming at a character or the viewer
+mouth=m.bone('Jaw',(0,.2,3.6))
+print('muzzle',g.muzzle,project(g.muzzle),'mouth',mouth,project(mouth),'head',project(a.head.matrix_world.translation))
+gr=ground('#3a1220',studs='#4a1626',area=(-16,18,-8,26))
+key((-2,-12,8),(-3,-3.6,4.6),'#fff0dc',520,3); key((-9,1.5,6),(-3,-3.4,4),'#1f9cff',1500,3); key((.6,1.0,6.5),(-3,-3.4,4.3),'#ff6a1a',700,2.5)
+key((3,-9,3),(4,3,6),'#ffc090',900,4); key((11,13,14),(4,4,7),'#ff3a10',4500,5); key((-4,13,12),(3,4,8),'#b04bff',4200,5)
+glow_light(mouth+V((0,1.0,.2)),'#ff7a10',160,.4); glow_light(g.muzzle+V((.2,-.5,.2)),'#38e8ff',22,.2); sky('#50306a',.3)
+M_=render(m); G_=render(gr); F_=render([a,g])
+gx=grid(); img=backdrop('#0b0424','#3a0a34','#a02a18',centre=(1330,430),rays=.22,ray_color='#ff7a1e',glow='#ff6a14',glow_r=430,clouds=.8,seed=5)
+img=sparks(img,(1330,430),'#ff9a2a',90,1100,5,k=4,streak=26)
+img=over(img,G_); img=smoke(img,'#8a2420',.6,560,3); img=halo(img,M_,'#ff4a10',45,.8); img=over(img,M_); img=over(img,rim(M_,'#ffb060',3,1.3))
+img=smoke(img,'#6a1430',.6,860,8)
+mz=np.array(project(g.muzzle)); img=halo(img,F_,'#1fa8ff',40,.45)
+img=flare(img,mz,'#3fdcff',60,.9)
+img=over(img,F_); img=over(img,rim(F_,'#d8f6ff',4,1.2)); img=sparks(img,mz,'#7ff0ff',16,200,4,seed=4,k=4)
+img=sparks(img,(1330,430),'#ffb040',14,1700,11,seed=9,k=3,streak=16)
+save(finish(img,1.0),'/tmp/thumb/out/1_the_shot.png' if FINAL else TMP+'/s1.png')

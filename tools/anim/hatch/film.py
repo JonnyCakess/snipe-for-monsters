@@ -111,7 +111,8 @@ for n,fr in enumerate(frames):
     t=np.ascontiguousarray(np.array(R.TRIS or np.zeros((1,20)),np.float32).reshape(-1,20)); L.set_mesh(DM,fp(t),len(t)); ins.append(inst(DM,ID))
     hd=np.array([*eye,*fr['cf'][3:9],*(-fr['cf'][9:12]),math.tan(math.radians(fr['fov'])/2),*LI['sun'],*LI['top'],*LI['hor'],*LI['sE'],*LI['aE'],*LI['fog'],*LI['cc'],45,25],np.float32)
     ar=(Inst*len(ins))(*ins); o=np.empty((RH,RW,3),np.uint8); L.render(fp(hd),ar,len(ins),fp(np.zeros((1,9),np.float32)),0,o.ctypes.data_as(ctypes.c_void_p))
-    im=Image.fromarray(cv2.resize(o,(vw,vh) if W>=vw else (W,H),interpolation=cv2.INTER_AREA))
+    im=Image.fromarray(cv2.resize(o,(vw,vh) if W>=vw and not os.environ.get('NOGUI') else (W,H),interpolation=cv2.INTER_AREA))
+    if os.environ.get('NOGUI'): ff.stdin.write((im.resize((W,H),Image.LANCZOS) if im.size!=(W,H) else im).tobytes()); continue
     root,nodes,_e=G.parse('\n'.join(fr['G'])); root.p['Size']={'t':'UDim2','v':[0,vw,0,vh]}; G.layout(root,(0,0,vw,vh),1)
     im=im.resize((vw,vh),Image.BILINEAR); im=G.render(root,nodes,0,0,vw,vh,im).convert('RGB')
     im=im.resize((W,H),Image.LANCZOS) if im.size!=(W,H) else im

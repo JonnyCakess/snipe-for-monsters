@@ -185,3 +185,6 @@ User's computer: v19 with all imports is C:\Users\ajvic\Downloads\SnipeForMonste
 ## Other helpers
 - Dec 22: ChatGPT was invited through a Jetpost note ("Snipe for Monsters: jobs for ChatGPT") to build zones 18 and 17 backwards on branch `chatgpt-zones`,
   or to make icon, music and page text. Check the note's chat before starting zones 17 and 18. Review its work like any outside code; never merge unread.
+- Dec 27: THE GAME IS CALLED "Shoot A Monster" now (user). No player-visible text in src has the old name; DataService STORE_NAME "SnipeForMonsters_v1" must NEVER change (it would lose every save).
+  New TikTok: tools/trailer/cut5.py + audio5.py (164 bpm, 64 beats, no words but the name; s_fly = bullet through all 18 zones, one per beat). Egg film first: tools/anim/hatch/film.py (NOGUI=1 --bones), never load all its frames at once (memory).
+  New thumbnails + icon: tools/thumbs/ (kit.py), pictures research/art/v34. Rule kept: no crosshair, no gun pointed at a character.
