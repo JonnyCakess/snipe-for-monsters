@@ -145,7 +145,7 @@ def end(t): # 4.8
     return flash(fr,1-sm(0,.15,t))
 def _icon():
     def f():
-        im=Image.open(ROOT+'/research/art/ICON_FINAL.png').convert('RGB').resize((600,600),Image.LANCZOS); o=Image.new('RGBA',(660,660)); m=Image.new('L',(2640,2640)); ImageDraw.Draw(m).rounded_rectangle((0,0,2639,2639),440,fill=255); m=m.resize((660,660),Image.LANCZOS); o.paste((255,255,255,255),(0,0),m); m2=Image.new('L',(2400,2400)); ImageDraw.Draw(m2).rounded_rectangle((0,0,2399,2399),370,fill=255); o.paste(im,(30,30),m2.resize((600,600),Image.LANCZOS)); return np.array(o)
+        im=Image.open(ROOT+'/research/art/ICON_santa_sniper.png').convert('RGB').resize((600,600),Image.LANCZOS); o=Image.new('RGBA',(660,660)); m=Image.new('L',(2640,2640)); ImageDraw.Draw(m).rounded_rectangle((0,0,2639,2639),440,fill=255); m=m.resize((660,660),Image.LANCZOS); o.paste((255,255,255,255),(0,0),m); m2=Image.new('L',(2400,2400)); ImageDraw.Draw(m2).rounded_rectangle((0,0,2399,2399),370,fill=255); o.paste(im,(30,30),m2.resize((600,600),Image.LANCZOS)); return np.array(o)
     return cached('icon',f)
 def _pill():
     def f():
