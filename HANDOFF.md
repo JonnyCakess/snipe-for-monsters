@@ -3,6 +3,11 @@
 Roblox game "Snipe for Monsters": a sniping game in the style of "Snipe For Animals" with our own name, monsters, guns and art.
 Repo: JonnyCakess/snipe-for-monsters (main). Update this file every time a version ships or the user decides something.
 
+## v33 (Dec 27): THE BONES ARE IN. All 150 imported in Studio (with the user's permission), first seen walking in real Roblox (S005 S013 S098 S021)
+- Studio hangs all bones of a pack under one RootPart. `tools/titan/place.py saved.rbxlx out.rbxlx` moves them into each monster's MeshPart and removes the old bone-less mesh (far copy _LO kept). NEVER skip it after an import.
+- NEW MODEL SOURCE for merge_models.py: models/saved/SnipeForMonsters_v33_bones.rbxlx.gz (instead of v25). It must print kept {'G': 84, 'D': 92, 'P': 432, 'M': 750} (M 1350 the first time, with the empty shells).
+- The command bar in Studio asks the user to type "I trust this code": his to answer, so work through saved files instead.
+
 ## v32 (Dec 27): PROJECT TITAN, everything that can be done without Studio (user: "finish it alll then I will review everything")
 - State of every phase: research/titan/REPORT.md; per monster: SPECIES_REPORT.csv.
 - MonsterMotion: HABITS (14 idle moves), `Motion.Signature(s)` one favourite per species, naps, `m.mood` = what head / jaw / arms / tail / wings / one foot do (CreatureRig reads it).

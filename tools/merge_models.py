@@ -11,7 +11,7 @@ P = E.XMLParser(huge_tree=True, strip_cdata=False, remove_blank_text=False, reso
 A, B = E.parse(fresh, P).getroot(), E.parse(saved, P).getroot()
 name = lambda i: i.findtext("Properties/string[@name='Name']") or ""
 ws = lambda r: next(i for i in r.findall("Item") if i.get("class") == "Workspace")
-OK = {"Model", "MeshPart", "SurfaceAppearance"}
+OK = {"Model", "MeshPart", "SurfaceAppearance", "Bone"}
 kept, dropped, used, other = {}, set(), set(), set()
 for scene in ws(B).findall("Item"):
     if scene.get("class") != "Model": continue
@@ -23,6 +23,8 @@ for scene in ws(B).findall("Item"):
     for i in list(scene.iter("Item")):
         if i.get("class") not in OK:
             other.add(i.get("class")); i.getparent().remove(i)
+    for i in list(scene.iter("Item")): # shells left empty
+        if i is not scene and i.get("class") == "Model" and i.find("Item") is None: i.getparent().remove(i)
     if not scene.findall("Item"): continue
     for n in scene.iter("Item"): n.set("referent", "IMP" + n.get("referent"))
     for r in scene.iter("Ref"):
