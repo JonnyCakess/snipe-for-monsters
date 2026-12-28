@@ -112,7 +112,7 @@ def frame(t):
     for a,z,f in SH:
         if a<=b<z or z==48 and b>=48: break
     fr=f(min(1,(b-a)/(z-a)),t-a*B).copy()
-    if b>=42.2: title(fr,'SHOOT A\nMONSTER',(b-42.2)*B+.03,400,230,(255,255,255),(255,214,60),maxw=980)
+    if b>=42.2: title(fr,'SNIPE FOR\nMONSTERS',(b-42.2)*B+.03,400,230,(255,255,255),(255,214,60),maxw=980)
     if b>=42.9: put(fr,_icon(),540,1080,1.05*pop((b-42.9)*B))
     return fr
 if __name__=='__main__':

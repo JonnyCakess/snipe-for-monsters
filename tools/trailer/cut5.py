@@ -121,7 +121,7 @@ def s_hit(u,t):
     sp=burst((0,h_*.55,z+3),v+.02,140,36,[(255,214,60),(255,255,255),(255,96,64),(90,220,255)],4,.8); fr=hdr(zblur(shoot(head(look((4+3*v+sx,5.5+sy,z+29-2*v),(0,h_*.6+2,z)),70,'hdr',60,40),I,sp),.05*math.exp(-v*8))); return flash(fr,.95*math.exp(-v*13))
 SH=[(0,4,s_sleep),(4,8,s_wake)]+[(8+i,9+i,s_star(i)) for i in range(8)]+[(16,20,s_scope),(20,38,s_fly),(38,40,s_hit),(40,49,s_egg),(49,53,s_boss)]+[(53+i,54+i,s_gun(i)) for i in range(3)]+[(56,64,s_end)]
 RED=((255,96,72),(255,190,60)); W_=((255,255,255),None)
-TI=[(58.2,64,'SHOOT A\nMONSTER',230,((255,255,255),(255,214,60)),400)]
+TI=[(58.2,64,'SNIPE FOR\nMONSTERS',230,((255,255,255),(255,214,60)),400)]
 def frame(t):
     new_frame(); b=t/B+1e-6
     for a,z,f in SH:

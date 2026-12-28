@@ -29,7 +29,7 @@ def s2(u,t): # the player over the lane, camera rises over his head
 def dummy(): return glb(ROOT+'/models/dummies/Dragon_Dummy.glb',7.2)
 def s3(u,t): # training
     b=t/BT; k=b%1; sh=math.exp(-k*7) if b>.0 else 0; P=dict(AIM); P['aR']=(1.5+.16*sh,-.12,0); I,G=hero((61,Y0,52.4),0,t,g=GUN,lean=-.05*sh,**P); D=np.array([61,Y0,38.]); mz=(G@np.array([0,.1,-4.6*1,1]))[:3] if G is not None else D
-    mz=np.array([62.25,15.75,47.7]); I.append(inst(dummy(),D,rot(.12*sh*math.sin(k*40),.22*sh,0),(1+.05*sh,1-.06*sh,1+.05*sh),emis=.45*math.exp(-k*16)))
+    mz=np.array([62.25,15.75,47.7]); I.append(inst(dummy(),D,rot(PI+.12*sh*math.sin(k*40),-.22*sh,0),(1+.05*sh,1-.06*sh,1+.05*sh),emis=.45*math.exp(-k*16)))
     S=burst((61.2,16.4,39.2),k*BT+.02,46,17,[(255,214,60),(255,255,255),(255,110,50)],int(b)+2,.24,life=.5)
     if k<.22: S+=[(*mz,1.5*(1-k/.22),1,.8,.35,.95,1),(*mz,.7*(1-k/.22),1,1,1,1,1)]; f=k/.22; S+=[(*(mz+(np.array([61.2,16.4,39.6])-mz)*min(1,f+i*.03)),.32-.01*i,1,.75,.25,.8,1) for i in range(14)]
     e=np.array([73.5-2.4*u,14.6+.5*u,48.6-2.2*u]); return look7(shoot7(head7(e,(61,15.5,45.4),54,'lobby'),[wd()]+I,S+dust((62,17,46),t,16,7),12,8),1.14)
@@ -72,7 +72,7 @@ def _logo():
     W_=1000; f1=FNT(250); im=Image.new('RGBA',(1300,760)); out=[]
     def line(s,sz,g0,g1,x,y):
         f=FNT(sz); m=Image.new('L',im.size); ImageDraw.Draw(m).text((x,y),s,font=f,fill=255); m=m.transform(im.size,Image.AFFINE,(1,.20,-.20*(y+sz),-.0,1,0),Image.BICUBIC); return m
-    A=line('SHOOT A',196,0,0,150,70); B_=line('MONSTER',222,0,0,70,270); base=np.zeros((760,1300,4),np.float32)
+    A=line('SNIPE FOR',182,0,0,105,84); B_=line('MONSTERS',208,0,0,40,276); base=np.zeros((760,1300,4),np.float32)
     def lay(m,c,dx=0,dy=0,gr=0):
         nonlocal base
         a=np.asarray(m).astype(np.float32); 
